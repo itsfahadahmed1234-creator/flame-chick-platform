@@ -676,7 +676,11 @@ BEGIN
     END IF;
 
     v_variant_count:=pg_catalog.jsonb_array_length(v_branch_item->'variants');
-    IF v_variant_count>50 THEN
+    IF v_variant_count>50 OR v_variant_count<>(
+      SELECT pg_catalog.count(*)::integer
+      FROM public.product_variants AS pv
+      WHERE pv.restaurant_id=v_context.restaurant_id AND pv.product_id=v_product_id
+    ) THEN
       RAISE EXCEPTION 'BRANCH_AVAILABILITY_VARIANT_COUNT_INVALID' USING ERRCODE='22023';
     END IF;
     IF NOT v_branch_active AND (
