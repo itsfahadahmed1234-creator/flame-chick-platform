@@ -12,6 +12,7 @@ test("catalog reads map only to the reviewed authenticated read RPCs", () => {
     ["catalog_subcategories_list", "flame_chick_catalog_draft_read", { p_entity_type: "subcategories", p_after_id: null, p_limit: 50 }],
     ["catalog_products_list", "flame_chick_catalog_product_draft_read", { p_after_id: null, p_limit: 25 }],
     ["catalog_drink_options_list", "flame_chick_catalog_drink_option_draft_read", { p_after_id: null, p_limit: 25 }],
+    ["catalog_product_branch_availability_read", "flame_chick_catalog_product_branch_availability_read", { p_product_id: productId }],
     ["catalog_modifier_groups_list", "flame_chick_catalog_modifier_draft_read", { p_after_id: null, p_limit: 25 }],
     ["catalog_modifier_assignments_read", "flame_chick_catalog_modifier_assignment_draft_read", { p_product_id: productId }],
     ["catalog_deal_collections_list", "flame_chick_catalog_deal_collection_read", { p_after_id: null, p_limit: 25 }],
@@ -23,7 +24,7 @@ test("catalog reads map only to the reviewed authenticated read RPCs", () => {
   ];
 
   for (const [action, rpc, args] of cases) {
-    const result = buildCatalogRpcCall({ action, ...(action === "catalog_modifier_assignments_read" ? { product_id: productId } : action === "catalog_deals_list" ? { collection_id: productId } : action === "catalog_deal_detail_read" ? { deal_id: productId } : action === "catalog_schedule_detail_read" ? { schedule_set_id: productId } : {}) });
+    const result = buildCatalogRpcCall({ action, ...(action === "catalog_modifier_assignments_read" || action === "catalog_product_branch_availability_read" ? { product_id: productId } : action === "catalog_deals_list" ? { collection_id: productId } : action === "catalog_deal_detail_read" ? { deal_id: productId } : action === "catalog_schedule_detail_read" ? { schedule_set_id: productId } : {}) });
     assert.equal(result.rpc, rpc, action);
     assert.deepEqual(result.args, args, action);
     assert.equal(result.kind, "read", action);
