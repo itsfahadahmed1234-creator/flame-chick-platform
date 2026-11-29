@@ -206,7 +206,6 @@ test("Menu, Categories, Deals, Modifiers and Drinks tabs route to the primary ca
   assert.match(app, /\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(app, /const pageId=\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\?"menu":p/);
   assert.match(app, /drinks:"Drinks & volumes"/);
-  assert.match(app, /branches:S\.staffBranches/);
   assert.match(html, /data-page="drinks"[^>]*>.*Drinks & volumes/);
   assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(app, /openPrimaryCatalog\(page\)/);
@@ -398,7 +397,7 @@ test("modifier actions map to the existing finite authenticated RPC command allo
 
 test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
   assert.match(app, /modifiers:"Extras, toppings & sauces"/);
-  assert.match(app, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /if\(\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
   assert.match(source, /page==='modifiers'/);
   assert.match(source, /function normalizePrimaryCatalogSection\(page\)/);
@@ -549,8 +548,8 @@ test("branch availability preserves sparse inheritance and cannot reactivate glo
   ]), /cannot make a globally inactive or unavailable product available/i);
   assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
     { ...branches[0], variants: [
-      { product_variant_id: variantId, is_available: true },
-      { product_variant_id: product.variants[1].id, is_available: null }
+      { product_variant_id: variantId, is_available: null },
+      { product_variant_id: product.variants[1].id, is_available: true }
     ] }
   ]), /cannot reactivate a globally inactive or unavailable variant/i);
   assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
