@@ -1,0 +1,38 @@
+name: Rider Heartbeat and Offer Window Regression
+
+on:
+  push:
+    branches:
+      - feature/rider-heartbeat-offer-window-2026-11-29
+    paths:
+      - "apps/flame-chick-rider/index.html"
+      - "supabase/functions/flame-chick-delivery-api/**"
+      - "supabase/migrations/20261129163000_flame_chick_rider_heartbeat_offer_window_v1.sql"
+      - "supabase/tests/flame_chick_delivery_commands_v1.sql"
+      - "tests/rider-heartbeat-offer-window.test.mjs"
+      - ".github/workflows/ci-rider-heartbeat-offer-window.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rider-delivery-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.x"
+      - name: Rider heartbeat and offer-window source regressions
+        run: node --test tests/rider-heartbeat-offer-window.test.mjs
+      - name: Mocked Delivery API Auth, presence and sync regression
+        run: deno test --allow-env --allow-read supabase/functions/flame-chick-delivery-api/index_test.ts

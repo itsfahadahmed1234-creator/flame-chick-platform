@@ -198,6 +198,10 @@ BEGIN
     RAISE EXCEPTION 'FIRST_STAFF_ASSIGNMENT_FAILED: %',result;
   END IF;
   offer1:=(result->>'offer_id')::uuid;
+  IF (SELECT expires_at-offered_at FROM public.delivery_task_offers WHERE id=offer1)
+       IS DISTINCT FROM interval '3 minutes' THEN
+    RAISE EXCEPTION 'RIDER_OFFER_WINDOW_MUST_BE_THREE_MINUTES';
+  END IF;
 
   -- Rider cannot answer another Rider's offer; verify the exact authorization error.
   result:=public.flame_chick_accept_delivery_offer(offer1,rider_two,gen_random_uuid());

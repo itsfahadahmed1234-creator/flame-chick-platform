@@ -336,7 +336,7 @@ function stopRiderSync(){
 function startRiderSync(){
   stopRiderSync();
   if(!session?.access_token)return;
-  riderSyncTimer=setInterval(()=>syncRiderState(false),120000);
+  riderSyncTimer=setInterval(()=>syncRiderState(false),300000);
 }
 function markRiderOfflineBestEffort(){
   if(!session?.access_token||!user?.id||!rider?.branch_id)return;

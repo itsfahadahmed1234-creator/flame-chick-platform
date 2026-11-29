@@ -419,7 +419,7 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
       return response({ok:false,error:{code:"BRANCH_ACCESS_DENIED",message:"You cannot access dispatch data for another branch."}},403);
     }
     const branchId = staffContext.branchId;
-    // The server command retains the 60-second offer deadline. Coalesce concurrent
+    // The server command retains the three-minute offer deadline. Coalesce concurrent
     // refreshes per branch; no background timer or expiry semantics are changed.
     const expiryNow=Date.now();
     const lastSweep=deliveryExpirySweepByBranch.get(branchId)||0;
