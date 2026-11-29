@@ -107,7 +107,7 @@
     return {product_id:productId,branches:normalized};
   }
   function verifyBranchAvailabilityReadback(record,expected){
-    if(!isObj(record)||!Array.isArray(record.branches)||record.branches.length!==expected.branches.length)
+    if(!isObj(record)||!Array.isArray(record.branches))
       throw Error('Branch availability read-back is incomplete.');
     const actualBranches=new Map(record.branches.map(branch=>[branch.id,branch]));
     for(const wanted of expected.branches){
@@ -1125,17 +1125,23 @@
       const product=data&&data.product||{},variants=(branches[0]&&branches[0].variants)||[];
       const rows=branches.map(branch=>{
         const inactive=branch.is_active!==true;
+        const hasOverride=branch.product_override!==null||(branch.variants||[]).some(v=>v.override!==null);
+        const included=inactive&&hasOverride;
+        const controlsDisabled=inactive||!included;
         const variantRows=(branch.variants||[]).map(variant=>{
           const canEnable=product.is_active===true&&product.is_available===true&&variant.is_active===true&&variant.is_available===true;
           return '<tr data-branch-variant="'+esc(variant.id)+'"><td>'+esc(variant.size_label)+'</td><td>'+esc(cash(variant.price))+'</td>'+
-            '<td>'+branchSelect('variant_available',variant.override,canEnable,inactive)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
+            '<td>'+branchSelect('variant_available',variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
         }).join('');
-        const hasOverride=branch.product_override!==null||(branch.variants||[]).some(v=>v.override!==null);
-        return '<article class="fcv3-category-card" data-branch-row data-branch-id="'+esc(branch.id)+'" data-branch-active="'+(branch.is_active?'true':'false')+'">'+
+        const includeControl=inactive
+          ?(hasOverride?'<label class="fcv3-check"><input type="checkbox" data-branch-include checked disabled> Reset inactive branch overrides</label>':'<small>No overrides to reset for this inactive branch.</small>')
+          :'<label class="fcv3-check"><input type="checkbox" data-branch-include> Include this branch in the save</label>';
+        return '<article class="fcv3-category-card" data-branch-row data-branch-id="'+esc(branch.id)+'" data-branch-active="'+(branch.is_active?'true':'false')+'" data-branch-reset="'+(inactive&&hasOverride?'true':'false')+'">'+
           '<div><strong>'+esc(branch.name)+'</strong><small>'+esc(branch.branch_code)+' · '+(branch.is_active?'Active branch':'Inactive branch')+'</small></div>'+
-          '<label>Whole product '+branchSelect('product_available',branch.product_override,product.is_active===true&&product.is_available===true,inactive)+'</label>'+
+          includeControl+
+          '<label>Whole product '+branchSelect('product_available',branch.product_override,product.is_active===true&&product.is_available===true,controlsDisabled)+'</label>'+
           (variantRows?'<div class="fcv3-table-wrap"><table><thead><tr><th>Variant</th><th>Global price</th><th>Branch availability</th></tr></thead><tbody>'+variantRows+'</tbody></table></div>':'<small>No variants are currently linked to this product.</small>')+
-          (inactive&&hasOverride?'<small>Saving resets existing overrides for this inactive branch to the global default.</small>':'')+
+          (inactive&&hasOverride?'<small>Inactive branch overrides are cleared automatically when you save.</small>':'')+
           '</article>';
       }).join('');
       return '<form class="fcv3-editor" data-form="branchAvailability"><div class="fcv3-warning"><strong>'+esc(product.name_en||'Selected product')+'</strong><p>Branch availability can only narrow global availability. “Use global default” removes the sparse override; it does not change the product or variant’s global status or price.</p></div>'+
@@ -1146,6 +1152,7 @@
       return Array.from(form.querySelectorAll('[data-branch-row]')).map(row=>({
         id:row.dataset.branchId,name:row.querySelector('strong')?.textContent||'Branch',
         is_active:row.dataset.branchActive==='true',
+        include:row.dataset.branchReset==='true'||!!row.querySelector('[data-branch-include]')?.checked,
         product_available:row.querySelector('[data-field="product_available"]')?.value===''?null:row.querySelector('[data-field="product_available"]')?.value==='true',
         variants:Array.from(row.querySelectorAll('[data-branch-variant]')).map(variantRow=>({
           product_variant_id:variantRow.dataset.branchVariant,
@@ -1190,12 +1197,15 @@
       s.editor=null;s.editorRevision=null;s.notice='Drink size saved and verified. Its sale price remains on the linked product variant.';await refresh();
     }
     async function saveBranchAvailability(form){
-      const raw=readBranchAvailabilityRows(form);
+      const raw=readBranchAvailabilityRows(form).filter(branch=>branch.include);
+      if(!raw.length)throw Error('Select at least one active branch to update, or reset an inactive branch with existing overrides.');
       const variantRows=(s.branchData.branches[0]&&s.branchData.branches[0].variants)||[];
       const product={...s.branchData.product,variants:variantRows.map(variant=>({
         id:variant.id,size_label:variant.size_label,is_active:variant.is_active,is_available:variant.is_available
       }))};
       const payload=normalizeBranchAvailabilityDraft(s.branchData.product.id,product,raw);
+      if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>60000)
+        throw Error('This branch update is too large for one safe command. Select fewer branches and save them in separate batches.');
       const saved=await write(WRITE.productBranchAvailability,payload);
       const back=await read(READ.productBranchAvailability,{product_id:payload.product_id});
       if(back.draft_revision!==saved.draft_revision)throw Error('Branch availability was saved, but the catalog changed before the read-back completed. Refresh before editing again.');
@@ -1565,6 +1575,11 @@
         }catch(e){s.error=e.message||'Catalog action failed.';render();}
       };
       el.onchange=event=>{
+        if(event.target.matches('[data-branch-include]')){
+          const row=event.target.closest('[data-branch-row]'),disabled=!event.target.checked||row.dataset.branchActive!=='true';
+          row.querySelectorAll('select[data-field]').forEach(control=>{control.disabled=disabled;});
+          return;
+        }
         if(event.target.closest('form[data-form]')&&s.error){
           s.error=null;s.notice=null;
           el.querySelector('[data-editor-error]')?.remove();
