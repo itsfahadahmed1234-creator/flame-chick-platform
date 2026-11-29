@@ -55,8 +55,8 @@ test("Migration preserves hardened transactional RPC ownership and service-only 
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.flame_chick_manage_delivery\(jsonb\)[\s\S]*?FROM PUBLIC,anon,authenticated,service_role/);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.flame_chick_manage_delivery\(jsonb\) TO service_role/);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.flame_chick_expire_delivery_offers\(uuid,integer\) TO service_role/);
-  assert.match(migration, /position\('interval ''10 minutes''' IN v_respond\)/);
-  assert.match(migration, /position\('interval ''10 minutes''' IN v_manage\)/);
+  assert.match(migration, /strpos\(v_respond, 'interval ''10 minutes'''\)/);
+  assert.match(migration, /strpos\(v_manage, 'interval ''10 minutes'''\)/);
   assert.match(migration, /FLAME_CHICK_RIDER_DELIVERY_FUNCTION_GRANTS_INVALID/);
   assert.match(migration, /NOTIFY pgrst,'reload schema'/);
 });
