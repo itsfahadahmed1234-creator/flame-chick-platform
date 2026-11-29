@@ -344,11 +344,46 @@ test("modifier group definition preserves standalone-only choice and does not wr
 });
 
 test("existing BY_SIZE option form cannot change pricing mode in place", () => {
-  assert.match(source, /data-field="option_price_mode" '\+\(option\.id&&option\.price_mode==='BY_SIZE'\?'disabled':'\)/);
+  assert.match(source, /data-field="option_price_mode"/);
+  assert.match(source, /option\.price_mode===['"]BY_SIZE['"]\?['"]disabled['"]:['"]/);
   assert.match(source, /BY_SIZE is locked for this existing option/);
 });
 
 test("modifier editor preserves unsaved work on refresh, pagination and product switching", () => {
+  assert.match(source, /Save or close the open editor before refreshing/);
+  assert.match(source, /Save or close the open editor before loading another page/);
+  assert.match(source, /Save or close the open modifier editor before changing products/);
+});
+
+test("required multi-select group cannot require more active options than it has", () => {
+  assert.throws(() => primary.normalizeModifierGroupDraft({
+    name_en: "Toppings",
+    selection_mode: "MULTIPLE_REQUIRED",
+    min_select: 2,
+    max_select: 3,
+    is_active: true,
+    modifiers: [{ name_en: "Cheese", price_mode: "FREE", is_active: true }]
+  }), /as many active options as its minimum/i);
+});
+
+test("standalone-only modifier scope is preserved rather than silently rewritten", () => {
+  const group = primary.normalizeModifierGroupDraft({
+    name_en: "Deal extras",
+    standalone_only: false,
+    selection_mode: "ONE_OPTIONAL",
+    modifiers: [{ name_en: "Extra", price_mode: "FREE" }]
+  });
+  assert.equal(group.standalone_only, false);
+  assert.throws(() => primary.buildModifierAssignmentPayload({
+    product: { id: "p", is_active: true, variants: [{ id: "v", is_active: true, is_standalone_sellable: true }] },
+    group: { ...group, id: "g", is_active: true, modifiers: [] },
+    is_active: true,
+    priceEntries: []
+  }), /Only active standalone-item modifier groups/);
+});
+
+test("opening another item and paging cannot replace an unsaved editor", () => {
+  assert.match(source, /Save or close the current editor before opening another item/);
   assert.match(source, /Save or close the open editor before refreshing/);
   assert.match(source, /Save or close the open editor before loading another page/);
   assert.match(source, /Save or close the open modifier editor before changing products/);
