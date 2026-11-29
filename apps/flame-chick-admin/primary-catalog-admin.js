@@ -248,24 +248,19 @@
       return error.name==='HttpRequestError'&&[400,403,404,413,415,422].includes(Number(error.status));
     }
     function mediaEditor(kind,record){
-      if(!record||!record.id)return '<section class="fcv3-media-editor"><strong>Image management</strong><p>Save this item first. You can attach its image after it has a permanent catalog ID.</p></section>';
+      if(!record||!record.id)return '<section class="fcv3-media-editor"><strong>Image management</strong><p>Save this item first. Image changes remain locked until isolated Storage browser and role acceptance is complete.</p></section>';
       const current=mediaCurrent(kind,record),previous=mediaPrevious(kind,record);
       const currentUrl=mediaClient&&current?mediaClient.publicUrl(current):null;
       const previousUrl=mediaClient&&previous?mediaClient.publicUrl(previous):null;
-      const busy=s.mediaBusy||!!s.pendingMedia;
       return '<section class="fcv3-media-editor" data-media-editor data-kind="'+kind+'" data-id="'+esc(record.id)+'">'+
-        '<div class="fcv3-media-heading"><div><strong>Image and one restore point</strong><small>JPG, PNG or WebP · maximum 5 MB</small></div>'+
+        '<div class="fcv3-media-heading"><div><strong>Catalogue image references</strong><small>Current image and retained restore point</small></div>'+
         '<span class="fcv3-media-state">'+(current?'Current image saved':'No current image')+'</span></div>'+
         '<div class="fcv3-media-preview-grid">'+
         '<div class="fcv3-media-preview"><span>Current</span>'+(currentUrl?'<img src="'+esc(currentUrl)+'" alt="Current '+kind+' image" loading="lazy">':'<div class="fcv3-media-empty">No current image</div>')+
         '<small>'+esc(current?current.split('/').pop():'Not set')+'</small></div>'+
         '<div class="fcv3-media-preview"><span>Backup</span>'+(previousUrl?'<img src="'+esc(previousUrl)+'" alt="Previous '+kind+' image" loading="lazy">':'<div class="fcv3-media-empty">No backup image</div>')+
         '<small>'+esc(previous?previous.split('/').pop():'Not set')+'</small></div></div>'+
-        '<label class="fcv3-media-upload">Upload a new image<input type="file" accept="image/jpeg,image/png,image/webp" data-media-upload data-kind="'+kind+'" data-id="'+esc(record.id)+'" '+(busy?'disabled':'')+'></label>'+
-        '<div class="fcv3-media-actions">'+
-        (previous?'<button type="button" class="fcv3-button" data-media-action="restore" data-kind="'+kind+'" data-id="'+esc(record.id)+'" '+(busy?'disabled':'')+'>Restore backup</button>':'')+
-        (current?'<button type="button" class="fcv3-button fcv3-danger" data-media-action="remove" data-kind="'+kind+'" data-id="'+esc(record.id)+'" '+(busy?'disabled':'')+'>Remove current image</button>':'')+
-        '</div><small class="fcv3-media-footnote">These changes update the unpublished catalog draft only. Customers see image changes after a separate catalog publication. Replacing or removing a reference never deletes Storage objects automatically; older files may still be used by an immutable published snapshot.</small>'+
+        '<div class="fcv3-media-locked" role="note">Image upload, replacement, restore and removal are locked until isolated Storage permission and browser recovery acceptance is completed. Existing image references are read-only.</div>'+
         (kind==='categories'?'<small class="fcv3-media-footnote">The current customer Website template does not yet display category artwork.</small>':'')+'</section>';
     }
     function currentMediaRecord(kind,id){
@@ -1010,7 +1005,7 @@
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
       };
-      el.oninput=event=>{if(event.target.matches('[data-primary-search]')){s.search=event.target.value;render();}};
+      el.oninput=event=>{if(event.target.matches('[data-primary-search]')){const value=event.target.value,position=event.target.selectionStart;s.search=value;render();const search=el.querySelector('[data-primary-search]');if(search){search.focus();if(Number.isInteger(position))search.setSelectionRange(position,position);}}};
       el.onsubmit=async event=>{
         const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(s.saving||s.mediaBusy)return;
         if(s.error){s.notice='Catalog data is not verified. Refresh successfully before saving.';render();return;}
