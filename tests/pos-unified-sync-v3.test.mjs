@@ -100,8 +100,11 @@ test('builds Delivery with a published area ID and never collects payment at Rid
   assert.equal(payload.fulfillment_type,'delivery');
   assert.deepEqual(payload.delivery,{
     selection_type:'listed_area',area_id:areaId,other_locality:null,
-    address:'House 10, Gulshan, Karachi',instructions:'Ring bell'
+    address:'House 10, Gulshan, Karachi',instructions:'Ring bell',
+    free_delivery:false
   });
+  const waivedPayload=sync.buildSyncPayload({...order,deliveryFeeWaived:true,deliveryFeeBeforeWaiver:100,deliveryFee:0,total:550},s,IDS.branch,{contract,dealView});
+  assert.equal(waivedPayload.delivery.free_delivery,true);
   assert.equal(Object.hasOwn(payload,'payment'),false);
   assert.throws(()=>sync.buildSyncPayload({...order,pendingPayment:{requestId:PAYMENT,amount:550,method:'cash'}},s,IDS.branch,{contract,dealView}),e=>e.code==='POS_PAYMENT_FULFILLMENT_INVALID');
 });
