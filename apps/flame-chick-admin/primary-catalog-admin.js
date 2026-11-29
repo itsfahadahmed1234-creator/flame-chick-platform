@@ -131,6 +131,7 @@
         return;
       }
       const raw=String(entry.price==null?'':entry.price).trim();
+      if(prior&&raw!==''&&moneyMatches(raw,prior.price))return;
       if(!raw){
         if(prior)throw Error('An existing per-variant price is blank. Use the explicit Remove rule checkbox to delete it.');
         return;
@@ -763,6 +764,157 @@
       const variants=(product.variants||[]).filter(variant=>variant&&variant.is_active!==false&&variant.is_standalone_sellable===false&&String(variant.size_label||'').trim().toLowerCase()==='included');
       if(variants.length!==1)return null;
       return {category,product,variant:variants[0]};
+    }
+
+    function modifierOptionRows(rows){
+      const options=Array.isArray(rows)?rows:[];
+      return options.map((option,index)=>{
+        const id=option.id?'<input type="hidden" data-field="option_id" value="'+esc(option.id)+'">':'';
+        return '<article class="fcv3-modifier-option-row" data-modifier-option-row>'+id+
+          '<div class="fcv3-modifier-option-grid">'+
+          '<label>Option name<input data-field="option_name_en" maxlength="120" required value="'+esc(option.name_en||'')+'"></label>'+
+          '<label>Urdu name<input data-field="option_name_ur" maxlength="120" value="'+esc(option.name_ur||'')+'"></label>'+
+          '<label>Price mode<select data-field="option_price_mode">'+MODIFIER_PRICE_MODES.map(mode=>'<option value="'+mode+'"'+((option.price_mode||'FREE')===mode?' selected':'')+'>'+mode.replaceAll('_',' ')+'</option>').join('')+'</select></label>'+
+          '<label>Fixed price (PKR)<input data-field="option_fixed_price" type="number" min="0" step="0.01" value="'+(option.fixed_price==null?'':esc(option.fixed_price))+'" '+(option.price_mode==='FIXED'?'':'disabled')+' placeholder="Only for FIXED"></label>'+
+          '</div><div class="fcv3-checks"><label class="fcv3-check"><input type="checkbox" data-field="option_active"'+(option.is_active!==false?' checked':'')+'> Active</label>'+
+          '<button type="button" class="fcv3-button fcv3-muted" data-action="modifier-option-remove">'+(option.id?'Archive option':'Remove new option')+'</button></div>'+
+          (option.price_mode==='BY_SIZE'?'<small class="fcv3-choice-help">Prices for this option are configured per exact product variant after assigning this group to a product.</small>':'')+
+          '</article>';
+      }).join('');
+    }
+    function modifierGroupForm(group,options){
+      const editing=!!(group&&group.id),rows=Array.isArray(options)?options:[];
+      return '<form class="fcv3-editor" data-form="modifierGroup">'+(editing?'<input type="hidden" name="group_id" value="'+esc(group.id)+'">':'')+
+        '<div class="fcv3-warning">Reusable standalone menu modifiers. Use clear names such as Extras, Toppings or Sauces. The database does not impose a group type; product assignments decide where each group appears. Deal component choices remain fixed and separate.</div>'+
+        '<div class="fcv3-form-grid">'+
+        '<label>Group name<input name="name_en" maxlength="120" required value="'+esc(group&&group.name_en)+'"></label>'+
+        '<label>Urdu group name<input name="name_ur" maxlength="120" value="'+esc(group&&group.name_ur)+'"></label>'+
+        '<label>Selection rule<select name="selection_mode">'+MODIFIER_SELECTION_MODES.map(mode=>'<option value="'+mode+'"'+((group&&group.selection_mode||'ONE_OPTIONAL')===mode?' selected':'')+'>'+mode.replaceAll('_',' ')+'</option>').join('')+'</select></label>'+
+        '<label>Minimum selections<input name="min_select" type="number" min="0" max="50" step="1" value="'+esc(group?group.min_select:0)+'" '+(!group||group.selection_mode==='ONE_OPTIONAL'||group.selection_mode==='ONE_REQUIRED'?'disabled':'')+'></label>'+
+        '<label>Maximum selections<input name="max_select" type="number" min="1" max="50" step="1" value="'+esc(group?group.max_select:1)+'" '+(!group||group.selection_mode==='ONE_OPTIONAL'||group.selection_mode==='ONE_REQUIRED'?'disabled':'')+'></label>'+
+        '<label>Display order<input name="sort_order" type="number" min="0" step="1" value="'+esc(group?group.sort_order:0)+'"></label>'+
+        (editing?'<label class="fcv3-check"><input type="checkbox" name="group_active"'+(group.is_active?' checked':'')+'> Active (clear to archive)</label>':'')+
+        '</div><div class="fcv3-subhead"><div><h4>Modifier options</h4><p>FREE has no extra price; FIXED has one price; BY_SIZE stores a price against each exact product variant.</p></div><button type="button" class="fcv3-button" data-action="modifier-option-add">+ Add option</button></div>'+
+        '<div class="fcv3-modifier-options">'+modifierOptionRows(rows)+'</div>'+
+        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save modifier group</button></div></form>';
+    }
+    function modifierPriceEntries(group,product,assignment){
+      const existing=new Map();
+      (assignment&&assignment.modifiers||[]).forEach(option=>(option.price_rules||[]).forEach(rule=>existing.set(option.id+':'+rule.product_variant_id,rule)));
+      const result=[];
+      (group.modifiers||[]).filter(option=>option&&option.price_mode==='BY_SIZE').forEach(option=>{
+        (product.variants||[]).forEach(variant=>{
+          const prior=existing.get(option.id+':'+variant.id);
+          if(!prior&&(!variant.is_active||variant.is_standalone_sellable===false))return;
+          result.push({modifier_id:option.id,product_variant_id:variant.id,price:prior?String(prior.price):'',remove:false,variant,option,prior:prior||null});
+        });
+      });
+      return result;
+    }
+    function modifierAssignmentForm(group,product,assignment,entries){
+      const active=assignment?assignment.is_active===true:true;
+      const priceRows=(entries||[]).map((entry,index)=>{
+        const blocked=!entry.prior&&(entry.variant.is_active===false||entry.variant.is_standalone_sellable===false);
+        return '<tr data-modifier-price-row data-index="'+index+'"><td><strong>'+esc(entry.option.name_en)+'</strong></td>'+
+          '<td>'+esc(entry.variant.size_label)+(entry.variant.is_standalone_sellable===false?' · Deal-only':'')+(entry.variant.is_active===false?' · Inactive':'')+'</td>'+
+          '<td><input data-field="rule_price" type="number" min="0" step="0.01" value="'+esc(entry.price)+'" '+(blocked?'disabled':'')+' placeholder="PKR"></td>'+
+          '<td>'+(entry.prior?'<label class="fcv3-check"><input data-field="rule_remove" type="checkbox"> Remove</label>':'—')+'</td></tr>';
+      }).join('');
+      const bySize=(entries&&entries.length)?'<div class="fcv3-table-wrap"><table><thead><tr><th>Option</th><th>Exact product variant</th><th>Extra price (PKR)</th><th>Removal</th></tr></thead><tbody>'+priceRows+'</tbody></table></div>':'<p class="fcv3-empty">This group has no BY_SIZE options; FREE and FIXED prices are managed in the reusable group.</p>';
+      return '<form class="fcv3-editor" data-form="modifierAssignment">'+
+        '<input type="hidden" name="product_id" value="'+esc(product.id)+'"><input type="hidden" name="modifier_group_id" value="'+esc(group.id)+'">'+
+        (assignment&&assignment.assignment_id?'<input type="hidden" name="assignment_id" value="'+esc(assignment.assignment_id)+'">':'')+
+        '<div class="fcv3-warning"><strong>'+esc(group.name_en)+' → '+esc(product.name_en)+'</strong><small>This product-specific link is saved separately from the reusable group. Prices below are tied to exact product_variant_id values.</small></div>'+
+        '<label class="fcv3-check"><input type="checkbox" name="assignment_active"'+(active?' checked':'')+'> Assigned and active for this product</label>'+
+        '<div class="fcv3-subhead"><div><h4>Per-variant option prices</h4><p>Blank new entries stay unset. Existing prices are retained unless you explicitly tick Remove.</p></div></div>'+bySize+
+        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save product assignment</button></div></form>';
+    }
+    function readModifierOptionRows(form){
+      return Array.from(form.querySelectorAll('[data-modifier-option-row]')).map(row=>({
+        id:row.querySelector('[data-field="option_id"]')?.value||undefined,
+        name_en:row.querySelector('[data-field="option_name_en"]').value,
+        name_ur:row.querySelector('[data-field="option_name_ur"]').value,
+        price_mode:row.querySelector('[data-field="option_price_mode"]').value,
+        fixed_price:row.querySelector('[data-field="option_fixed_price"]').value,
+        is_active:row.querySelector('[data-field="option_active"]').checked
+      }));
+    }
+    function readModifierPriceEntries(form,entries){
+      return (entries||[]).map((entry,index)=>{
+        const row=form.querySelector('[data-modifier-price-row][data-index="'+index+'"]');
+        return {...entry,price:row?row.querySelector('[data-field="rule_price"]').value:entry.price,
+          remove:!!(row&&row.querySelector('[data-field="rule_remove"]')&&row.querySelector('[data-field="rule_remove"]').checked)};
+      });
+    }
+    async function loadModifierAssignments(productId){
+      const product=s.products.find(item=>item&&item.id===productId);
+      if(!product)throw Error('Select a loaded menu product before editing modifier assignments.');
+      if(!product.is_active||!product.variants.some(v=>v&&v.is_active!==false&&v.is_standalone_sellable!==false))
+        throw Error('Only active products with an active standalone-sellable variant can receive modifier assignments.');
+      const expectedRevision=s.revision;
+      const result=await request(READ.modifierAssignments,{product_id:productId},false);
+      if(!isObj(result)||result.ok===false||!Array.isArray(result.items)||result.product_id!==productId||!Number.isSafeInteger(result.draft_revision))
+        throw Error('Product modifier assignment response is invalid.');
+      if(result.draft_revision!==expectedRevision){
+        await refresh();
+        throw Error('The catalog changed while loading product modifiers. Refresh completed; select the product again.');
+      }
+      s.modifierProduct=product;s.modifierAssignments=result.items;s.modifierContextRevision=expectedRevision;
+      render();
+      return result.items;
+    }
+    async function openModifierAssignment(groupId){
+      const group=s.modifierGroups.find(item=>item&&item.id===groupId);
+      if(!group||group.is_active!==true||group.standalone_only!==true)throw Error('Only an active standalone modifier group can be assigned.');
+      if(!s.modifierProduct)throw Error('Choose a product first.');
+      if(s.modifierContextRevision!==s.revision)throw Error('The modifier assignment list is out of date. Refresh and select the product again.');
+      const assignment=s.modifierAssignments.find(item=>item.modifier_group&&item.modifier_group.id===group.id)||null;
+      s.editor={type:'modifierAssignment',group,product:s.modifierProduct,assignment,priceEntries:modifierPriceEntries(group,s.modifierProduct,assignment)};
+      s.editorRevision=s.revision;s.error=null;s.notice=null;render();
+    }
+    async function saveModifierGroup(form){
+      const options=readModifierOptionRows(form);
+      const payload=normalizeModifierGroupDraft({
+        id:form.querySelector('[name="group_id"]')?.value||undefined,
+        name_en:form.querySelector('[name="name_en"]').value,name_ur:form.querySelector('[name="name_ur"]').value,
+        selection_mode:form.querySelector('[name="selection_mode"]').value,min_select:Number(form.querySelector('[name="min_select"]').value),
+        max_select:Number(form.querySelector('[name="max_select"]').value),sort_order:Number(form.querySelector('[name="sort_order"]').value||0),
+        is_active:form.querySelector('[name="group_active"]')?form.querySelector('[name="group_active"]').checked:true,modifiers:options
+      },s.editor&&s.editor.group?{...s.editor.group,modifiers:s.editor.modifiers}:null);
+      if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)throw Error('The catalog changed while this modifier group was open. Close and reopen it before saving.');
+      const saved=await write(WRITE.modifierGroup,payload);
+      if(!saved.entity_id||!isObj(saved.record))throw Error('Modifier group save response is incomplete. Refresh and inspect the same group before retrying.');
+      verifyModifierGroupReadback(saved.record,payload);
+      const page=await readPage(READ.modifierGroups,{limit:50});
+      if(page.draft_revision!==saved.draft_revision)throw Error('The catalog changed immediately after modifier group save. Refresh and inspect the same group.');
+      const stored=page.items.find(item=>item&&item.id===saved.entity_id);
+      if(!stored)throw Error('The saved modifier group is missing from the current catalog read-back.');
+      verifyModifierGroupReadback({group:stored,modifiers:stored.modifiers},payload);
+      s.modifierGroups=page.items;s.pages.modifierGroups={hasMore:page.has_more===true,cursor:page.next_cursor||null};
+      s.revision=page.draft_revision;s.editor=null;s.editorRevision=null;s.notice='Modifier group saved and read back. Product assignments and per-variant prices remain separate.';render();
+    }
+    async function saveModifierAssignment(form){
+      const editor=s.editor;
+      if(!editor||editor.type!=='modifierAssignment')throw Error('Open a modifier assignment before saving.');
+      if(s.revision!==editor.editorRevision||s.modifierContextRevision!==editor.editorRevision)throw Error('The catalog changed while this product assignment was open. Refresh and reopen it before saving.');
+      const entries=readModifierPriceEntries(form,editor.priceEntries);
+      const payload=buildModifierAssignmentPayload({
+        product:editor.product,group:editor.group,assignment:editor.assignment,
+        is_active:form.querySelector('[name="assignment_active"]').checked,
+        sort_order:editor.assignment?editor.assignment.sort_order:editor.group.sort_order,
+        priceEntries:entries
+      });
+      const saved=await write(WRITE.modifierAssignment,payload);
+      if(!isObj(saved.record))throw Error('Modifier assignment save response is incomplete. Refresh the same product before retrying.');
+      verifyModifierAssignmentReadback(saved.record,payload);
+      const result=await request(READ.modifierAssignments,{product_id:editor.product.id},false);
+      if(!isObj(result)||result.ok===false||result.product_id!==editor.product.id||!Array.isArray(result.items)||result.draft_revision!==saved.draft_revision)
+        throw Error('Modifier assignment read-back changed unexpectedly. Refresh the same product before retrying.');
+      const stored=result.items.find(item=>item.modifier_group&&item.modifier_group.id===editor.group.id);
+      if(!stored)throw Error('Saved modifier assignment is missing from the product read-back.');
+      verifyModifierAssignmentReadback({assignment:{id:stored.assignment_id,modifier_group_id:stored.modifier_group.id,product_id:editor.product.id,is_active:stored.is_active,sort_order:stored.sort_order},price_rules:(stored.modifiers||[]).flatMap(option=>(option.price_rules||[]).map(rule=>({...rule,modifier_id:option.id})))},payload);
+      s.modifierAssignments=result.items;s.modifierContextRevision=result.draft_revision;s.revision=result.draft_revision;
+      s.editor=null;s.editorRevision=null;s.notice='Product modifier assignment and exact-variant prices saved and read back.';render();
     }
     function componentChoiceForm(option,group){
       const products=eligibleChoiceProducts(s.products),product=products.find(p=>p.id===option.product_id)||null;
