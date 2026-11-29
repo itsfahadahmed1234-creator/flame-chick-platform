@@ -125,8 +125,8 @@ Important already-confirmed rules include:
 
 **Work branch:** `work/admin-primary-catalog-editor`  
 **Source base:** current `cloudflare/admin-production` at branch-creation time; current comparison is 18 commits ahead / 0 behind.  
-**Latest verified source commit:** `8dfa433c05ab67d8f91e789c1dcb86eeee2f36c5`.  
-**Admin Static Checks:** [run 46249289463](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249055136) — success; 158 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
+**Latest verified source commit:** `32e432d85afa1701b9006e8788bf9e5fc474ae85`.  
+**Admin Static Checks:** [run 46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) — success; 159 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
 
 ### Implemented in this first slice
 
@@ -145,6 +145,7 @@ Important already-confirmed rules include:
 
 - Replaced the old main-tab HTML and removed legacy controls; the legacy `app.js` still had unguarded event bindings to those removed product/category/deal inputs. Those bindings are now optional/guarded so they cannot abort `wire()` before sign-in.
 - Added a regression test proving the removed legacy controls do not need to exist for Admin bootstrap. The exact latest CI run above passed this test.
+- The editor now blocks cross-section navigation while an editor is open, preserving unsaved inputs. Reopening the same tab is a no-op and does not refetch/overwrite the form. A focused regression test covers both cases; the latest run passed.
 
 ### Remaining scope / explicit limitations
 
