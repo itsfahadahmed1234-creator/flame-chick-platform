@@ -33,6 +33,16 @@
 - Production remains on Cloudflare POS Worker v9. No Cloudflare deployment or physical test print was performed for this revision. Do not deploy until the user reviews the branch and confirms an actual physical test receipt.
 - Vercel is not a deployment target. Preview deployments were disabled for legacy linked projects `flame-chick-pos-development` and `flame-chick-website-production`. The initial revision push had already generated a legacy POS Preview before this setting was applied; that POS deployment is canceled. An older Website Preview from a previous branch remains READY. No Vercel deployments were created for later receipt-revision commits. Do not trigger or use Vercel Preview or Production deployments.
 
+## CANONICAL CLOUDFLARE POS HOSTNAME — VERIFIED 2026-11-29
+
+- Cloudflare account configuration confirms the Workers subdomain is exactly **`itsfahadahmed1234`**. The `flamechickpos` Worker has its workers.dev subdomain enabled.
+- The one correct production POS address is **https://flamechickpos.itsfahadahmed1234.workers.dev**.
+- This hostname includes the complete **`ahmed`** spelling. Never shorten it to `itsfahadah1234`.
+- The GitHub repository owner is a separate identifier: **`itsfahadahmed1234-creator`**. The GitHub-only suffix `-creator` must NEVER be appended to a Cloudflare `workers.dev` hostname.
+- Reject these incorrect hostname forms: `flamechickpos.itsfahadah1234.workers.dev` and `flamechickpos.itsfahadahmed1234-creator.workers.dev`.
+- Use only the canonical address above in future POS links, handoffs, browser instructions, support messages and new chats.
+
+
 ---
 ---
 
