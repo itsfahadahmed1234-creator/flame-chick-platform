@@ -7,10 +7,10 @@ const bootstrapStart = adminSource.indexOf("async function bootstrap()");
 const bootstrapEnd = adminSource.indexOf("\nasync function loadAll()", bootstrapStart);
 const bootstrap = adminSource.slice(bootstrapStart, bootstrapEnd);
 
-test("Admin and Owner bootstrap enables Dashboard, Staff, Catalog V3 and Delivery only", () => {
+test("Admin and Owner bootstrap enables primary catalog tabs without replacing Catalog V3 Draft", () => {
   assert.ok(bootstrapStart >= 0 && bootstrapEnd > bootstrapStart);
   assert.match(bootstrap, /!\["admin","owner"\]\.includes\(context\.actor_role\)/);
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery"\]\.includes\(button\.dataset\.page\);/);
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals"\]\.includes\(button\.dataset\.page\);/);
   assert.match(bootstrap, /nav\("dashboard"\)/);
   assert.match(adminSource, /if\(p==="dashboard"\)loadDashboard\(\)\.catch/);
 });
