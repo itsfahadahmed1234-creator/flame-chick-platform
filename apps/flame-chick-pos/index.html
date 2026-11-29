@@ -1893,7 +1893,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&
 function showToast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.classList.remove('show'),2200)}
 const POS_ORDER_SOUND_PREF_KEY='flame_chick_pos_online_order_sound_enabled_v1';
 const POS_ORDER_SOUND_SEEN_KEY='flame_chick_pos_seen_website_order_ids_v1';
-let onlineOrderSoundEnabled=true,onlineOrderAudioContext=null,inboxSoundBaselineLoaded=false;
+let onlineOrderSoundEnabled=true,onlineOrderAudioContext=null,inboxSoundBaselineLoaded=false,pendingWebsiteOrderSoundCount=0;
+const onlineOrderSoundSeenIds=new Set();
 function loadOnlineOrderSoundPreference(){
   try{const saved=localStorage.getItem(POS_ORDER_SOUND_PREF_KEY);onlineOrderSoundEnabled=saved===null?true:saved==='true';}catch(e){onlineOrderSoundEnabled=true;}
   if($('onlineOrderSoundEnabled'))$('onlineOrderSoundEnabled').checked=onlineOrderSoundEnabled;
@@ -1902,14 +1903,7 @@ function setOnlineOrderSoundEnabled(enabled){
   onlineOrderSoundEnabled=enabled===true;
   try{localStorage.setItem(POS_ORDER_SOUND_PREF_KEY,String(onlineOrderSoundEnabled));}catch(e){}
 }
-function unlockOnlineOrderAudio(){
-  const AudioCtor=window.AudioContext||window.webkitAudioContext;
-  if(!AudioCtor)return false;
-  try{if(!onlineOrderAudioContext)onlineOrderAudioContext=new AudioCtor();if(onlineOrderAudioContext.state==='suspended')onlineOrderAudioContext.resume().catch(()=>{});return true;}catch(e){return false;}
-}
-function playOnlineOrderSound(count=1){
-  if(!onlineOrderSoundEnabled)return false;
-  unlockOnlineOrderAudio();
+function playOnlineOrderSoundNow(count=1){
   const ctx=onlineOrderAudioContext;
   if(!ctx||ctx.state!=='running')return false;
   const repetitions=Math.max(1,Math.min(10,Math.trunc(Number(count)||1)));
@@ -1920,6 +1914,34 @@ function playOnlineOrderSound(count=1){
     oscillator.connect(gain);gain.connect(ctx.destination);oscillator.start(start);oscillator.stop(start+0.30);
   }
   return true;
+}
+function flushPendingWebsiteOrderSound(){
+  if(!onlineOrderSoundEnabled||!onlineOrderAudioContext||onlineOrderAudioContext.state!=='running'||pendingWebsiteOrderSoundCount<1)return false;
+  const count=pendingWebsiteOrderSoundCount;pendingWebsiteOrderSoundCount=0;
+  return playOnlineOrderSoundNow(count);
+}
+function unlockOnlineOrderAudio(){
+  const AudioCtor=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtor)return false;
+  try{
+    if(!onlineOrderAudioContext)onlineOrderAudioContext=new AudioCtor();
+    if(onlineOrderAudioContext.state==='suspended'){
+      onlineOrderAudioContext.resume().then(flushPendingWebsiteOrderSound).catch(()=>{});
+    }else flushPendingWebsiteOrderSound();
+    return true;
+  }catch(e){return false;}
+}
+function playOnlineOrderSound(count=1){
+  if(!onlineOrderSoundEnabled)return false;
+  unlockOnlineOrderAudio();
+  const ctx=onlineOrderAudioContext;
+  if(!ctx)return false;
+  const requested=Math.max(1,Math.min(10,Math.trunc(Number(count)||1)));
+  if(ctx.state!=='running'){
+    pendingWebsiteOrderSoundCount=Math.min(10,pendingWebsiteOrderSoundCount+requested);
+    return false;
+  }
+  return playOnlineOrderSoundNow(requested);
 }
 function collectNewWebsiteOrderNotifications(orders,knownIds=[],hasBaseline=true){
   const seen=new Set((Array.isArray(knownIds)?knownIds:[]).map(value=>String(value||'').trim()).filter(Boolean)),newIds=[];
@@ -1936,7 +1958,9 @@ function collectNewWebsiteOrderNotifications(orders,knownIds=[],hasBaseline=true
 function consumeNewWebsiteOrderNotifications(orders){
   let knownIds=[],hasBaseline=inboxSoundBaselineLoaded;
   try{const raw=localStorage.getItem(POS_ORDER_SOUND_SEEN_KEY);if(raw!==null){const parsed=JSON.parse(raw);if(Array.isArray(parsed)){knownIds=parsed;hasBaseline=true;}}}catch(e){knownIds=[];hasBaseline=false;}
+  for(const id of onlineOrderSoundSeenIds)if(!knownIds.includes(id))knownIds.push(id);
   const result=collectNewWebsiteOrderNotifications(orders,knownIds,hasBaseline);
+  onlineOrderSoundSeenIds.clear();for(const id of result.seenIds)onlineOrderSoundSeenIds.add(id);
   inboxSoundBaselineLoaded=true;
   try{localStorage.setItem(POS_ORDER_SOUND_SEEN_KEY,JSON.stringify(result.seenIds));}catch(e){}
   if(result.newIds.length)playOnlineOrderSound(result.newIds.length);
@@ -3928,7 +3952,15 @@ function renderCart(options={}){
   $('total').textContent=feeKnown?'Rs. '+money(subtotal+appliedFee):(deliveryMode?feeFallback:'Rs. '+money(subtotal));
   updateSyncBox();
 }
-function changeQty(i,op){if(!cart[i])return;if(op==='+')cart[i].quantity++;else if(op==='-')cart[i].quantity--;else cart[i].quantity=0;if(cart[i].quantity<=0)cart.splice(i,1);renderCart()}
+function changeQty(i,op){
+  const item=cart[i];if(!item)return;
+  if(op==='+')item.quantity++;
+  else if(op==='-')item.quantity--;
+  else item.quantity=0;
+  if(item.quantity<=0){cart.splice(i,1);lastAddedCartKey='';}
+  else lastAddedCartKey=String(item.key);
+  renderCart();
+}
 
 async function loadTables(){
   restaurantTables=await all(STORES.tables);
