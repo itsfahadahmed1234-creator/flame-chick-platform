@@ -102,6 +102,8 @@
         if(value!==null&&typeof value!=='boolean')throw Error('Choose a valid availability setting for '+variant.size_label+'.');
         if(value===true&&(product.is_active!==true||product.is_available!==true||variant.is_active!==true||variant.is_available!==true))
           throw Error('A branch cannot reactivate a globally inactive or unavailable variant.');
+        if(value===true&&branch.product_available===false)
+          throw Error('A variant cannot be available while the whole product is unavailable at this branch.');
         return {product_variant_id:item.product_variant_id,is_available:value};
       });
       if(seen.size!==variants.length)throw Error('Every product variant must be included in the branch availability save.');
@@ -1120,7 +1122,8 @@
     function branchSelect(field,value,canBeAvailable,disabled){
       const current=value===true?'true':value===false?'false':'';
       const options='<option value=""'+(current===''?' selected':'')+'>Use global default</option>'+
-        (canBeAvailable?'<option value="true"'+(current==='true'?' selected':'')+'>Available</option>':'')+
+        (canBeAvailable?'<option value="true"'+(current==='true'?' selected':'')+'>Available</option>':
+          current==='true'?'<option value="true" selected disabled>Available (blocked by global setting)</option>':'')+
         '<option value="false"'+(current==='false'?' selected':'')+'>Unavailable</option>';
       return '<select data-field="'+field+'" '+(disabled?'disabled':'')+'>'+options+'</select>';
     }
@@ -1133,7 +1136,7 @@
         const included=inactive&&hasOverride;
         const controlsDisabled=inactive||!included;
         const variantRows=(branch.variants||[]).map(variant=>{
-          const canEnable=product.is_active===true&&product.is_available===true&&variant.is_active===true&&variant.is_available===true;
+          const canEnable=product.is_active===true&&product.is_available===true&&branch.product_override!==false&&variant.is_active===true&&variant.is_available===true;
           return '<tr data-branch-variant="'+esc(variant.id)+'"><td>'+esc(variant.size_label)+'</td><td>'+esc(cash(variant.price))+'</td>'+
             '<td>'+branchSelect('variant_available',inactive?null:variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
         }).join('');
