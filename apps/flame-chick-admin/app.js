@@ -124,7 +124,7 @@ async function bootstrap(){
  $("profileBadge").textContent=(u.email||"FC").slice(0,2).toUpperCase();
  showAuth(false);
  document.querySelectorAll(".nav-item[data-page]").forEach(button=>{
-  const allowed=["dashboard","staff","catalog-v3","delivery","menu","categories","deals"].includes(button.dataset.page);
+  const allowed=["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"].includes(button.dataset.page);
   button.disabled=!allowed;
   if(!allowed){button.title="This module will be enabled after its secure production API is completed.";button.setAttribute("aria-disabled","true");}
  });
@@ -401,11 +401,11 @@ async function saveStaffForm(e){
 
 function nav(p){
  document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.page===p));
- const pageId=["menu","categories","deals"].includes(p)?"menu":p;
+ const pageId=["menu","categories","deals","modifiers"].includes(p)?"menu":p;
  document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!=="page-"+pageId);
- $("pageTitle").textContent=({dashboard:"Dashboard",orders:"Orders",menu:"Menu & products",categories:"Categories",deals:"Deals & offers",delivery:"Delivery areas",staff:"Staff & riders","catalog-v3":"Catalog V3 draft",media:"Website images",settings:"Website settings"})[p]||"Dashboard";
+ $("pageTitle").textContent=({dashboard:"Dashboard",orders:"Orders",menu:"Menu & products",categories:"Categories",deals:"Deals & offers",modifiers:"Extras, toppings & sauces",delivery:"Delivery areas",staff:"Staff & riders","catalog-v3":"Catalog V3 draft",media:"Website images",settings:"Website settings"})[p]||"Dashboard";
  $("crumb").textContent=p.toUpperCase();
- if(["menu","categories","deals"].includes(p))openPrimaryCatalog(p).catch(e=>toast(e.message,true));
+ if(["menu","categories","deals","modifiers"].includes(p))openPrimaryCatalog(p).catch(e=>toast(e.message,true));
  if(p==="staff")loadStaff().catch(e=>toast(e.message,true));
  if(p==="catalog-v3")openCatalogV3().catch(e=>toast(e.message,true));
  if(p==="media")renderSiteMedia();
