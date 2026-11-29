@@ -894,7 +894,13 @@
       verifyModifierGroupReadback({group:stored,modifiers:stored.modifiers},payload);
       const merged=new Map();page.items.forEach(item=>merged.set(item.id,item));s.modifierGroups.forEach(item=>{if(!merged.has(item.id))merged.set(item.id,item);});merged.set(stored.id,stored);
       s.modifierGroups=Array.from(merged.values());s.pages.modifierGroups={hasMore:page.has_more===true,cursor:page.next_cursor||null};
-      s.revision=page.draft_revision;s.editor=null;s.editorRevision=null;s.notice='Modifier group saved and read back. Product assignments and per-variant prices remain separate.';render();
+      if(s.modifierProduct){
+        const assignments=await request(READ.modifierAssignments,{product_id:s.modifierProduct.id},false);
+        if(!isObj(assignments)||assignments.ok===false||assignments.product_id!==s.modifierProduct.id||!Array.isArray(assignments.items)||assignments.draft_revision!==page.draft_revision)
+          throw Error('Modifier group was saved, but the selected product assignment list could not be refreshed at the same revision. Refresh before configuring prices.');
+        s.modifierAssignments=assignments.items;s.modifierContextRevision=assignments.draft_revision;
+      }else{s.modifierAssignments=[];s.modifierContextRevision=null;}
+      s.revision=page.draft_revision;s.editor=null;s.editorRevision=null;s.notice='Modifier group saved and read back. The selected product assignments were refreshed; per-variant prices remain a separate save.';render();
     }
     async function saveModifierAssignment(form){
       const editor=s.editor;
