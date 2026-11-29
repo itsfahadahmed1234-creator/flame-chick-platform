@@ -941,6 +941,7 @@ DECLARE
 BEGIN
   IF pg_catalog.position('interval ''3 minutes''' IN v_manage)=0
      OR pg_catalog.position('interval ''10 minutes''' IN v_manage)=0
+     OR pg_catalog.position('interval ''10 minutes''' IN v_respond)=0
      OR pg_catalog.position('3 minutes' IN v_respond)=0
      OR pg_catalog.position('3 minutes' IN v_expire)=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_RIDER_OFFER_WINDOW_DEFINITION_INVALID';
