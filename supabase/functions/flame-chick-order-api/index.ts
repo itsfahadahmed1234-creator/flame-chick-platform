@@ -711,7 +711,7 @@ async function readOrderBoard(board: string, limit: number, branchId: string, fi
   const query = new URLSearchParams();
   query.set(
     "select",
-    "id,branch_id,order_number,local_order_id,source,source_reference,fulfillment_type,status,customer_name,customer_phone,customer_email,delivery_address,delivery_area_id,delivery_area_name_snapshot,delivery_area_fee_snapshot,delivery_instructions,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,internal_notes,placed_at,created_at,updated_at,accepted_at,preparing_at,ready_at,out_for_delivery_at,delivered_at,collected_at,served_at,completed_at,rejected_at,cancelled_at,rejection_reason,cancellation_reason,cashier_id,pos_device_id,register_session_id,last_status_changed_by,last_status_actor_type,last_status_change_reason,order_items(id,line_number,product_id,product_variant_id,deal_id,quantity,product_name_snapshot,variant_label_snapshot,deal_title_snapshot,unit_price_snapshot,discount_amount,line_total,item_notes,item_snapshot,order_item_modifiers(id,order_item_component_id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot),order_item_components(id,deal_component_id,component_type,selected_product_id,selected_variant_id,selected_drink_option_id,quantity,name_snapshot,variant_snapshot,volume_snapshot,unit_price_snapshot,component_snapshot,order_item_modifiers(id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot))),delivery_tasks(id,status,recipient_name_snapshot,recipient_phone_snapshot,address_snapshot,area_name_snapshot,delivery_fee_snapshot,delivery_instructions_snapshot,dispatch_started_at,assigned_at,picked_up_at,out_for_delivery_at,delivered_at,failed_at,failure_reason)"
+    "id,branch_id,order_number,local_order_id,source,source_reference,fulfillment_type,status,customer_name,customer_phone,customer_email,delivery_address,delivery_area_id,delivery_area_name_snapshot,delivery_area_fee_snapshot,delivery_fee_waived,delivery_fee_before_waiver,delivery_instructions,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,internal_notes,placed_at,created_at,updated_at,accepted_at,preparing_at,ready_at,out_for_delivery_at,delivered_at,collected_at,served_at,completed_at,rejected_at,cancelled_at,rejection_reason,cancellation_reason,cashier_id,pos_device_id,register_session_id,last_status_changed_by,last_status_actor_type,last_status_change_reason,order_items(id,line_number,product_id,product_variant_id,deal_id,quantity,product_name_snapshot,variant_label_snapshot,deal_title_snapshot,unit_price_snapshot,discount_amount,line_total,item_notes,item_snapshot,order_item_modifiers(id,order_item_component_id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot),order_item_components(id,deal_component_id,component_type,selected_product_id,selected_variant_id,selected_drink_option_id,quantity,name_snapshot,variant_snapshot,volume_snapshot,unit_price_snapshot,component_snapshot,order_item_modifiers(id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot))),delivery_tasks(id,status,recipient_name_snapshot,recipient_phone_snapshot,address_snapshot,area_name_snapshot,delivery_fee_snapshot,delivery_instructions_snapshot,dispatch_started_at,assigned_at,picked_up_at,out_for_delivery_at,delivered_at,failed_at,failure_reason)"
   );
   query.set("branch_id", "eq." + branchId);
   query.set("status", "in.(" + statuses.join(",") + ")");
@@ -742,7 +742,7 @@ async function readOrderHistory(branchId:string,limit:number,filters:{source?:st
   const pageSize=Math.max(1,Math.min(Math.trunc(limit)||15,15));
   const query=new URLSearchParams();
   // Summary only: no item/modifier/component/task nesting on a History list request.
-  query.set("select","id,branch_id,order_number,local_order_id,source,fulfillment_type,status,customer_name,customer_phone,delivery_address,delivery_area_name_snapshot,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,placed_at,created_at,updated_at");
+  query.set("select","id,branch_id,order_number,local_order_id,source,fulfillment_type,status,customer_name,customer_phone,delivery_address,delivery_area_name_snapshot,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,delivery_fee_waived,delivery_fee_before_waiver,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,placed_at,created_at,updated_at");
   query.set("branch_id","eq."+branchId);
   if(filters.source){
     if(!["pos","website"].includes(filters.source))return {ok:false as const,status:400,body:{ok:false,error:{code:"HISTORY_SOURCE_INVALID",message:"Choose POS, Website or All orders."}}};
@@ -840,9 +840,14 @@ async function buildStaffPosSyncPayload(
   }
 
   let deliveryFee = 0;
+  let deliveryFeeBeforeWaiver: number|null = null;
+  let deliveryFeeWaived = false;
   let delivery: Record<string,unknown>|null = null;
   if (fulfillmentType === "delivery") {
     const input = isObject(body.delivery) ? body.delivery : {};
+    if (input.free_delivery !== undefined && typeof input.free_delivery !== "boolean") {
+      return websiteError("POS_DELIVERY_FREE_FLAG_INVALID","Free Delivery must be a true or false setting.",400);
+    }
     const selectionType = String(input.selection_type ?? "").trim().toLowerCase();
     const address = typeof input.address === "string" ? input.address.trim() : "";
     const instructions = typeof input.instructions === "string" ? input.instructions.trim() : "";
@@ -873,13 +878,17 @@ async function buildStaffPosSyncPayload(
     } else {
       return websiteError("POS_DELIVERY_SELECTION_INVALID","Choose a listed area or Not Listed / Other.",400);
     }
+    deliveryFeeBeforeWaiver = deliveryFee;
+    deliveryFeeWaived = input.free_delivery === true;
+    if (deliveryFeeWaived) deliveryFee = 0;
     delivery = {
       selection_type:selectionType,
       area_id:areaId,
       area_name_snapshot:areaName,
       other_locality:otherLocality,
       address,
-      instructions:instructions || null
+      instructions:instructions || null,
+      free_delivery:deliveryFeeWaived
     };
   } else if (body.delivery !== undefined && body.delivery !== null) {
     return websiteError("POS_NON_DELIVERY_FIELDS_INVALID","Dine-in and Takeaway orders cannot contain delivery details.",400);
@@ -950,6 +959,8 @@ async function buildStaffPosSyncPayload(
     catalog_version:snapshot.publicationNumber,
     subtotal,
     delivery_fee:deliveryFee,
+    delivery_fee_waived:deliveryFeeWaived,
+    delivery_fee_before_waiver:deliveryFeeWaived?deliveryFeeBeforeWaiver:null,
     total,
     delivery,
     items:priced.data.items
@@ -971,6 +982,8 @@ async function buildStaffPosSyncPayload(
       currency_code:restaurant.currencyCode,
       subtotal,
       delivery_fee:deliveryFee,
+      delivery_fee_waived:deliveryFeeWaived,
+      delivery_fee_before_waiver:deliveryFeeWaived?deliveryFeeBeforeWaiver:null,
       total,
       items:priced.data.items,
       delivery
@@ -1257,6 +1270,8 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       fulfillment_type:result.data.fulfillment_type,
       subtotal:result.data.subtotal,
       delivery_fee:result.data.delivery_fee,
+      delivery_fee_waived:result.data.delivery_fee_waived===true,
+      delivery_fee_before_waiver:result.data.delivery_fee_before_waiver??null,
       total:result.data.total,
       paid_amount:result.data.paid_amount,
       balance_due:result.data.balance_due,

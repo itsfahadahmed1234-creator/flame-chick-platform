@@ -1237,6 +1237,16 @@ html,body{background:var(--bg);overflow:hidden}
   .pos-menu #menuGrid .product-card .add{max-width:none}
   .order-type-row .type-btn{padding:8px 4px;font-size:11px}
 }
+.customer-mini #areaField,.customer-mini #deliveryLocalityField{align-content:start}
+.free-delivery-field{margin-top:2px;padding:7px 9px;border:1px solid #eadbd2;border-radius:10px;background:#fffaf6}
+.free-delivery-toggle{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:12px}
+.free-delivery-toggle input{width:16px;min-width:16px;min-height:16px;margin:1px 0 0;accent-color:var(--brand)}
+.free-delivery-toggle span{display:grid;gap:3px}
+.free-delivery-toggle strong{font-size:12px;color:#26303b}
+.free-delivery-toggle small{font-size:10px;line-height:1.35;color:var(--muted);font-weight:500}
+.order-sound-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.order-sound-controls label{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700}
+.order-sound-controls input{width:16px;min-height:16px;accent-color:var(--brand)}
 </style>
 
 </head>
@@ -1261,7 +1271,6 @@ html,body{background:var(--bg);overflow:hidden}
   <nav class="top-nav" aria-label="Main navigation">
     <button class="nav-btn active" id="navNewOrder" type="button">POS Orders</button>
     <button class="nav-btn" id="navOrders" type="button">Online Orders <span id="onlineNavBadge" class="nav-badge">0</span></button>
-    <button class="nav-btn" id="navHistory" type="button">History</button>
     <button class="nav-btn" id="navTables" type="button" hidden>Open Tables</button>
   </nav>
   <div class="status"><button class="btn staff-auth-btn" id="staffLoginBtn" type="button">Sign in</button><button class="btn" id="systemOpenBtn" type="button">⚙ System</button><span id="statusDot" class="dot"></span><span id="statusText">Starting…</span></div>
@@ -1283,6 +1292,7 @@ html,body{background:var(--bg);overflow:hidden}
   </div>
   <div class="system-grid" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
     <div class="stat"><div class="label">Pre-Order Settings</div><div class="value" style="display:flex;align-items:center;gap:8px"><label style="font-size:12px;color:var(--muted)">Default Prep Time (min)</label><input id="prepTimeInput" type="number" min="5" max="120" step="5" value="30" style="width:60px;min-height:30px;text-align:center;font-weight:700;font-size:14px;border:1px solid var(--line);border-radius:6px"><button class="btn" id="savePrepTimeBtn" type="button" style="min-height:30px;font-size:11px;padding:4px 10px">Save</button></div><div class="sub">Prepare At = Arrival - Prep Time</div></div>
+    <div class="stat"><div class="label">Incoming Order Sound</div><div class="value order-sound-controls"><label><input id="onlineOrderSoundEnabled" type="checkbox" checked> Enabled</label><button class="btn" id="onlineOrderSoundTestBtn" type="button" style="font-size:11px;padding:5px 9px">Test sound</button></div><div class="sub">One alert for each newly received pending Website order. POS orders and later status updates stay silent.</div></div>
     <div class="stat" style="grid-column:1/-1">
       <div class="label">Printing</div>
       <div class="print-section">
@@ -1344,6 +1354,7 @@ html,body{background:var(--bg);overflow:hidden}
       <div class="field full" id="addressField"><label>Full Delivery Address</label><input id="address" placeholder="House, street, area / mohalla, landmark" autocomplete="off"><small style="font-size:11px;color:var(--muted)">Enter the complete delivery address. Delivery fee is based on the selected area.</small></div>
       <div class="field" id="areaField" style="display:none"><label for="area">Area / Mohalla</label><select id="area" autocomplete="off"><option value="">Choose a delivery area</option></select><small id="deliveryAreaHint" class="delivery-area-hint">Choose an area to see its saved delivery fee.</small></div>
       <div class="field" id="deliveryLocalityField" style="display:none"><label>Locality for Not Listed</label><input id="deliveryLocality" placeholder="Enter the locality / mohalla" autocomplete="off"></div>
+      <div class="field full free-delivery-field" id="freeDeliveryField" style="display:none"><label class="free-delivery-toggle" for="freeDeliveryCheckbox"><input id="freeDeliveryCheckbox" type="checkbox"><span><strong>Free delivery for this order</strong><small>Waives this order’s delivery fee only. A valid delivery area and locality are still required.</small></span></label></div>
       <div class="field" id="tableField" style="display:none"><label>Table</label><input id="tableNumber" placeholder="Table #" inputmode="numeric"></div>
     </div></section>
     <section class="order-section"><div class="section-label">Order items</div><div id="cartList" class="order-items"><div class="empty">Add items from the menu.</div></div></section>
@@ -1858,7 +1869,7 @@ function flameChickNormalizeOrder(row){
     return {itemName:name+variant+(mods.length?' — '+mods.join(', '):''),quantity:Number(it.quantity)||1,price:Number(it.unit_price_snapshot)||0,lineTotal:Number(it.line_total)||0,description:[...mods,...comps].join(', '),contents:[...mods,...comps]};
   });
   const statusMap={new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready','out_for_delivery':'Out for Delivery',delivered:'Delivered',collected:'Collected',served:'Served',completed:'Completed',rejected:'Rejected',cancelled:'Cancelled'};
-  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.created_at||row.placed_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,Total:Number(row.total)||0,items,itemsReady:true,raw:row};
+  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.created_at||row.placed_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,DeliveryFeeWaived:row.delivery_fee_waived===true,DeliveryFeeBeforeWaiver:row.delivery_fee_before_waiver===null||row.delivery_fee_before_waiver===undefined?null:Number(row.delivery_fee_before_waiver)||0,Total:Number(row.total)||0,items,itemsReady:true,raw:row};
 }
 function flameChickPaymentDisplay(order){
   const status=String(order?.PaymentStatus??order?.paymentStatus??"unpaid").toLowerCase();
@@ -1880,6 +1891,82 @@ const $=id=>document.getElementById(id);
 const money=n=>(Number(n)||0).toLocaleString('en-PK',{maximumFractionDigits:0});
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function showToast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.classList.remove('show'),2200)}
+const POS_ORDER_SOUND_PREF_KEY='flame_chick_pos_online_order_sound_enabled_v1';
+const POS_ORDER_SOUND_SEEN_KEY='flame_chick_pos_seen_website_order_ids_v1';
+let onlineOrderSoundEnabled=true,onlineOrderAudioContext=null,inboxSoundBaselineLoaded=false,pendingWebsiteOrderSoundCount=0;
+const onlineOrderSoundSeenIds=new Set();
+function loadOnlineOrderSoundPreference(){
+  try{const saved=localStorage.getItem(POS_ORDER_SOUND_PREF_KEY);onlineOrderSoundEnabled=saved===null?true:saved==='true';}catch(e){onlineOrderSoundEnabled=true;}
+  if($('onlineOrderSoundEnabled'))$('onlineOrderSoundEnabled').checked=onlineOrderSoundEnabled;
+}
+function setOnlineOrderSoundEnabled(enabled){
+  onlineOrderSoundEnabled=enabled===true;
+  if(!onlineOrderSoundEnabled)pendingWebsiteOrderSoundCount=0;
+  try{localStorage.setItem(POS_ORDER_SOUND_PREF_KEY,String(onlineOrderSoundEnabled));}catch(e){}
+}
+function playOnlineOrderSoundNow(count=1){
+  const ctx=onlineOrderAudioContext;
+  if(!ctx||ctx.state!=='running')return false;
+  const repetitions=Math.max(1,Math.min(10,Math.trunc(Number(count)||1)));
+  for(let i=0;i<repetitions;i++){
+    const start=ctx.currentTime+i*0.34,oscillator=ctx.createOscillator(),gain=ctx.createGain();
+    oscillator.type='sine';oscillator.frequency.setValueAtTime(880,start);oscillator.frequency.setValueAtTime(660,start+0.13);
+    gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.13,start+0.018);gain.gain.setValueAtTime(0.13,start+0.105);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.29);
+    oscillator.connect(gain);gain.connect(ctx.destination);oscillator.start(start);oscillator.stop(start+0.30);
+  }
+  return true;
+}
+function flushPendingWebsiteOrderSound(){
+  if(!onlineOrderSoundEnabled||!onlineOrderAudioContext||onlineOrderAudioContext.state!=='running'||pendingWebsiteOrderSoundCount<1)return false;
+  const count=pendingWebsiteOrderSoundCount;pendingWebsiteOrderSoundCount=0;
+  return playOnlineOrderSoundNow(count);
+}
+function unlockOnlineOrderAudio(){
+  const AudioCtor=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtor)return false;
+  try{
+    if(!onlineOrderAudioContext)onlineOrderAudioContext=new AudioCtor();
+    if(onlineOrderAudioContext.state==='suspended'){
+      onlineOrderAudioContext.resume().then(flushPendingWebsiteOrderSound).catch(()=>{});
+    }else flushPendingWebsiteOrderSound();
+    return true;
+  }catch(e){return false;}
+}
+function playOnlineOrderSound(count=1){
+  if(!onlineOrderSoundEnabled)return false;
+  unlockOnlineOrderAudio();
+  const ctx=onlineOrderAudioContext;
+  if(!ctx)return false;
+  const requested=Math.max(1,Math.min(10,Math.trunc(Number(count)||1)));
+  if(ctx.state!=='running'){
+    pendingWebsiteOrderSoundCount=Math.min(10,pendingWebsiteOrderSoundCount+requested);
+    return false;
+  }
+  return playOnlineOrderSoundNow(requested);
+}
+function collectNewWebsiteOrderNotifications(orders,knownIds=[],hasBaseline=true){
+  const seen=new Set((Array.isArray(knownIds)?knownIds:[]).map(value=>String(value||'').trim()).filter(Boolean)),newIds=[];
+  for(const order of (orders||[])){
+    const source=String(order?.OrderSource??order?.source??order?.orderSource??'').trim().toLowerCase();
+    const status=String(order?.Status??order?.status??'').trim().toLowerCase();
+    const id=String(order?.OrderID??order?.orderId??order?.id??'').trim();
+    if(source!=='website'||!['pending','new'].includes(status)||!id)continue;
+    if(!seen.has(id)&&hasBaseline)newIds.push(id);
+    seen.add(id);
+  }
+  return {newIds,seenIds:[...seen].slice(-500)};
+}
+function consumeNewWebsiteOrderNotifications(orders){
+  let knownIds=[],hasBaseline=inboxSoundBaselineLoaded;
+  try{const raw=localStorage.getItem(POS_ORDER_SOUND_SEEN_KEY);if(raw!==null){const parsed=JSON.parse(raw);if(Array.isArray(parsed)){knownIds=parsed;hasBaseline=true;}}}catch(e){knownIds=[];hasBaseline=false;}
+  for(const id of onlineOrderSoundSeenIds)if(!knownIds.includes(id))knownIds.push(id);
+  const result=collectNewWebsiteOrderNotifications(orders,knownIds,hasBaseline);
+  onlineOrderSoundSeenIds.clear();for(const id of result.seenIds)onlineOrderSoundSeenIds.add(id);
+  inboxSoundBaselineLoaded=true;
+  try{localStorage.setItem(POS_ORDER_SOUND_SEEN_KEY,JSON.stringify(result.seenIds));}catch(e){}
+  if(result.newIds.length)playOnlineOrderSound(result.newIds.length);
+  return result.newIds;
+}
 let receiptEditContext=null;
 let dineInMode='immediate';
 let arrivalOffsetMin=0;
@@ -2150,6 +2237,7 @@ async function loadInitialOnlineInbox(){
         pendingOrder.UpdatedAt=mutation.optimisticUpdatedAt||pendingOrder.UpdatedAt;
         freshOrders.set(orderId,pendingOrder);
       }
+      consumeNewWebsiteOrderNotifications([...freshOrders.values()]);
       inboxOrders.clear();
       for(const [orderId,order] of freshOrders)inboxOrders.set(orderId,order);
       try{await loadDeliveryDispatch();}catch(dispatchError){console.warn('Flame Chick dispatch board refresh failed',dispatchError);}
@@ -2420,22 +2508,22 @@ function showPage(which){
   $('historyPage').classList.toggle('active',isHistory);
   $('navNewOrder').classList.toggle('active',!isOrders&&!isHistory);
   $('navOrders').classList.toggle('active',isOrders);
-  $('navHistory').classList.toggle('active',isHistory);
   const tablesTab=$('navTables');
   if(tablesTab){tablesTab.hidden=isOrders||isHistory;tablesTab.setAttribute('aria-hidden',(isOrders||isHistory)?'true':'false');}
   if(isOrders){ renderKanban(); if(!inboxOrders.size && navigator.onLine) loadInitialOnlineInbox(); }
 }
-function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;cart=[];['customerName','phone','address','area','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';resetPreorderState();updateOrderFieldsByType();renderCart();resetMenuToStart()}
+function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;cart=[];if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';resetPreorderState();updateOrderFieldsByType();renderCart();resetMenuToStart()}
 
 function clearCurrentOrderEntry(){
-  const hadData=cart.length||['customerName','phone','address','area','notes'].some(id=>String($(id)?.value||'').trim())||selectedTableId||window.editingLocalOrderId;
+  const hadData=cart.length||['customerName','phone','address','area','deliveryLocality','notes'].some(id=>String($(id)?.value||'').trim())||$('freeDeliveryCheckbox')?.checked||selectedTableId||window.editingLocalOrderId;
   if(!hadData)return;
   cart=[];
+  if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;
   activeDineCheckId='';
   selectedTableId='';
   window.editingLocalOrderId='';
   receiptEditContext=null;
-  ['customerName','phone','address','area','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});
+  ['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});
   if($('orderType'))$('orderType').value='Delivery';
   $('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));
   if($('paymentMethod'))$('paymentMethod').value='COD';
@@ -2695,6 +2783,21 @@ function setPOSPaymentMethod(method){
   $('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b===button));
 }
 
+function updateFreeDeliveryControl(){
+ const field=$('freeDeliveryField'),checkbox=$('freeDeliveryCheckbox');
+ if(!field||!checkbox)return;
+ const delivery=$('orderType')?.value==='Delivery';
+ const fee=delivery?getDeliveryFeeForArea($('area')?.value||''):null;
+ const feeKnown=fee!==null&&fee!==undefined&&Number.isFinite(Number(fee))&&Number(fee)>=0;
+ field.style.display=delivery?'grid':'none';checkbox.disabled=!delivery||!feeKnown;
+ if(!delivery||!feeKnown)checkbox.checked=false;
+}
+function calculatePosDeliveryFee(configuredFee,freeDelivery){
+ if(configuredFee===null||configuredFee===undefined||!Number.isFinite(Number(configuredFee))||Number(configuredFee)<0)
+   return {deliveryFee:null,deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null};
+ const original=Number(configuredFee),waived=freeDelivery===true;
+ return {deliveryFee:waived?0:original,deliveryFeeWaived:waived,deliveryFeeBeforeWaiver:waived?original:null};
+}
 function updateOrderFieldsByType(){
  const t=$('orderType').value; const delivery=t==='Delivery'; const dine=t==='Dine-in';
  $('addressField').style.display=(delivery?'grid':'none'); $('areaField').style.display=(delivery?'grid':'none'); $('deliveryLocalityField').style.display=(delivery&&['not listed','not listed / other'].includes(normalizeLookupText($('area').value))?'grid':'none'); $('tableField').style.display='none'; $('dineTableSection').style.display=dine?'block':'none';
@@ -2713,6 +2816,7 @@ function updateOrderFieldsByType(){
  }
  if(paymentRule) paymentRule.textContent=delivery?'COD is available for delivery only.':'COD is disabled because this is not a delivery order.';
  if(!dine){dineInMode='immediate';arrivalOffsetMin=0;customArrivalISO=null;kitchenTiming='now';$('kitchenTimingRow').style.display='none';}
+ updateFreeDeliveryControl();
 }
 
 function computeArrivalISO(){
@@ -2991,6 +3095,7 @@ async function init(){
       }
       applyPrintSettings();
     }catch(e){}
+    loadOnlineOrderSoundPreference();
     render();
   }catch(e){
     console.error('Local DB init failed',e);
@@ -3218,12 +3323,15 @@ function updateNetworkStatus(){const on=navigator.onLine;$('statusDot').classNam
 
 function isPizzaCategoryId(id){return pizzaCategoryIds.has(String(id));}
 function groupedMenu(){const cats=[...categories].sort((a,b)=>(Number(a.SortOrder)||0)-(Number(b.SortOrder)||0));if(!cats.length)return [{id:'all',name:'Menu',rows:[...menu]}];return cats.map(c=>({id:c.ID,name:c.Name,rows:menu.filter(x=>String(x.CategoryID)===String(c.ID)).sort((a,b)=>(Number(a.SortOrder)||0)-(Number(b.SortOrder)||0))})).filter(g=>g.rows.length||(posDeals||[]).some(d=>d.Active===true&&String(d.CategoryID)===String(g.id)))}
-function render(){
+function renderMenuOnly(){
   renderCategoryBar();
   renderSubcategoryBar();
   renderMenu();
-  renderCart();
   setupCategoryObserver();
+}
+function render(){
+  renderMenuOnly();
+  renderCart();
 }
 function menuCategoryItemCount(group){
   const rows=(group.rows||[]).filter(row=>row.Available!==false&&String(row.Available).toLowerCase()!=='false');
@@ -3247,7 +3355,7 @@ function renderCategoryBar(){
   bar.querySelectorAll('[data-category-id]').forEach(btn=>btn.onclick=()=>{
     selectedCategoryId=String(btn.dataset.categoryId||'all');
     selectedSubcategoryId='';
-    render();
+    renderMenuOnly();
   });
 }
 function renderSubcategoryBar(){
@@ -3265,7 +3373,7 @@ function renderSubcategoryBar(){
   bar.innerHTML=entries.join('');
   bar.querySelectorAll('[data-subcategory-id]').forEach(btn=>btn.onclick=()=>{
     selectedSubcategoryId=String(btn.dataset.subcategoryId||'');
-    render();
+    renderMenuOnly();
   });
 }
 function posImageUrl(row){
@@ -3811,6 +3919,8 @@ function pulseMenuCardByName(name){
 function renderCart(options={}){
   const scrollToAdded=options.scrollToAdded!==false;
   const highlightAdded=options.highlightAdded!==false;
+  const addedKey=lastAddedCartKey;
+  lastAddedCartKey='';
   const box=$('cartList');
   const totalItems=cart.reduce((a,x)=>a+x.quantity,0);
   $('cartCount').textContent=totalItems+' item'+(totalItems===1?'':'s');
@@ -3820,7 +3930,7 @@ function renderCart(options={}){
     box.innerHTML=cart.map((x,i)=>{
       const contents=Array.isArray(x.contents)?x.contents.filter(Boolean):[];
       const contentsHtml=contents.length?`<div class="contents"><div class="contents-label">Includes</div>${contents.map(line=>`<span class="contents-line">• ${esc(line)}</span>`).join('')}</div>`:'';
-      return `<div class="cart-item ${highlightAdded&&String(x.key)===String(lastAddedCartKey)?'cart-item-added':''}" data-cart-key="${esc(x.key)}">
+      return `<div class="cart-item ${highlightAdded&&addedKey&&String(x.key)===String(addedKey)?'cart-item-added':''}" data-cart-key="${esc(x.key)}">
         <div class="toprow"><div><strong>${esc(x.itemName)}</strong><br><small>Rs. ${money(x.price)} each</small></div><strong>Rs. ${money(x.price*x.quantity)}</strong></div>
         ${contentsHtml}
         <div class="qty"><button class="qbtn" data-i="${i}" data-op="-">−</button><span>${x.quantity}</span><button class="qbtn" data-i="${i}" data-op="+">+</button><button class="qbtn" data-i="${i}" data-op="x" style="margin-left:auto">×</button></div>
@@ -3836,12 +3946,22 @@ function renderCart(options={}){
   const fee=deliveryMode?getDeliveryFeeForArea($('area').value):0;
   const feeKnown=fee!==null;
   const feeFallback=selectedArea?'Fee unavailable':'Choose area';
+  const freeDelivery=deliveryMode&&$('freeDeliveryCheckbox')?.checked===true&&feeKnown;
+  const appliedFee=freeDelivery?0:fee;
   $('subtotal').textContent='Rs. '+money(subtotal);
-  $('deliveryFee').textContent=feeKnown?'Rs. '+money(fee):(deliveryMode?feeFallback:'Rs. 0');
-  $('total').textContent=feeKnown?'Rs. '+money(subtotal+fee):(deliveryMode?feeFallback:'Rs. '+money(subtotal));
+  $('deliveryFee').textContent=feeKnown?(freeDelivery?'FREE'+(Number(fee)>0?' · Rs. '+money(fee)+' waived':''):'Rs. '+money(fee)):(deliveryMode?feeFallback:'Rs. 0');
+  $('total').textContent=feeKnown?'Rs. '+money(subtotal+appliedFee):(deliveryMode?feeFallback:'Rs. '+money(subtotal));
   updateSyncBox();
 }
-function changeQty(i,op){if(!cart[i])return;if(op==='+')cart[i].quantity++;else if(op==='-')cart[i].quantity--;else cart[i].quantity=0;if(cart[i].quantity<=0)cart.splice(i,1);renderCart()}
+function changeQty(i,op){
+  const item=cart[i];if(!item)return;
+  if(op==='+')item.quantity++;
+  else if(op==='-')item.quantity--;
+  else item.quantity=0;
+  if(item.quantity<=0){cart.splice(i,1);lastAddedCartKey='';}
+  else lastAddedCartKey=String(item.key);
+  renderCart();
+}
 
 async function loadTables(){
   restaurantTables=await all(STORES.tables);
@@ -4271,12 +4391,14 @@ async function saveLocalOrder(){
   if(!window.FlameChickPosSyncV3){showToast('The unified POS sync module is unavailable.');return;}
   const type=$('orderType').value;
   const subtotal=cart.reduce((a,x)=>a+(Number(x.price)||0)*(Number(x.quantity)||1),0);
-  const deliveryFee=type==='Delivery'?getDeliveryFeeForArea($('area').value):0;
+  const configuredDeliveryFee=type==='Delivery'?getDeliveryFeeForArea($('area').value):0;
+  const feeCalculation=calculatePosDeliveryFee(configuredDeliveryFee,type==='Delivery'&&$('freeDeliveryCheckbox')?.checked===true);
+  const deliveryFee=feeCalculation.deliveryFee,deliveryFeeWaived=feeCalculation.deliveryFeeWaived,deliveryFeeBeforeWaiver=feeCalculation.deliveryFeeBeforeWaiver;
   const deliveryAreaText=normalizeLookupText($('area').value);
   const isNotListedDelivery=['not listed','not listed / other'].includes(deliveryAreaText);
   const deliveryLocality=String($('deliveryLocality')?.value||'').trim();
   const deliveryAreaId=type==='Delivery'&&!isNotListedDelivery?getDeliveryAreaId($('area').value):'';
-  if(type==='Delivery'&&deliveryFee===null){showToast('Choose a listed area or Not Listed. The default fee for Not Listed must be configured in Admin.');$('area').focus();return;}
+  if(type==='Delivery'&&configuredDeliveryFee===null){showToast('Choose a listed area or Not Listed. The default fee for Not Listed must be configured in Admin.');$('area').focus();return;}
   if(type==='Delivery'&&isNotListedDelivery&&!deliveryLocality){showToast('Enter the locality for this Not Listed delivery.');$('deliveryLocality').focus();return;}
   if(type==='Delivery'&&!isNotListedDelivery&&!deliveryAreaId){showToast('Choose a listed delivery area from the Production branch settings.');$('area').focus();return;}
   const customerName=$('customerName').value.trim();
@@ -4298,7 +4420,7 @@ async function saveLocalOrder(){
         showToast('This dine-in order has moved forward on the server and cannot be edited from this offline check.');return;
       }
       order.updatedAt=now;order.customerName=customerName;order.phone=phone;order.notes=$('notes').value.trim();
-      order.items=cart.map(x=>({...x}));order.subtotal=subtotal;order.deliveryFee=0;
+      order.items=cart.map(x=>({...x}));order.subtotal=subtotal;order.deliveryFee=0;order.deliveryFeeWaived=false;order.deliveryFeeBeforeWaiver=null;
       order.discount=Number(order.discount)||0;order.total=Math.max(0,subtotal-order.discount);
       order.paymentMethod=paymentMethod;
     if(type==='Delivery')order.proposedPaymentMethod=String(paymentMethod||'COD').toLowerCase();else delete order.proposedPaymentMethod;order.paymentStatus='Unpaid';order.status=orderStatus;
@@ -4310,7 +4432,7 @@ async function saveLocalOrder(){
       const localOrderId='LOCAL-'+new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)+'-'+crypto.randomUUID().slice(0,8);
       order=prepareLocalPosSyncOrder({
         localOrderId,createdAt:now,updatedAt:now,orderSource:'POS',fulfillmentType:'Dine-in',
-        customerName,phone,address:'',area:'',deliveryFee:0,subtotal,discount:0,total:subtotal,
+        customerName,phone,address:'',area:'',deliveryFee:0,deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null,subtotal,discount:0,total:subtotal,
         paymentMethod,paymentStatus:'Unpaid',status:orderStatus,notes:$('notes').value.trim(),
         tableId:table?table.id:'',tableNumber:table?table.name:'',items:cart.map(x=>({...x})),
         syncStatus:'pending',syncAttempts:0
@@ -4332,6 +4454,7 @@ async function saveLocalOrder(){
   if(order){
     order.updatedAt=now;order.customerName=customerName;order.phone=phone;
     order.address=$('address').value.trim();order.area=$('area').value.trim();order.deliveryFee=deliveryFee;
+    order.deliveryFeeWaived=deliveryFeeWaived;order.deliveryFeeBeforeWaiver=deliveryFeeBeforeWaiver;
     order.subtotal=subtotal;order.discount=Number(order.discount)||0;order.total=Math.max(0,subtotal-order.discount+deliveryFee);
     order.paymentMethod=paymentMethod;
     order.paymentStatus=type==='Delivery'||paymentMethod==='COD'?'Unpaid':'Paid';
@@ -4343,7 +4466,7 @@ async function saveLocalOrder(){
     order=prepareLocalPosSyncOrder({
       localOrderId,createdAt:now,updatedAt:now,orderSource:'POS',fulfillmentType:type,
       customerName,phone,address:$('address').value.trim(),area:$('area').value.trim(),
-      deliveryFee,subtotal,discount:0,total:subtotal+deliveryFee,paymentMethod,
+      deliveryFee,deliveryFeeWaived,deliveryFeeBeforeWaiver,subtotal,discount:0,total:subtotal+deliveryFee,paymentMethod,
       ...(type==='Delivery'?{proposedPaymentMethod:String(paymentMethod||'COD').toLowerCase()}:{}),
       paymentStatus:type==='Delivery'||paymentMethod==='COD'?'Unpaid':'Paid',
       status:'Pending',notes:$('notes').value.trim(),tableNumber:'',items:cart.map(x=>({...x})),
@@ -4819,13 +4942,15 @@ function buildReceiptHtml(order){
   const priceTotal=hasSuppliedSubtotal&&Number.isFinite(suppliedSubtotal)&&suppliedSubtotal>=0?suppliedSubtotal:itemSubtotal;
   const isDeliveryOrder=type.indexOf('delivery')>=0;
   const deliveryFee=isDeliveryOrder?Math.max(0,Number(order.deliveryFee??order.DeliveryFee)||0):0;
+  const deliveryFeeWaived=isDeliveryOrder&&(order.deliveryFeeWaived===true||order.DeliveryFeeWaived===true||order.delivery_fee_waived===true);
+  const deliveryFeeBeforeWaiver=deliveryFeeWaived?Math.max(0,Number(order.deliveryFeeBeforeWaiver??order.DeliveryFeeBeforeWaiver??order.delivery_fee_before_waiver)||0):deliveryFee;
   const discount=Math.max(0,Number(order.discount??order.Discount)||0);
   const rawTotal=order.total??order.Total;
   const suppliedTotal=Number(rawTotal);
   const hasSuppliedTotal=rawTotal!==undefined&&rawTotal!==null&&rawTotal!=='';
   const total=hasSuppliedTotal&&Number.isFinite(suppliedTotal)&&suppliedTotal>=0?suppliedTotal:Math.max(0,priceTotal+deliveryFee-discount);
   const summary=[['Price',priceTotal]];
-  if(isDeliveryOrder)summary.push(['Delivery Charges',deliveryFee]);
+  if(isDeliveryOrder){summary.push(['Delivery Charges',deliveryFeeWaived?deliveryFeeBeforeWaiver:deliveryFee]);if(deliveryFeeWaived)summary.push(['Free Delivery',-deliveryFeeBeforeWaiver]);}
   if(discount>0)summary.push(['Discount',discount]);
   const summaryHtml=summary.map(function(pair){
     return '<div class="sumrow"><span>'+esc(pair[0])+'</span><strong>Rs '+money(pair[1])+'</strong></div>';
@@ -4934,7 +5059,7 @@ async function returnReceiptToOrder(){
     activeDineCheckId=order.localOrderId;selectedTableId=order.tableId||'';$('orderType').value='Dine-in';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();
     const t=findTable(order.tableId);$('selectedTableBadge').textContent=t?.name||order.tableNumber||'No table';$('selectTableBtn').textContent=t?.name||order.tableNumber||'Select table';$('placeBtn').textContent='SAVE TABLE';$('payCloseBtn').style.display='block';cart=(order.items||[]).map(x=>({...x}));renderCart();showPage('new');closeModal('receiptModal');showToast('Back to Table — order is editable');return;
   }
-  $('orderType').value=order.fulfillmentType||'Takeaway';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type===($('orderType').value)));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('address').value=order.address||'';$('area').value=order.area||'';$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();cart=(order.items||[]).map(x=>({...x}));renderCart();$('placeBtn').textContent='UPDATE ORDER';$('payCloseBtn').style.display='none';showPage('new');closeModal('receiptModal');showToast(String(order.fulfillmentType||'').toLowerCase()==='delivery'&&!order.serverOrderId?'Delivery returned to POS for editing · not sent online yet':'Back to Order — edit and update');
+  $('orderType').value=order.fulfillmentType||'Takeaway';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type===($('orderType').value)));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('address').value=order.address||'';$('area').value=order.area||'';$('deliveryLocality').value=order.deliveryLocality||'';$('freeDeliveryCheckbox').checked=order.deliveryFeeWaived===true;$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();cart=(order.items||[]).map(x=>({...x}));renderCart();$('placeBtn').textContent='UPDATE ORDER';$('payCloseBtn').style.display='none';showPage('new');closeModal('receiptModal');showToast(String(order.fulfillmentType||'').toLowerCase()==='delivery'&&!order.serverOrderId?'Delivery returned to POS for editing · not sent online yet':'Back to Order — edit and update');
 }
 function flameChickBuildPosDeliveryOrderPayload(order){
   if(!order||!String(order.localOrderId||'').trim())throw new Error('The local order ID is missing. Save the delivery order again.');
@@ -5165,6 +5290,8 @@ function normalizeHistoryOrder(o){
   const localPayment=o.paymentMethod??o.PaymentMethod??'';
   return {...o,localOrderId,serverOrderId,createdAt,updatedAt:o.updatedAt??o.UpdatedAt??createdAt,total,
     subtotal:Number(o.subtotal??o.Subtotal)||0,deliveryFee:Number(o.deliveryFee??o.DeliveryFee)||0,
+    deliveryFeeWaived:(o.deliveryFeeWaived??o.DeliveryFeeWaived??o.delivery_fee_waived)===true,
+    deliveryFeeBeforeWaiver:Number(o.deliveryFeeBeforeWaiver??o.DeliveryFeeBeforeWaiver??o.delivery_fee_before_waiver)||0,
     discount:Number(o.discount??o.Discount)||0,customerName:o.customerName??o.CustomerName??'',
     phone:o.phone??o.Phone??'',address:o.address??o.Address??'',area:o.area??o.Area??'',
     orderSource:source==='online'?'Website':'POS',fulfillmentType,
@@ -5532,8 +5659,12 @@ function bindStaticControls(){
   $('restoreBtn')?.addEventListener('click',importBackup);
   $('queueBtn')?.addEventListener('click',showQueue);
   $('historyBtn')?.addEventListener('click',()=>showHistory());
-  $('navHistory')?.addEventListener('click',()=>showHistory());
   $('historyBackBtn')?.addEventListener('click',()=>showPage('new'));
+  $('onlineOrderSoundEnabled')?.addEventListener('change',event=>setOnlineOrderSoundEnabled(event.target.checked));
+  $('onlineOrderSoundTestBtn')?.addEventListener('click',()=>{unlockOnlineOrderAudio();playOnlineOrderSound(1);});
+  document.addEventListener('pointerdown',unlockOnlineOrderAudio,{once:true});
+  document.addEventListener('keydown',unlockOnlineOrderAudio,{once:true});
+  $('freeDeliveryCheckbox')?.addEventListener('change',()=>renderCart({scrollToAdded:false,highlightAdded:false}));
   bindHistoryControls();
   $('queueSyncBtn')?.addEventListener('click',async()=>{await syncPending();await syncStatusUpdates();await showQueue()});
 }
@@ -5549,9 +5680,11 @@ function focusNextOrderField(currentId){
     if(next){next.focus();if(typeof next.select==='function' && next.tagName==='INPUT')next.select();}
   }
 }
-$('area')?.addEventListener('input',()=>{
+$('area')?.addEventListener('change',()=>{
   const value=normalizeLookupText($('area').value);
   $('deliveryLocalityField').style.display=['not listed','not listed / other'].includes(value)&&$('orderType').value==='Delivery'?'grid':'none';
+  updateFreeDeliveryControl();
+  renderCart({scrollToAdded:false,highlightAdded:false});
 });
 orderFieldIds.forEach(id=>{
   const el=$(id);

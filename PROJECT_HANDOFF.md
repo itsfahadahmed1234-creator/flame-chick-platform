@@ -23,6 +23,65 @@
 ---
 ---
 
+# CURRENT CONTINUATION — POS DELIVERY / SOUND / CART UX (2026-11-29)
+
+**Status: feature-branch implementation in progress; NOT verified for Production and NOT deployed.**
+
+- Repository: `itsfahadah1234-creator/flame-chick-platform`
+- Working branch: `work/pos-ui-tweaks-2026-11-29` (created from the POS release source)
+- Production Supabase project: `adkrxfnawdiljhjaavnj` (Flame Chick Production, Free plan)
+- Production Order API was observed at v12 before this feature work. Production POS Worker was previously v10. Neither was deployed or modified by this feature work.
+- User explicitly prohibits Supabase log-query / Logs Explorer / log-ingestion access. Do not touch either; no log query was used here.
+- Do not change image-loading behavior. The user will upload catalog images separately; the current absence of images is not a reason to alter the loader.
+- Do not create Production test orders/payments or write sample business data. No test order or customer data was created.
+
+## Requested POS changes and current source state
+
+1. **Not Listed / Other field alignment:** source CSS now aligns the Area and Locality field contents at the top of their existing two-column `.customer-mini` grid row.
+2. **History placement:** removed History from the top navigation. The pre-existing Order History button inside System & Data remains the entry point.
+3. **Cart animation:** category and subcategory navigation now call `renderMenuOnly()`, avoiding a cart rebuild. `renderCart()` consumes the last-added marker once. `changeQty()` marks the changed line for the same one-shot animation; removing a line clears the marker.
+4. **Per-order Free Delivery:** the Delivery form has a per-order checkbox, disabled until a branch-configured delivery fee is available. The local total/receipt retain the pre-waiver fee and show the waiver as its own negative receipt line. Not Listed still requires a locality and configured default fee; Free Delivery does not bypass address, locality or area checks.
+5. **New online order sound:** System & Data has enable/disable and Test Sound controls. Only previously unseen, pending Website orders are eligible; POS orders, accepted/advanced Website orders and repeat refreshes are ignored. Existing orders are silently seeded on the first load. Sound is queued until the browser grants AudioContext permission after user interaction.
+
+## Files/commits changed on the feature branch
+
+- `apps/flame-chick-pos/index.html`: UI, local per-order waiver values, receipt breakdown, notification sound and cart animation changes. Initial UI commit `32dfabfa82dca1b3abf79650cbf8c66fa9a46acd`; subsequent sound/quantity refinement `83e9d8a72a57fd995c7af2497f31b8554c6c2e01`.
+- `apps/flame-chick-pos/sync-v3.js`: sends the explicit `delivery.free_delivery` Boolean for both Listed and Not Listed delivery; includes waiver state in server reconciliation. Commit `efa73b9a14ff0cab1a125d5797f812fc494e4e40`.
+- `apps/flame-chick-pos/package.json`: includes the new regression cases in the existing POS test file. Commit `98589eba89ac32672f19795ee5e716c217ab4550`.
+- `.github/workflows/ci-pos-manual-delivery-receipt-print-ux.yml`: includes this feature branch and runs when the POS sync contract test changes. Commit `21bcd3304e1d732929e46a7b10ab9f505ffbade2`.
+- `apps/flame-chick-pos/tests/pos-manual-delivery-receipt-ux.test.cjs`: appended regression cases for alignment, History location, menu-only rendering, one-shot quantity animation, fee calculation, Website notification deduplication, sound unlock queue and sync payload. Latest test commit `10a0d005c96185610f27378b51bf1774530bf5d3`.
+- `supabase/functions/flame-chick-order-api/index.ts`: staff-authenticated `sync_pos_order` validates `delivery.free_delivery` strictly as Boolean, reads the configured fee, charges zero only after configuration validation, includes waiver information in the canonical payload/response, and selects waiver fields for board/history. Commit `69bbbfbd71ad5e50dc6aa7a3f55d031daa618a97`.
+- `supabase/functions/flame-chick-order-api/index_test.ts`: mocked test adds a waived delivery and malformed-string rejection case. Commit `f9a2d3092984d4f1bd64e188c0361c901aca1314`.
+- `tests/pos-unified-sync-v3.test.mjs`: updated the existing Delivery contract to expect explicit `free_delivery:false` and added a waived flag assertion. Commit `d3d3e872784cf58668d15605f431895f0d941702`.
+- `.github/workflows/ci-edge-functions.yml`: extended isolated Deno type-check/Order API mock-test coverage to this feature branch. Commit `101bfa0d4c1009154d1671ce090569a383be1a19`.
+- `.github/workflows/ci-pos-manual-delivery-receipt-print-ux.yml`: the unified sync test file is included in the path filter. Commit `21bcd3304e1d732929e46a7b10ab9f505ffbade2`.
+- `apps/flame-chick-pos/index.html`: a final refinement clears queued sound alerts when the user disables incoming-order sound. Commit `65f3ea5a7b43a62fac3d3621ceee0969baea4b07`.
+
+The POS source and mock test changes now pass their actual GitHub Actions run. **POS workflow run 46268643568** at commit `21bcd3304e1d732929e46a7b10ab9f505ffbade2` completed successfully: mocked UI/receipt contracts, QZ diagnostics (no printer dispatch), POS payment/catalog/unified-sync business-contract checks, pinned-tool install, full `test:cloudflare`, build, and Wrangler `--dry-run` all passed. The first POS CI attempt exposed an expected contract change (`free_delivery:false`); `tests/pos-unified-sync-v3.test.mjs` was updated to assert the explicit false field and a waived true case, and the corrected run passed. **Order API Deno workflow run 46268737218** at commit `101bfa0d4c1009154d1671ce090569a383be1a19` also completed successfully: all four Edge Function type checks, `supabase/functions/flame-chick-order-api/index_test.ts` with synthetic/mock Supabase responses (including Free Delivery and invalid-string flag rejection), and shared Node contract checks all passed. The latest feature code/CI commit (before the handoff-only update) is `101bfa0d4c1009154d1671ce090569a383be1a19`; the subsequent branch commits update only this project handoff. These are source/mock/build checks only, not live database acceptance or Production verification.
+
+## Database / migration blocker — must be resolved before any deployment
+
+- Live migration history was read without writes and is confirmed through `20261128092721_flame_chick_category_deal_media_v1`.
+- The live `public.flame_chick_sync_pos_order(jsonb)` function currently validates that the charged delivery fee matches the branch's configured area fee and checks `total = subtotal + delivery_fee`. The orders table also has an amount constraint tying `delivery_area_fee_snapshot` to the actually charged `delivery_fee`.
+- Required schema change: add `delivery_fee_waived boolean NOT NULL DEFAULT false` and nullable `delivery_fee_before_waiver numeric(12,2)`, with a check that a waived order is Delivery, charged fee and area-fee snapshot are zero, and the stored original fee is nonnegative. Keep the existing area-fee snapshot equal to the **actual charged fee** (zero when waived).
+- Required RPC change: validate JSON Boolean type and consistency of `delivery.free_delivery`; resolve the original configured fee on the server; if waived, require the passed charged fee to be zero and preserve the original configured fee separately; keep delivery-task fee snapshot at actual charged amount; include waiver/original fee in `order_status_history.metadata`; return both values on standard and stale-revision responses. Non-Delivery orders must not accept a waiver.
+- Website checkout must remain unchanged. Only authenticated Cashier/Manager/Admin/Owner POS `sync_pos_order` is permitted to request this flag.
+- **No database migration has been generated or applied. No DB function has been changed.** This workspace does not have the Supabase CLI installed (checked `supabase` command unavailable; earlier `npx supabase@latest` attempt timed out). The user has no disposable database available. Do not work around this by applying untested DDL to Production or creating a billable Supabase branch without explicit cost approval.
+- The backend API source is therefore ahead of Production schema/RPC and must not be deployed until a CLI-generated, reviewed migration has been validated in a safe local/disposable environment (or another approved test path) and then applied in the right sequence.
+
+## Required next steps
+
+1. Source-level validation is complete: the POS test suite/build/Wrangler dry-run passed in POS workflow run `46268643568`, and Order API Deno type-check/mock tests passed in run `46268737218`. Continue to run both workflows after any later source change.
+2. Resolve the Supabase CLI/local test environment and migration-history/source reconciliation. Use `supabase migration new <descriptive_name>` to create the migration file; do not invent a timestamp/file name manually. Do not create a paid branch or exceed the Free plan.
+3. Implement and test the database columns, constraint and authoritative `flame_chick_sync_pos_order(jsonb)` RPC behavior described above. First validate read-only schema and migration list; do not insert real/sample orders.
+4. Deploy in strict order only after successful review/approval: database migration first, then Order API (next version expected v13), then POS Worker (next isolated Worker version). Keep all deployments separate and obtain explicit user release approval before routing Production traffic.
+5. Re-check Order Board and History read paths and local receipt formatting once the DB contract is in place. Confirm existing non-waived Website orders and normal POS orders remain unchanged.
+6. Update this handoff after each stage and record actual CI/deployment versions. Until then, the Production POS, Order API and database remain unchanged.
+
+**Non-negotiable:** Never deploy the committed Order API/POS branch in its current state, because Production does not yet have the schema and RPC behavior it expects. Do not use Logs Explorer or Supabase log query tools during QA.
+
+---
+
 # CURRENT CONTINUATION — SUPABASE EDGE FUNCTION OPTIMIZATION (2026-11-28)
 
 Continue the existing Flame Chick Production project. Do not restart, rebuild the project from assumptions, or deploy unreviewed changes.

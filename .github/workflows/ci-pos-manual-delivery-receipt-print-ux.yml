@@ -7,8 +7,10 @@ on:
       - feature/pos-qz-receipt-layout-2026-11-28
       - feature/pos-qz-receipt-layout-followup-2026-11-28
       - pos-qz-receipt-layout-revision-2026-11-28
+      - work/pos-ui-tweaks-2026-11-29
     paths:
       - "apps/flame-chick-pos/**"
+      - "tests/pos-unified-sync-v3.test.mjs"
       - ".github/workflows/ci-pos-manual-delivery-receipt-print-ux.yml"
 
 permissions:

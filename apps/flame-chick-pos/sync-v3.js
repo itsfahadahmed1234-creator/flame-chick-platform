@@ -220,7 +220,7 @@
       if (notListed) {
         const locality = String(identity.deliveryLocality || identity.otherLocality || '').trim();
         if (!locality || locality.length > 120) throw fail('Enter the locality for a Not Listed delivery before saving it.', 'POS_DELIVERY_LOCALITY_REQUIRED');
-        delivery = { selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '' };
+        delivery = { selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '', free_delivery: identity.deliveryFeeWaived === true };
       } else {
         const areaId = String(identity.deliveryAreaId || identity.areaId || '').trim();
         if (!UUID_RE.test(areaId)) {
@@ -231,7 +231,8 @@
           area_id: areaId,
           other_locality: null,
           address,
-          instructions: String(identity.deliveryInstructions || '').trim()
+          instructions: String(identity.deliveryInstructions || '').trim(),
+          free_delivery: identity.deliveryFeeWaived === true
         };
       }
     }
@@ -305,6 +306,9 @@
     const name=String(raw.customer_name??serverOrder.customerName??"").trim();
     const phone=String(raw.customer_phone??serverOrder.phone??"").trim();
     const notes=String(raw.notes??serverOrder.notes??"").trim();
+    const localFreeDelivery=payload.delivery?.free_delivery===true;
+    const remoteFreeDelivery=raw.delivery_fee_waived===true;
+    if(localFreeDelivery!==remoteFreeDelivery||(localFreeDelivery&&Number(raw.delivery_fee_before_waiver)!==Number(order.deliveryFeeBeforeWaiver)))return false;
     if(fulfillment!==payload.fulfillment_type||table!==String(payload.table_reference||"").trim()||
        tableLabel!==String(payload.table_label_snapshot||"").trim()||name!==String(payload.customer?.name||"").trim()||
        phone!==String(payload.customer?.phone||"").trim()||notes!==String(payload.notes||"").trim()||

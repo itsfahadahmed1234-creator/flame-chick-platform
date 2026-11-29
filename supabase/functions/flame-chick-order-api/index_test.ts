@@ -363,6 +363,15 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         product_variant_id: ids.injectorVariant,
         modifiers: []
       }))
+    },
+    {
+      local_order_id: "bb000000-0000-4000-8000-000000000103",
+      freeDelivery: true,
+      components: [
+        { component_option_id: ids.ogCrunchVariant, product_id: ids.ogCrunchProduct, product_variant_id: ids.ogCrunchVariant, modifiers: [] },
+        { component_option_id: ids.injectorVariant, product_id: ids.injectorProduct, product_variant_id: ids.injectorVariant, modifiers: [] },
+        { component_option_id: ids.nashvilleFireVariant, product_id: ids.nashvilleFireProduct, product_variant_id: ids.nashvilleFireVariant, modifiers: [] }
+      ]
     }
   ];
 
@@ -411,7 +420,10 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         local_order_id: payload.local_order_id,
         local_revision: payload.local_revision,
         status: "new", payment_status: "unpaid", fulfillment_type: "delivery",
-        subtotal: payload.subtotal, delivery_fee: payload.delivery_fee, total: payload.total,
+        subtotal: payload.subtotal, delivery_fee: payload.delivery_fee,
+        delivery_fee_waived: payload.delivery_fee_waived === true,
+        delivery_fee_before_waiver: payload.delivery_fee_before_waiver,
+        total: payload.total,
         paid_amount: 0, balance_due: payload.total, currency_code: "PKR", created_at: initialNow
       });
     }
@@ -432,7 +444,8 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
           selection_type: "listed_area",
           area_id: areaIdForTest,
           address: "House 12, Synthetic QA Road",
-          instructions: "Ring bell"
+          instructions: "Ring bell",
+          free_delivery: item.freeDelivery === true
         },
         items: [{
           kind: "deal",
@@ -464,17 +477,40 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         throw new Error("Category-driven POS Delivery sync " + index + " failed: " + JSON.stringify(result));
       }
       const expectedBase = Number(source.dealVariants.find((row: any) => row.dealVariantId === dealVariantId)?.basePrice);
-      if (Number(result.subtotal) !== expectedBase || Number(result.delivery_fee) !== 50 ||
-          Number(result.total) !== expectedBase + 50) {
+      const expectedDeliveryFee = item.freeDelivery === true ? 0 : 50;
+      if (Number(result.subtotal) !== expectedBase || Number(result.delivery_fee) !== expectedDeliveryFee ||
+          Number(result.total) !== expectedBase + expectedDeliveryFee) {
         throw new Error("Category-driven Burger selection changed the fixed deal price or delivery fee: " + JSON.stringify(result));
+      }
+      if (item.freeDelivery === true && (
+          result.delivery_fee_waived !== true ||
+          Number(result.delivery_fee_before_waiver) !== 50 ||
+          posSyncPayloads[index]?.delivery?.free_delivery !== true ||
+          posSyncPayloads[index]?.delivery_fee !== 0
+      )) {
+        throw new Error("POS Free Delivery did not preserve the configured fee and apply a zero delivery charge.");
       }
       const canonicalDeal = posSyncPayloads[index]?.items?.[0];
       const normalizedBurger = canonicalDeal?.components?.filter((row: any) => row.deal_component_id === burgerGroupId) || [];
       if (normalizedBurger.length !== 3 || normalizedBurger.some((row: any) => Number(row.unit_price_snapshot) !== 0)) {
         throw new Error("The canonical POS order did not retain three INCLUDED zero-surcharge Burger components.");
       }
+      if (index === requests.length - 1) {
+        const invalidBody = { ...body, delivery: { ...body.delivery, free_delivery: "true" } };
+        const invalidRequest = new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api", {
+          method: "POST",
+          headers: { ...headers, authorization: "Bearer synthetic-staff-token" },
+          body: JSON.stringify(invalidBody)
+        });
+        const invalidResponse = await handleOrderApiRequest(invalidRequest);
+        const invalidResult = await invalidResponse.json() as Record<string, any>;
+        if (invalidResponse.status !== 400 || invalidResult.error?.code !== "POS_DELIVERY_FREE_FLAG_INVALID" ||
+            posSyncPayloads.length !== requests.length) {
+          throw new Error("POS Free Delivery accepted a non-boolean flag or reached the database RPC.");
+        }
+      }
     }
-    console.log("Authenticated POS Delivery sync: dynamic Chicken Burgers allowlist, distinct/repeated selections, fixed deal price and delivery handoff passed.");
+    console.log("Authenticated POS Delivery sync: Burger pricing, standard delivery, authenticated Free Delivery waiver and strict flag validation passed.");
   } finally {
     globalThis.fetch = originalFetch;
   }
