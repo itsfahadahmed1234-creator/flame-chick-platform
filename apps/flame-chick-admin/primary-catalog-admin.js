@@ -7,7 +7,7 @@
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
-  const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
+  const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function text(v,max,label,required){const s=String(v==null?'':v).trim();if(required&&!s)throw Error(label+' is required.');if(s.length>max)throw Error(label+' is too long.');return s||null;}
   function amount(v,label,required){const s=String(v==null?'':v).trim();if(!s){if(required)throw Error(label+' is required for a standalone-sellable variant.');return null;}const n=Number(s);if(!Number.isFinite(n)||n<0||Math.round(n*100)!==n*100)throw Error(label+' must be a non-negative amount with up to two decimals.');return n;}
@@ -132,6 +132,7 @@
       }
       const raw=String(entry.price==null?'':entry.price).trim();
       if(prior&&raw!==''&&moneyMatches(raw,prior.price))return;
+      if(option.is_active===false)throw Error('Archived modifier options can only retain their existing per-variant prices or have those rules explicitly removed.');
       if(!raw){
         if(prior)throw Error('An existing per-variant price is blank. Use the explicit Remove rule checkbox to delete it.');
         return;
@@ -799,10 +800,10 @@
     function modifierAssignmentForm(group,product,assignment,entries){
       const active=assignment?assignment.is_active===true:true;
       const rows=(entries||[]).map((entry,index)=>{
-        const blocked=!entry.prior&&(entry.variant.is_active===false||entry.variant.is_standalone_sellable===false);
+        const blocked=entry.option.is_active===false||entry.variant.is_active===false||entry.variant.is_standalone_sellable===false;
         return '<tr data-modifier-price-row data-index="'+index+'"><td><strong>'+esc(entry.option.name_en)+'</strong></td>'+
           '<td>'+esc(entry.variant.size_label)+(entry.variant.is_standalone_sellable===false?' · Deal-only':'')+(entry.variant.is_active===false?' · Inactive':'')+'</td>'+
-          '<td><input data-field="rule_price" type="number" min="0" step="0.01" value="'+esc(entry.price)+'" '+(blocked?'disabled':'')+' placeholder="PKR"></td>'+
+          '<td><input data-field="rule_price" type="number" min="0" step="0.01" value="'+esc(entry.price)+'" '+(blocked?'disabled':'')+' placeholder="PKR">'+(blocked&&entry.prior?'<small>Existing rule is read-only here; use Remove to clear it.</small>':'')+'</td>'+
           '<td>'+(entry.prior?'<label class="fcv3-check"><input data-field="rule_remove" type="checkbox"> Remove</label>':'—')+'</td></tr>';
       }).join('');
       const matrix=entries&&entries.length?'<div class="fcv3-table-wrap"><table><thead><tr><th>Modifier option</th><th>Exact variant</th><th>Extra price (PKR)</th><th>Remove</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="fcv3-empty">No BY_SIZE options in this group. FREE and FIXED prices are managed in the reusable group.</p>';
@@ -1319,7 +1320,7 @@
           else if(mode==='MULTIPLE_REQUIRED'){min.value=Math.max(1,Number(min.value)||1);if(Number(max.value)<Number(min.value))max.value=min.value;}
         }
         if(event.target.matches('[data-field="option_price_mode"]')){
-          const row=event.target.closest('[data-modifier-option-row]'),price=row.querySelector('[data-field="option_fixed_price]');
+          const row=event.target.closest('[data-modifier-option-row]'),price=row.querySelector('[data-field="option_fixed_price"]');
           price.disabled=event.target.value!=='FIXED';
           if(event.target.value!=='FIXED')price.value='';
         }
