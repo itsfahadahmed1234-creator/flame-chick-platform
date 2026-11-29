@@ -605,5 +605,9 @@ test("branch command exposes sparse overrides and never exposes direct table gra
   assert.match(command, /BRANCH_VARIANT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
   assert.match(command, /OR v_product_override IS FALSE/);
   assert.match(command, /v_variant_count<>\(/);
-  assert.match(drinkBranchMigration, /has_table_privilege\('authenticated','public\.drink_options','SELECT'\)/);
+  for (const table of ["drink_options", "branch_product_availability", "branch_variant_availability"]) {
+    assert.match(drinkBranchMigration, new RegExp("has_table_privilege\\('anon','public\\." + table + "','SELECT'\\)"));
+    assert.match(drinkBranchMigration, new RegExp("has_table_privilege\\('authenticated','public\\." + table + "','SELECT'\\)"));
+  }
+  assert.doesNotMatch(drinkBranchMigration, /has_table_privilege\('service_role','public\./);
 });
