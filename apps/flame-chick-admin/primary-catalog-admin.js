@@ -436,7 +436,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],drinks:[],branches:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},drinks:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],drinks:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},drinks:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -1133,10 +1133,9 @@
       const rows=branches.map(branch=>{
         const inactive=branch.is_active!==true;
         const hasOverride=branch.product_override!==null||(branch.variants||[]).some(v=>v.override!==null);
-        const included=inactive&&hasOverride;
         const controlsDisabled=inactive||!included;
         const variantRows=(branch.variants||[]).map(variant=>{
-          const canEnable=product.is_active===true&&product.is_available===true&&branch.product_override!==false&&variant.is_active===true&&variant.is_available===true;
+          const canEnable=product.is_active===true&&product.is_available===true&&variant.is_active===true&&variant.is_available===true;
           return '<tr data-branch-variant="'+esc(variant.id)+'"><td>'+esc(variant.size_label)+'</td><td>'+esc(cash(variant.price))+'</td>'+
             '<td>'+branchSelect('variant_available',inactive?null:variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
         }).join('');
