@@ -994,11 +994,17 @@
       const editorTitle=s.editor&&s.editor.type==='product'?(s.editor.product?'Edit product':'Add product'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):s.editor&&s.editor.type==='modifierGroup'?(s.editor.group?'Edit modifier group':'Add modifier group'):s.editor&&s.editor.type==='modifierAssignment'?'Assign '+esc(s.editor.group.name_en)+' to '+esc(s.editor.product.name_en):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
       let pageBody='';
       if(s.page==='modifiers'){
+        const eligibleProducts=s.products.filter(product=>product&&product.is_active!==false&&(product.variants||[]).some(v=>v&&v.is_active!==false&&v.is_standalone_sellable!==false));
         const groupRows=s.modifierGroups.map(group=>{
           const assignment=s.modifierAssignments.find(x=>x.modifier_group&&x.modifier_group.id===group.id);
-          return '<article class="fcv3-modifier-card"><div><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.name_ur||'')+'</small><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+group.min_select+'–'+group.max_select+' selections · '+(group.modifiers||[]).length+' options · '+(group.is_active?'Active':'Archived')+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="modifier-group-edit" data-id="'+esc(group.id)+'">Edit group</button><button class="fcv3-button" data-action="modifier-group-product" data-id="'+esc(group.id)+'" '+(!group.is_active?'disabled':'')+'>Assign to product</button></div></article>';
+          const status=s.modifierProduct?(assignment?(assignment.is_active?'Assigned to selected product':'Archived on selected product'):'Not assigned to selected product'):'Select a product to see its assignments';
+          return '<article class="fcv3-modifier-card"><div><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.name_ur||'')+'</small><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+group.min_select+'–'+group.max_select+' selections · '+(group.modifiers||[]).length+' options · '+(group.is_active?'Active':'Archived')+'</small><small>'+esc(status)+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="modifier-group-edit" data-id="'+esc(group.id)+'">Edit group</button><button class="fcv3-button" data-action="modifier-group-product" data-id="'+esc(group.id)+'" '+(!group.is_active||!s.modifierProduct?'disabled':'')+'>'+(assignment?'Configure product':'Assign to product')+'</button></div></article>';
         }).join('');
-        pageBody='<div class="fcv3-toolbar"><div><h3>Reusable modifier groups</h3><p>Create user-named groups such as Extras, Toppings or Sauces. Each group is a reusable definition; attaching it to a menu product is a separate save.</p></div><button class="fcv3-button fcv3-primary" data-action="modifier-group-add">+ Add modifier group</button></div>'+
+        const productPicker='<div class="fcv3-toolbar"><div><h3>Choose a menu product</h3><p>Groups can be reused on multiple active products. Assignments and BY_SIZE prices are saved one product at a time.</p></div>'+
+          '<label>Product<select data-modifier-product-select><option value="">Select an active product…</option>'+eligibleProducts.map(product=>'<option value="'+esc(product.id)+'"'+(s.modifierProduct&&s.modifierProduct.id===product.id?' selected':'')+'>'+esc(product.name_en)+'</option>').join('')+'</select></label></div>';
+        pageBody='<div class="fcv3-toolbar"><div><h3>Extras, toppings and sauces</h3><p>Create reusable groups with bilingual options and selection rules. FREE, FIXED or exact-variant BY_SIZE pricing is configured separately.</p></div><button class="fcv3-button fcv3-primary" data-action="modifier-group-add">+ Add modifier group</button></div>'+
+          productPicker+
+          (s.pages.products.hasMore&&s.pages.products.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="products">Load 50 more products</button>':'')+
           '<div class="fcv3-modifier-list">'+(groupRows||'<p class="fcv3-empty">No modifier groups are in this draft yet.</p>')+'</div>'+
           (s.pages.modifierGroups.hasMore&&s.pages.modifierGroups.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="modifierGroups">Load 50 more modifier groups</button>':'');
       }else if(s.page==='products'){
@@ -1218,6 +1224,8 @@
     }
     async function submit(form){
       const fd=new FormData(form),type=form.dataset.form;
+      if(type==='modifierGroup'){await saveModifierGroup(form);return;}
+      if(type==='modifierAssignment'){await saveModifierAssignment(form);return;}
       if(type==='category'){
         await write(WRITE.category,{
           ...(fd.get('id')?{id:fd.get('id')}:{}),
@@ -1267,6 +1275,11 @@
           else if(a==='media-recover')await recoverPendingMedia();
           else if(a==='load-more')await loadMore(b.dataset.kind,b.dataset.collectionId||null);
           
+          else if(a==='modifier-group-add'){s.editor={type:'modifierGroup',group:null,modifiers:[{name_en:'',name_ur:'',price_mode:'FREE',fixed_price:null,is_active:true}]};s.editorRevision=s.revision;s.error=null;s.notice=null;render();}
+          else if(a==='modifier-group-edit'){const group=s.modifierGroups.find(item=>item.id===b.dataset.id);if(!group)throw Error('Modifier group could not be found.');s.editor={type:'modifierGroup',group:JSON.parse(JSON.stringify(group)),modifiers:JSON.parse(JSON.stringify(group.modifiers||[]))};s.editorRevision=s.revision;s.error=null;s.notice=null;render();}
+          else if(a==='modifier-group-product')await openModifierAssignment(b.dataset.id);
+          else if(a==='modifier-option-add'){const form=el.querySelector('form[data-form="modifierGroup"]');if(!form)throw Error('Open a modifier group before adding an option.');s.editor.modifiers=readModifierOptionRows(form);s.editor.modifiers.push({name_en:'',name_ur:'',price_mode:'FREE',fixed_price:null,is_active:true});render();}
+          else if(a==='modifier-option-remove'){const form=el.querySelector('form[data-form="modifierGroup"]');if(!form)throw Error('Open a modifier group before changing its options.');s.editor.modifiers=readModifierOptionRows(form);const row=b.closest('[data-modifier-option-row]'),index=Array.from(form.querySelectorAll('[data-modifier-option-row]')).indexOf(row);if(index<0)throw Error('Modifier option row could not be found.');if(s.editor.modifiers[index].id)s.editor.modifiers[index].is_active=false;else s.editor.modifiers.splice(index,1);render();}
           else if(a==='category-add'){s.editor={type:'category'};s.editorRevision=s.revision;render();}
           else if(a==='category-edit'){const category=s.categories.find(c=>c.id===b.dataset.id);if(!category)throw Error('Category could not be found.');s.editor={type:'category',category};s.editorRevision=s.revision;render();}
           else if(a==='subcategory-add'){if(!s.categories.some(c=>c.category_kind==='menu'&&c.is_active!==false))throw Error('Create an active menu category before adding a subcategory.');s.editor={type:'subcategory'};s.editorRevision=s.revision;render();}
@@ -1291,10 +1304,25 @@
         }catch(e){s.error=e.message||'Catalog action failed.';render();}
       };
       el.onchange=event=>{
+        if(event.target.matches('[data-modifier-product-select]')){const id=event.target.value;if(id)loadModifierAssignments(id).catch(error=>{s.error=error.message||'Unable to load product modifiers.';render();});else{s.modifierProduct=null;s.modifierAssignments=[];s.modifierContextRevision=null;render();}return;}
         const resumeInput=event.target.closest('[data-media-resume-upload]');
         if(resumeInput){const file=resumeInput.files&&resumeInput.files[0];resumeInput.value='';if(file)resumePendingUpload(file).catch(()=>{});return;}
         const mediaInput=event.target.closest('[data-media-upload]');
         if(mediaInput){const file=mediaInput.files&&mediaInput.files[0],kind=mediaInput.dataset.kind,id=mediaInput.dataset.id;mediaInput.value='';if(file)uploadMedia(kind,id,file).catch(()=>{});return;}
+        if(event.target.matches('[data-field="selection_mode"]')||event.target.name==='selection_mode'){
+          const form=event.target.closest('form[data-form="modifierGroup"]'),mode=event.target.value,multiple=mode.startsWith('MULTIPLE_');
+          const min=form.querySelector('[name="min_select"]'),max=form.querySelector('[name="max_select"]');
+          min.disabled=!multiple;max.disabled=!multiple;
+          if(mode==='ONE_OPTIONAL'){min.value=0;max.value=1;}
+          else if(mode==='ONE_REQUIRED'){min.value=1;max.value=1;}
+          else if(mode==='MULTIPLE_OPTIONAL'){min.value=0;if(Number(max.value)<1)max.value=1;}
+          else if(mode==='MULTIPLE_REQUIRED'){min.value=Math.max(1,Number(min.value)||1);if(Number(max.value)<Number(min.value))max.value=min.value;}
+        }
+        if(event.target.matches('[data-field="option_price_mode"]')){
+          const row=event.target.closest('[data-modifier-option-row]'),price=row.querySelector('[data-field="option_fixed_price]');
+          price.disabled=event.target.value!=='FIXED';
+          if(event.target.value!=='FIXED')price.value='';
+        }
         if(event.target.matches('[data-choice-product]')){
           const row=event.target.closest('[data-choice-row]'),p=s.products.find(x=>x.id===event.target.value),select=row.querySelector('[data-choice-variant]');
           const variants=p?p.variants.filter(v=>v.is_active!==false):[];
