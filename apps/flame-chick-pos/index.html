@@ -1901,6 +1901,7 @@ function loadOnlineOrderSoundPreference(){
 }
 function setOnlineOrderSoundEnabled(enabled){
   onlineOrderSoundEnabled=enabled===true;
+  if(!onlineOrderSoundEnabled)pendingWebsiteOrderSoundCount=0;
   try{localStorage.setItem(POS_ORDER_SOUND_PREF_KEY,String(onlineOrderSoundEnabled));}catch(e){}
 }
 function playOnlineOrderSoundNow(count=1){
