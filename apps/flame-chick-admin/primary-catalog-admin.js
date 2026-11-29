@@ -380,20 +380,32 @@
       return error.name==='HttpRequestError'&&[400,403,404,413,415,422].includes(Number(error.status));
     }
     function mediaEditor(kind,record){
-      if(!record||!record.id)return '<section class="fcv3-media-editor"><strong>Image management</strong><p>Save this item first. Image changes remain locked until isolated Storage browser and role acceptance is complete.</p></section>';
+      if(!record||!record.id)
+        return '<section class="fcv3-media-editor"><strong>Catalog image</strong><p>Save this item first. Then reopen it to upload an image.</p></section>';
       const current=mediaCurrent(kind,record),previous=mediaPrevious(kind,record);
       const currentUrl=mediaClient&&current?mediaClient.publicUrl(current):null;
       const previousUrl=mediaClient&&previous?mediaClient.publicUrl(previous):null;
+      const unavailable=!mediaClient||!mediaRecoveryStore;
+      const disabled=s.mediaBusy||s.saving||!!s.error||!!s.pendingMedia||unavailable;
+      const disabledAttr=disabled?' disabled':'';
       return '<section class="fcv3-media-editor" data-media-editor data-kind="'+kind+'" data-id="'+esc(record.id)+'">'+
-        '<div class="fcv3-media-heading"><div><strong>Catalogue image references</strong><small>Current image and retained restore point</small></div>'+
-        '<span class="fcv3-media-state">'+(current?'Current image saved':'No current image')+'</span></div>'+
+        '<div class="fcv3-media-heading"><div><strong>Catalog image</strong><small>Current image and retained backup</small></div>'+
+        '<span class="fcv3-media-state">'+(current?'Image attached':'No image attached')+'</span></div>'+
         '<div class="fcv3-media-preview-grid">'+
         '<div class="fcv3-media-preview"><span>Current</span>'+(currentUrl?'<img src="'+esc(currentUrl)+'" alt="Current '+kind+' image" loading="lazy">':'<div class="fcv3-media-empty">No current image</div>')+
         '<small>'+esc(current?current.split('/').pop():'Not set')+'</small></div>'+
-        '<div class="fcv3-media-preview"><span>Backup</span>'+(previousUrl?'<img src="'+esc(previousUrl)+'" alt="Previous '+kind+' image" loading="lazy">':'<div class="fcv3-media-empty">No backup image</div>')+
+        '<div class="fcv3-media-preview"><span>Backup</span>'+(previousUrl?'<img src="'+esc(previousUrl)+'" alt="Backup '+kind+' image" loading="lazy">':'<div class="fcv3-media-empty">No backup image</div>')+
         '<small>'+esc(previous?previous.split('/').pop():'Not set')+'</small></div></div>'+
-        '<div class="fcv3-media-locked" role="note">Image upload, replacement, restore and removal are locked until isolated Storage permission and browser recovery acceptance is completed. Existing image references are read-only.</div>'+
-        (kind==='categories'?'<small class="fcv3-media-footnote">The current customer Website template does not yet display category artwork.</small>':'')+'</section>';
+        '<div class="fcv3-media-actions"><label class="fcv3-media-upload"><span>'+(current?'Replace image':'Upload image')+'</span>'+
+        '<input type="file" accept="image/jpeg,image/png,image/webp" data-media-upload data-kind="'+kind+'" data-id="'+esc(record.id)+'"'+disabledAttr+'></label>'+
+        '<div class="fcv3-media-reference-actions">'+
+        (previous?'<button type="button" class="fcv3-button" data-media-action="restore" data-kind="'+kind+'" data-id="'+esc(record.id)+'"'+disabledAttr+'>Restore backup</button>':'')+
+        (current?'<button type="button" class="fcv3-button fcv3-danger" data-media-action="remove" data-kind="'+kind+'" data-id="'+esc(record.id)+'"'+disabledAttr+'>Remove image</button>':'')+
+        '</div></div>'+
+        (unavailable?'<small class="fcv3-media-footnote">Secure image service is unavailable. Refresh the catalog and try again.</small>':'')+
+        '<small class="fcv3-media-footnote">JPG, PNG or WebP · maximum 5 MB. Uploads use a new, unique Storage path; the previous image is retained as a backup.</small>'+
+        (kind==='categories'?'<small class="fcv3-media-footnote">Category artwork is stored in the catalog. The current customer Website template may not display it yet.</small>':'')+
+        '</section>';
     }
     function currentMediaRecord(kind,id){
       if(kind==='products')return s.products.find(item=>item&&item.id===id)||null;
@@ -435,6 +447,7 @@
           record.image_previous_extension!==(mediaExtension(expectedPrevious)||null)||record.image_published!==!!expectedCurrent))
         throw Error('The product image metadata did not pass its complete read-back verification. The uploaded object has been retained.');
       syncMediaRecord(kind,id,record);
+      if(Number.isSafeInteger(s.revision))s.editorRevision=s.revision;
       return record;
     }
     async function finishPendingMedia(pending){
@@ -481,7 +494,7 @@
         const current=mediaCurrent(kind,record),backup=current||mediaPrevious(kind,record);
         const payload=mediaPayload(kind,record,plan.path,backup);
         pending={version:1,user_id:mediaUserId,kind,entity_id:id,path:plan.path,extension:plan.extension,
-          mimeType:plan.mimeType,size:plan.size,action:mediaAction(kind),payload,stage:'uploading',created_at:Date.now()};
+          mimeType:plan.mimeType,size:plan.size,fingerprint:plan.fingerprint,action:mediaAction(kind),payload,stage:'uploading',created_at:Date.now()};
         mediaRecoveryStore.write(pending);s.pendingMedia=pending;render();
         await mediaClient.uploadPrepared(plan,file);
         pending.stage='uploaded';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
@@ -1038,15 +1051,23 @@
           (collectionHtml||'<p class="fcv3-empty">No deal collection yet. The first deal will create a Deals collection.</p>')+
           (s.pages.collections.hasMore&&s.pages.collections.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="collections">Load 50 more deal collections</button>':'');
       }
+      const pendingMediaHtml=s.pendingMedia?
+        '<div class="fcv3-warning" role="alert"><strong>Image operation needs reconciliation</strong><small>'+esc(s.pendingMedia.kind)+' · '+esc(s.pendingMedia.entity_id)+' · '+esc(s.pendingMedia.stage)+' · '+esc(s.pendingMedia.path)+'</small>'+
+        (s.pendingMedia.stage==='uploading'?'<label class="fcv3-media-upload"><span>Re-select the exact same image file to resume</span><input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload '+(s.mediaBusy?'disabled':'')+'></label>':'')+
+        '<button type="button" class="fcv3-button" data-action="media-recover"'+(s.mediaBusy?' disabled':'')+'>Check and resume image operation</button></div>':'';
+      const pageFeedback=s.editor?'':((s.loading?'<div class="fcv3-notice" role="status">Loading bounded catalog records…</div>':'')+
+        (s.error?'<div class="fcv3-error" role="alert">'+esc(s.error)+'</div>':'')+
+        (s.notice?'<div class="fcv3-notice" role="status">'+esc(s.notice)+'</div>':'')+pendingMediaHtml);
+      const editorFeedback=s.editor?((s.loading?'<div class="fcv3-notice" role="status">Refreshing catalog records…</div>':'')+
+        (s.error?'<div class="fcv3-error" data-editor-error role="alert" aria-live="assertive">'+esc(s.error)+'</div>':'')+
+        (s.notice?'<div class="fcv3-notice" data-editor-notice role="status">'+esc(s.notice)+'</div>':'')+pendingMediaHtml):'';
       el.innerHTML='<div class="fcv3-head"><div><span class="fcv3-kicker">SECURE CATALOG EDITOR</span><h2>'+title+'</h2><p>Changes save to the unpublished menu draft through authenticated, revisioned and audited Admin/Owner commands.</p></div><div class="fcv3-head-actions"><span class="fcv3-revision">'+(s.revision==null?'Revision not loaded':'Draft revision '+s.revision)+'</span><button class="fcv3-button" data-action="refresh"'+(s.loading||s.saving?' disabled':'')+'>Refresh</button></div></div>'+
-        (s.loading?'<div class="fcv3-notice" role="status">Loading bounded catalog records…</div>':'')+(s.error?'<div class="fcv3-error" role="alert">'+esc(s.error)+'</div>':'')+(s.notice?'<div class="fcv3-notice" role="status">'+esc(s.notice)+'</div>':'')+
-        (s.pendingMedia?'<div class="fcv3-warning" role="alert"><strong>Image operation needs reconciliation</strong><small>'+esc(s.pendingMedia.kind)+' · '+esc(s.pendingMedia.entity_id)+' · '+esc(s.pendingMedia.stage)+' · '+esc(s.pendingMedia.path)+'</small>'+(s.pendingMedia.stage==='uploading'?'<label class="fcv3-media-upload">Re-select the exact same image file to resume<input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload '+(s.mediaBusy?'disabled':'')+'></label>':'')+'<button type="button" class="fcv3-button" data-action="media-recover"'+(s.mediaBusy?' disabled':'')+'>Check and resume image operation</button></div>':'')+
-        (s.partial?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+
+        pageFeedback+
+        (s.partial&&!s.editor?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+
         '<div class="fcv3-summary-grid"><article><small>Menu categories</small><strong>'+menuCategories.length+'</strong></article><article><small>Products loaded</small><strong>'+s.products.length+'</strong></article><article><small>Subcategories loaded</small><strong>'+s.subcategories.length+'</strong></article><article><small>Deals loaded</small><strong>'+s.deals.length+'</strong></article></div>'+pageBody+
-        (s.editor?'<div class="fcv3-editor-overlay"><section class="fcv3-editor-shell fcv3-editor-modal" role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3 id="fcv3-editor-title">'+editorTitle+'</h3></div><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel" aria-label="Close editor without saving">Close</button></div>'+(s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):s.editor.type==='modifierGroup'?modifierGroupForm(s.editor.group,s.editor.modifiers):s.editor.type==='modifierAssignment'?modifierAssignmentForm(s.editor.group,s.editor.product,s.editor.assignment,s.editor.priceEntries):dealForm())+'</section></div>':'')+
-        (s.detail?'<div class="fcv3-detail"><h3>Deal inspection</h3><strong>'+esc(s.detail.deal.title)+'</strong><small>'+esc(s.detail.deal.id)+'</small><div>'+s.detail.component_groups.filter(g=>g.group&&g.group.is_active).map(g=>'<p>'+esc(g.group.name_en)+' × '+g.group.min_units+' — '+(g.options[0]?esc(g.options[0].product_name_en)+' / '+esc(g.options[0].variant_label):'No option')+'</p>').join('')+'</div><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(s.detail.deal.id)+'">Edit fixed deal</button> <button class="fcv3-button" data-action="detail-close">Close inspection</button></div>':'');
+        (s.editor?'<div class="fcv3-editor-overlay"><section class="fcv3-editor-shell fcv3-editor-modal" role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3 id="fcv3-editor-title">'+editorTitle+'</h3></div><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel" aria-label="Close editor without saving">Close</button></div>'+editorFeedback+(s.partial?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+(s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):s.editor.type==='modifierGroup'?modifierGroupForm(s.editor.group,s.editor.modifiers):s.editor.type==='modifierAssignment'?modifierAssignmentForm(s.editor.group,s.editor.product,s.editor.assignment,s.editor.priceEntries):dealForm())+'</section></div>':'')+
     }
-    function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.notice=null;s.error=null;render();}
+    function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision;s.notice=null;s.error=null;render();}
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
       s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,flame_hour:false,is_active:true,is_available:true};s.notice=null;s.error=null;s.partial=null;render();
@@ -1237,6 +1258,8 @@
     }
     async function submit(form){
       const fd=new FormData(form),type=form.dataset.form;
+      if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)
+        throw Error('The catalog changed while this editor was open. Close and reopen it before saving.');
       if(type==='modifierGroup'){await saveModifierGroup(form);return;}
       if(type==='modifierAssignment'){await saveModifierAssignment(form);return;}
       if(type==='category'){
@@ -1256,7 +1279,7 @@
       }
       if(type==='product'){
         const payload=normalizeProductDraft({id:fd.get('id')||undefined,category_id:fd.get('category_id'),subcategory_id:fd.get('subcategory_id'),name_en:fd.get('name_en'),name_ur:fd.get('name_ur'),description_en:fd.get('description_en'),description_ur:fd.get('description_ur'),sort_order:Number(fd.get('sort_order')||0),featured:fd.has('featured'),is_active:fd.has('is_active'),is_available:fd.has('is_available'),variants:readVariantRows(form)});
-        await write(WRITE.product,payload);s.editor=null;s.notice='Product and variants saved to catalog draft.';await refresh();return;
+        await write(WRITE.product,payload);s.editor=null;s.editorRevision=null;s.notice='Product and variants saved to catalog draft.';await refresh();return;
       }
       if(type==='deal'){
         const existing=s.dealDraft&&s.dealDraft.id?s.dealDraft:null;
@@ -1281,7 +1304,10 @@
           catch(error){s.error=error&&error.message||'Image change failed.';render();}
           return;
         }
-        const b=event.target.closest('[data-action]');if(!b||b.disabled||s.saving||s.mediaBusy||s.editorLoadingDealId)return;const a=b.dataset.action;
+        const b=event.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;
+        if(a==='editor-cancel'){s.editor=null;s.editorRevision=null;s.notice=null;render();return;}
+        if(a==='detail-close'){s.detail=null;render();return;}
+        if(b.disabled||s.saving||s.mediaBusy||s.editorLoadingDealId)return;
         if(s.editor&&['modifier-group-add','modifier-group-edit','modifier-group-product','category-add','category-edit','subcategory-add','subcategory-edit','product-add','product-edit','deal-add','deal-edit'].includes(a)){s.notice='Save or close the current editor before opening another item. Unsaved changes have been preserved.';render();return;}
         try{
           if(s.error&&a!=='refresh'&&a!=='media-recover')throw Error('Catalog data is not verified. Refresh successfully before making any changes.');
@@ -1318,6 +1344,11 @@
         }catch(e){s.error=e.message||'Catalog action failed.';render();}
       };
       el.onchange=event=>{
+        if(event.target.closest('form[data-form]')&&s.error){
+          s.error=null;s.notice=null;
+          el.querySelector('[data-editor-error]')?.remove();
+          el.querySelector('[data-editor-notice]')?.remove();
+        }
         if(event.target.matches('[data-modifier-product-select]')){if(s.editor){event.target.value=s.modifierProduct?s.modifierProduct.id:'';s.notice='Save or close the open modifier editor before changing products.';render();return;}const id=event.target.value;if(id)loadModifierAssignments(id).catch(error=>{s.error=error.message||'Unable to load product modifiers.';render();});else{s.modifierProduct=null;s.modifierAssignments=[];s.modifierContextRevision=null;render();}return;}
         const resumeInput=event.target.closest('[data-media-resume-upload]');
         if(resumeInput){const file=resumeInput.files&&resumeInput.files[0];resumeInput.value='';if(file)resumePendingUpload(file).catch(()=>{});return;}
@@ -1363,14 +1394,42 @@
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
       };
-      el.oninput=event=>{if(event.target.matches('[data-primary-search]')){if(s.editor){s.notice='Close or save the current editor before changing the product search. Unsaved changes have been preserved.';render();return;}const value=event.target.value,position=event.target.selectionStart;s.search=value;render();const search=el.querySelector('[data-primary-search]');if(search){search.focus();if(Number.isInteger(position))search.setSelectionRange(position,position);}}};
+      el.oninput=event=>{
+        if(event.target.closest('form[data-form]')&&s.error){
+          s.error=null;s.notice=null;
+          el.querySelector('[data-editor-error]')?.remove();
+          el.querySelector('[data-editor-notice]')?.remove();
+        }
+        if(event.target.matches('[data-primary-search]')){
+          if(s.editor){s.notice='Close or save the current editor before changing the product search. Unsaved changes have been preserved.';render();return;}
+          const value=event.target.value,position=event.target.selectionStart;s.search=value;render();
+          const search=el.querySelector('[data-primary-search]');if(search){search.focus();if(Number.isInteger(position))search.setSelectionRange(position,position);}
+        }
+      };
       el.onsubmit=async event=>{
         const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(s.saving||s.mediaBusy)return;
-        if(s.error){s.notice='Catalog data is not verified. Refresh successfully before saving.';render();return;}
-        s.saving=true;s.error=null;
-        const formDataSnapshot=new FormData(form);
-        try{await submit(form);}catch(e){s.error=e.message||'Catalog save failed.';}
-        finally{s.saving=false;render();}
+        if(s.error){s.notice='Correct the highlighted issue before saving again, or close the editor.';return;}
+        s.saving=true;s.error=null;s.notice=null;
+        const submitButton=event.submitter&&event.submitter.matches('button[type="submit"]')?event.submitter:null;
+        const originalLabel=submitButton?submitButton.textContent:'';
+        if(submitButton){submitButton.disabled=true;submitButton.textContent='Saving…';}
+        try{await submit(form);}
+        catch(e){
+          s.error=e&&e.message||'Catalog save failed.';
+          const modal=el.querySelector('.fcv3-editor-modal');
+          if(modal){
+            let alert=modal.querySelector('[data-editor-error]');
+            if(!alert){alert=document.createElement('div');alert.className='fcv3-error';alert.dataset.editorError='';alert.setAttribute('role','alert');alert.setAttribute('aria-live','assertive');const currentForm=modal.querySelector('form[data-form]');modal.insertBefore(alert,currentForm||null);}
+            alert.textContent=s.error;
+          }else render();
+        }
+        finally{
+          s.saving=false;
+          if(submitButton&&submitButton.isConnected){submitButton.disabled=false;submitButton.textContent=originalLabel;}
+        }
+      };
+      el.onkeydown=event=>{
+        if(event.key==='Escape'&&s.editor){event.preventDefault();s.editor=null;s.editorRevision=null;s.notice=null;render();}
       };
     }
     return {mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');el=element;s.page=section;request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
