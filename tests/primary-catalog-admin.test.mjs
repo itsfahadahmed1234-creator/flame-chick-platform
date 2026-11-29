@@ -180,12 +180,12 @@ test("Admin boot does not require removed legacy catalog form controls", () => {
   }
 });
 
-test("changing primary catalog sections preserves an open unsaved editor", () => {
-  assert.match(source, /if\(page===s\.page\)return false/);
+test("changing primary catalog sections preserves an open unsaved editor after normalizing the section", () => {
+  assert.match(source, /const section=normalizePrimaryCatalogSection\(page\)/);
+  assert.match(source, /if\(section===s\.page\)return false/);
   assert.match(source, /if\(s\.editor\)throw Error\('Save or close the current catalog editor before switching sections/);
   assert.match(app, /const changed=S\.primaryCatalogWorkspace\.showPage\(root,page\);\s*if\(changed\)await S\.primaryCatalogWorkspace\.refresh\(\)/);
 });
-
 test("modifier group definitions preserve Flame Chick selection and option pricing rules", () => {
   const group = primary.normalizeModifierGroupDraft({
     name_en: "Toppings",
@@ -350,7 +350,9 @@ test("modifier workspace is separately routed from the Products and Catalog V3 D
   assert.match(app, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
   assert.match(source, /page==='modifiers'/);
-  assert.match(source, /s\.page=\['products','categories','deals','modifiers'\]\.includes\(page\)\?page:'products'/);
+  assert.match(source, /function normalizePrimaryCatalogSection\(page\)/);
+  assert.match(source, /if\(page==='menu'\)return 'products'/);
+  assert.match(source, /s\.page=section/);
 });
 
 test("modifier group definition preserves standalone-only choice and does not write to generic tables", () => {
