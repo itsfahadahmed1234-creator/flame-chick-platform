@@ -32,7 +32,8 @@
 - Base: `release/pos-rider-delivery-optimization-2026-11-28`
 - Current handoff: `docs/handoffs/2026-11-29-rider-heartbeat-offer-window.md`
 - CI run `46285363565`: **success**. Node source-contract regression and mocked Deno Delivery API Auth/presence/sync tests passed.
-- Final recorded commit before this handoff update: `d7b99f8e2bf0ffade49287dcbd8d18aa43a3b1dd`.
+- Draft PR [#12](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/12) targets the release branch. GitHub reports it mergeable; it remains draft because the SQL behavioral fixture has not yet been executed against a disposable database.
+- Latest handoff commit: `4567fe12585e5c40adc3fd7d3aa8a2cd296d93a1`.
 
 ## Changes staged on the isolated feature branch
 
