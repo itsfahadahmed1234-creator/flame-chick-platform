@@ -92,7 +92,7 @@
       if(group.is_active===true){
         const q=Number(group.min_units),max=Number(group.max_units);
         if(!Number.isSafeInteger(q)||q<1||max!==q||!active.length)throw Error('Each active component group must have a fixed quantity and at least one linked choice.');
-        if(active.length>1&&!/burger/i.test(String(group.name_en||'')))throw Error('Only Burger groups may contain multiple included choices.');
+        if(active.length>1&&!/burger/i.test(String(group.name_en||'')))throw Error('Each group has one exact included variant.');
         if(group.allow_repeat_option!==true&&q>active.length)throw Error('A non-repeat group needs enough distinct choices to satisfy its quantity.');
         const cap=optionQuantityCap(group);if(!Number.isSafeInteger(cap)||cap<1||cap>q)throw Error('A component group has an invalid per-choice quantity limit.');
         if(/burger/i.test(String(group.name_en||''))&&group.allow_repeat_option===true&&cap!==q)throw Error('Burger choices must allow each selected burger up to the required group quantity ('+q+').');
@@ -711,7 +711,7 @@
       let pageBody='';
       if(s.page==='products'){
         pageBody='<div class="fcv3-toolbar"><div><h3>Products and variants</h3><p>Manage names, descriptions, categories, photos, availability and typed prices. Deal-only variants remain separate from standalone menu items.</p></div><button class="fcv3-button fcv3-primary" data-action="product-add">+ Add product</button></div>'+
-          '<input class="fcv3-search" type="search" data-primary-search placeholder="Search products…" value="'+esc(s.search||'')+'">'+
+          '<input class="fcv3-search" type="search" data-primary-search placeholder="Search loaded products…" value="'+esc(s.search||'')+'">'+
           '<div class="fcv3-table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Standalone prices</th><th>Status</th><th></th></tr></thead><tbody>'+(productRows||'<tr><td colspan="5">No products in this draft.</td></tr>')+'</tbody></table></div>'+
           (s.pages.products.hasMore&&s.pages.products.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="products">Load 50 more products</button>':'');
       }else if(s.page==='categories'){
@@ -723,6 +723,7 @@
           (s.pages.subcategories.hasMore&&s.pages.subcategories.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="subcategories">Load 100 more subcategories</button>':'');
       }else{
         pageBody='<div class="fcv3-toolbar"><div><h3>Deals and offers</h3><p>Fixed bundle pricing, exact included variants, fixed quantities and supported schedules. No customer substitutions.</p></div><button class="fcv3-button fcv3-primary" data-action="deal-add">+ Create fixed deal</button></div>'+
+          (s.pages.products.hasMore&&s.pages.products.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="products">Load 50 more products for deal components</button>':'')+
           (collectionHtml||'<p class="fcv3-empty">No deal collection yet. The first deal will create a Deals collection.</p>')+
           (s.pages.collections.hasMore&&s.pages.collections.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="collections">Load 50 more deal collections</button>':'');
       }
