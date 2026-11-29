@@ -140,8 +140,8 @@ test("primary media editor is explicitly read-only until Storage acceptance", ()
 });
 
 test("main Menu, Categories and Deals tabs route to the primary catalog editor", () => {
-  assert.match(app, /\["menu","categories","deals"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(app, /const pageId=\["menu","categories","deals"\]\.includes\(p\)\?"menu":p/);
+  assert.match(app, /\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
   assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(app, /openPrimaryCatalog\(page\)/);
 });
@@ -324,4 +324,32 @@ test("modifier actions map to the existing finite authenticated RPC command allo
     expected_revision: 12,
     request_id: "33333333-3333-4333-8333-333333333333"
   }).rpc, "flame_chick_catalog_modifier_assignment_upsert");
+});
+
+test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
+  assert.match(app, /modifiers:"Extras, toppings & sauces"/);
+  assert.match(app, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
+  assert.match(source, /page==='modifiers'/);
+  assert.match(source, /s\.page=\['products','categories','deals','modifiers'\]\.includes\(page\)\?page:'products'/);
+});
+
+test("modifier group definition preserves standalone-only choice and does not write to generic tables", () => {
+  const sourceStart = source.indexOf("function normalizeModifierGroupDraft");
+  const sourceEnd = source.indexOf("function verifyModifierGroupReadback", sourceStart);
+  assert.ok(sourceStart >= 0 && sourceEnd > sourceStart);
+  const helper = source.slice(sourceStart, sourceEnd);
+  assert.match(helper, /standalone_only:form\.standalone_only!==false/);
+  assert.doesNotMatch(helper, /db\(|from\(['"]modifier_groups/);
+});
+
+test("existing BY_SIZE option form cannot change pricing mode in place", () => {
+  assert.match(source, /data-field="option_price_mode" '\+\(option\.id&&option\.price_mode==='BY_SIZE'\?'disabled':'\)/);
+  assert.match(source, /BY_SIZE is locked for this existing option/);
+});
+
+test("modifier editor preserves unsaved work on refresh, pagination and product switching", () => {
+  assert.match(source, /Save or close the open editor before refreshing/);
+  assert.match(source, /Save or close the open editor before loading another page/);
+  assert.match(source, /Save or close the open modifier editor before changing products/);
 });
