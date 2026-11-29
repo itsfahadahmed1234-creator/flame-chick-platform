@@ -202,3 +202,98 @@
   }
   .fcv3-editor-modal .fcv3-editor-actions{bottom:-14px}
 }
+
+
+/* Primary catalog popup: explicit theme tokens and an opaque, bounded dialog. */
+#primaryCatalogRoot{
+  --surface:#ffffff;
+  --surface-2:#faf7f4;
+  --text:#202020;
+  --muted:#756d67;
+  --line:#e9e2dc;
+  --accent:#d80008;
+  --danger:#b42318;
+}
+.fcv3-editor-overlay{
+  position:fixed;
+  inset:0;
+  z-index:10000;
+  padding:16px;
+  background:rgba(20,16,14,.68);
+  backdrop-filter:blur(5px);
+}
+.fcv3-editor-modal{
+  width:min(960px,calc(100vw - 32px));
+  max-width:960px;
+  max-height:calc(100dvh - 32px);
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  background:#fff;
+  color:#202020;
+  border:1px solid #e9e2dc;
+  border-radius:18px;
+  box-shadow:0 28px 100px rgba(0,0,0,.42);
+  opacity:1;
+  isolation:isolate;
+}
+.fcv3-editor-modal .fcv3-editor-head{
+  top:0;
+  margin:-18px -18px 16px;
+  padding:16px 18px 12px;
+  background:#fff;
+  color:#202020;
+  border-bottom:1px solid #e9e2dc;
+}
+.fcv3-editor-modal .fcv3-editor-actions{
+  bottom:-18px;
+  background:#fff;
+}
+.fcv3-editor-modal .fcv3-editor{
+  color:#202020;
+}
+.fcv3-editor-modal .fcv3-editor input:not([type=checkbox]),
+.fcv3-editor-modal .fcv3-editor select,
+.fcv3-editor-modal .fcv3-editor textarea{
+  background:#fff;
+  color:#202020;
+  border-color:#ddd5ce;
+}
+.fcv3-media-actions,.fcv3-media-reference-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.fcv3-media-upload{
+  display:inline-flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
+  padding:10px 12px;
+  border:1px dashed #cfc5bc;
+  border-radius:10px;
+  background:#fff;
+  color:#202020;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.fcv3-media-upload input{
+  width:100%;
+  max-width:100%;
+  color:#202020;
+  font:inherit;
+  font-size:11px;
+}
+.fcv3-media-upload input:disabled{cursor:not-allowed}
+@media(max-width:520px){
+  .fcv3-editor-overlay{padding:8px}
+  .fcv3-editor-modal{
+    width:100%;
+    max-width:none;
+    max-height:calc(100dvh - 16px);
+    border-radius:14px;
+  }
+  .fcv3-editor-modal .fcv3-editor-head{top:0}
+}

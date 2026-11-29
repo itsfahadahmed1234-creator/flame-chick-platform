@@ -172,13 +172,13 @@ td b{color:#2d2926;font-size:11px}
 .storage-icon{width:35px;height:35px;border-radius:10px;background:#fff0d6;color:#ad7a25;display:grid;place-items:center;font-size:18px}
 .storage-notice p{font-size:11px;margin:0;line-height:1.6}
 .app-footer{display:flex;justify-content:space-between;color:#b0a8a2;font-size:9px;padding:22px 3px 5px}
-.editor-dialog{border:0;border-radius:18px;padding:0;width:min(660px,calc(100% - 28px));max-height:90vh;box-shadow:0 25px 90px rgba(0,0,0,.24)}
+.editor-dialog{border:0;border-radius:18px;padding:0;width:min(720px,calc(100% - 28px));max-height:min(90dvh,820px);background:#fff;color:var(--ink);opacity:1;isolation:isolate;overflow:hidden;box-shadow:0 25px 90px rgba(0,0,0,.28)}
 .editor-dialog::backdrop{background:rgba(27,23,21,.45);backdrop-filter:blur(3px)}
-.editor-dialog form{display:flex;flex-direction:column;max-height:90vh}
+.editor-dialog form{display:flex;flex-direction:column;max-height:min(90dvh,820px);min-height:0;overflow:hidden;background:#fff;color:var(--ink)}
 .dialog-head{display:flex;justify-content:space-between;align-items:flex-start;padding:22px 24px 17px;border-bottom:1px solid var(--line)}
 .dialog-head h2{font:800 20px Manrope,sans-serif;margin:0}
 .close-btn{border:0;background:#f5f2ef;color:#777;width:30px;height:30px;border-radius:50%;font-size:22px;line-height:1}
-.dialog-body{padding:8px 24px 18px;overflow:auto}
+.dialog-body{padding:8px 24px 18px;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fff}
 .dialog-body .form-grid{gap:0 14px}
 .dialog-body label{margin:12px 0}
 .dialog-body input,.dialog-body select{padding:10px 11px}
@@ -341,3 +341,15 @@ td b{color:#2d2926;font-size:11px}
 .staff-actions{min-width:150px}
 .staff-actions button{margin:3px 5px}
 @media(max-width:720px){.staff-actions{min-width:0}.staff-invitation-surface .table-wrap{overflow-x:auto}}
+
+/* Keep all shared Admin native dialogs opaque and scrollable above the workspace. */
+.editor-dialog{z-index:3000}
+.editor-dialog::backdrop{background:rgba(20,16,14,.62);backdrop-filter:blur(4px)}
+.dialog-head,.dialog-actions{background:#fff}
+@media(max-width:520px){
+  .editor-dialog{width:calc(100% - 16px);max-height:calc(100dvh - 16px);border-radius:14px}
+  .editor-dialog form{max-height:calc(100dvh - 16px)}
+  .dialog-head{padding:16px}
+  .dialog-body{padding:8px 16px 14px}
+  .dialog-actions{padding:12px 16px 16px}
+}

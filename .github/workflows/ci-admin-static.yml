@@ -10,6 +10,7 @@ on:
       - work/admin-catalog-media-review
       - work/admin-primary-catalog-editor
       - fix/admin-primary-catalog-section-modal
+      - fix/admin-modal-save-media-unlock
       - work/cloudflare-role-based-invitation-routing
     paths:
       - "apps/flame-chick-admin/**"
