@@ -144,7 +144,7 @@
       if(!isObj(scheduleDetail)||!isObj(scheduleDetail.schedule_set)||scheduleDetail.schedule_set.id!==schedule.id||!Array.isArray(scheduleDetail.windows)||scheduleDetail.windows.length!==7||
          !scheduleDetail.windows.every((w,index)=>w.window_kind==='WEEKLY'&&Number(w.weekday_iso)===index+1&&w.local_start==='15:00:00'&&w.local_end==='17:00:00'&&!w.is_all_day))throw Error('The Flame Hour schedule does not match the approved daily 3 PM–5 PM definition.');
     }
-    return {dealDraft:{id:deal.id,collection_id:deal.collection_id,title:deal.title,description_en:deal.description_en||'',base_price:String(variant.base_price),is_active:deal.is_active===true,is_available:deal.is_available!==false,flame_hour:!!assignment,scheduleId:assignment?assignment.schedule_set_id:null},components};
+    return {dealDraft:{id:deal.id,collection_id:deal.collection_id,title:deal.title,description_en:deal.description_en||'',base_price:String(variant.base_price),sort_order:Number(deal.sort_order)||0,is_active:deal.is_active===true,is_available:deal.is_available!==false,flame_hour:!!assignment,scheduleId:assignment?assignment.schedule_set_id:null},components};
   }
   function isApprovedFlameHourSchedule(item,detail){
     if(!isObj(item)||item.name!=='Flame Hour daily'||item.is_active!==true||item.timezone!=='Asia/Karachi'||
@@ -164,7 +164,7 @@
     const deal=detail.deal,variantDoc=detail.variants[0],variant=variantDoc&&variantDoc.variant,expectedActive=expected&&expected.active===true;
     if(expected.dealId&&deal.id!==expected.dealId)throw Error('The saved deal ID did not match the selected editor deal.');
     if(expected.title&&deal.title!==expected.title)throw Error('The saved deal title did not match the editor.');
-    if(!variant||variant.pricing_mode!=='FIXED_BUNDLE'||deal.is_active!==expectedActive||variant.is_active!==expectedActive||!moneyMatches(variant.base_price,expected.basePrice)||(typeof expected.isAvailable==='boolean'&&deal.is_available!==expected.isAvailable))
+    if(!variant||variant.pricing_mode!=='FIXED_BUNDLE'||deal.is_active!==expectedActive||variant.is_active!==expectedActive||!moneyMatches(variant.base_price,expected.basePrice)||(typeof expected.isAvailable==='boolean'&&deal.is_available!==expected.isAvailable)||(Number.isSafeInteger(expected.sortOrder)&&Number(deal.sort_order)!==expected.sortOrder))
       throw Error('The deal activation state, availability or fixed base price did not match the saved draft.');
     const wanted=(expected.components||[]).map(item=>item.options?item:{...item,options:[{product_variant_id:item.product_variant_id}]});
     const activeGroups=detail.component_groups.filter(doc=>doc&&doc.group&&doc.group.is_active===true);
@@ -678,8 +678,9 @@
         '<div class="fcv3-form-grid"><label>Deal title<input name="title" maxlength="160" required value="'+esc(s.dealDraft&&s.dealDraft.title)+'"></label>'+
         '<label>Deal price (PKR)<input name="base_price" type="number" min="0" step="0.01" required value="'+esc(s.dealDraft&&s.dealDraft.base_price)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="3000" rows="2">'+esc(s.dealDraft&&s.dealDraft.description_en)+'</textarea></label>'+
+        '<label>Display order<input name="sort_order" type="number" min="0" step="1" value="'+esc(s.dealDraft?s.dealDraft.sort_order??0:s.deals.length+1)+'"></label>'+
         '<label class="fcv3-check"><input type="checkbox" name="flame_hour"'+(s.dealDraft&&s.dealDraft.flame_hour?' checked':'')+'> Flame Hour daily 3–5 PM (Asia/Karachi)</label>'+
-        (editing?'<label class="fcv3-check"><input type="checkbox" name="deal_available"'+(s.dealDraft.is_available?' checked':'')+'> Available to order</label><p class="fcv3-wide">Active status is preserved automatically. The deal is temporarily disabled while its contents are being verified.</p>':'')+'</div>'+(editing?mediaEditor('deals',s.dealRecord):'')+
+        (editing?'<label class="fcv3-check"><input type="checkbox" name="deal_active"'+(s.dealDraft.is_active?' checked':'')+'> Active (clear to archive)</label><label class="fcv3-check"><input type="checkbox" name="deal_available"'+(s.dealDraft.is_available?' checked':'')+'> Available to order</label><p class="fcv3-wide">The deal is temporarily disabled while its fixed contents are updated and verified; its selected active/archive state is applied last.</p>':'')+'</div>'+(editing?mediaEditor('deals',s.dealRecord):'')+
         '<div class="fcv3-subhead"><div><h4>Component groups</h4><p>Set each group quantity. Only Burger groups may contain multiple included choices.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add component group</button></div>'+
         '<div class="fcv3-components">'+s.components.map(componentForm).join('')+'</div>'+
         '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">'+(editing?'Save '+esc(s.dealDraft.title)+' changes':'Create fixed deal')+'</button></div></form>';
@@ -736,7 +737,7 @@
     function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.notice=null;s.error=null;render();}
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
-      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',flame_hour:false,is_available:true};s.notice=null;s.error=null;s.partial=null;render();
+      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,flame_hour:false,is_active:true,is_available:true};s.notice=null;s.error=null;s.partial=null;render();
     }
     async function openDealEdit(dealId,expectedTitle){
       if(s.editorLoadingDealId)return;
@@ -808,11 +809,12 @@
     }
     async function createDeal(form){
       const title=text(form.title,160,'Deal title',true),desc=text(form.description_en,3000,'Description',false),base=amount(form.base_price,'Deal base price',true);
+      const sortOrder=Number(form.sort_order);if(!Number.isSafeInteger(sortOrder)||sortOrder<0)throw Error('Deal display order must be a non-negative whole number.');
       const groups=buildFixedComponentGroups(s.components);
       const collection=await ensureDealCollection();
       let dealId=null,dealVariantId=null;
       try{
-        const created=await write(WRITE.deal,{collection_id:collection.id,title,description_en:desc,featured:false,sort_order:s.deals.length+1,is_active:false,is_available:true,
+        const created=await write(WRITE.deal,{collection_id:collection.id,title,description_en:desc,featured:false,sort_order:sortOrder,is_active:false,is_available:true,
           variants:[{variant_key:'BUNDLE',label_en:title,label_ur:null,pricing_mode:'FIXED_BUNDLE',base_price:base,sort_order:1,is_active:false}]});
         dealId=created.entity_id;if(!dealId)throw Error('Deal ID was not returned. Do not retry without inspecting the draft.');
         const before=await read(READ.dealDetail,{deal_id:dealId});
@@ -826,12 +828,12 @@
         let scheduleId=null;
         if(form.flame_hour){scheduleId=await ensureFlameHourSchedule();await write(WRITE.assignment,{deal_id:dealId,branch_id:null,schedule_set_id:scheduleId,is_active:true});}
         const beforeActivation=await read(READ.dealDetail,{deal_id:dealId});
-        verifyFixedDealDetail(beforeActivation,{dealId,title,basePrice:base,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:false});
+        verifyFixedDealDetail(beforeActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:false});
         await write(WRITE.deal,{id:dealId,title,description_en:desc,is_active:true,is_available:true,
           variants:[{id:dealVariantId,variant_key:'BUNDLE',label_en:title,label_ur:null,pricing_mode:'FIXED_BUNDLE',base_price:base,sort_order:1,is_active:true}]});
         const afterActivation=await read(READ.dealDetail,{deal_id:dealId});
         s.dealRecord=afterActivation.deal;
-        verifyFixedDealDetail(afterActivation,{dealId,title,basePrice:base,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:true});
+        verifyFixedDealDetail(afterActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:true});
         s.partial=null;s.editor=null;s.notice='Fixed deal saved and read-back verified. Components are locked and use INCLUDED pricing.';await refresh();
       }catch(error){if(dealId)s.partial={id:dealId,variantId:dealVariantId};throw error;}
     }
@@ -850,13 +852,14 @@
       const base=amount(form.base_price,'Deal base price',true);
       const title=text(form.title,160,'Deal title',true);
       const desc=text(form.description_en,3000,'Description',false);
+      const sortOrder=Number(form.sort_order);if(!Number.isSafeInteger(sortOrder)||sortOrder<0)throw Error('Deal display order must be a non-negative whole number.');
       const isAvailable=form.is_available===true;
-      const wasActive=currentDraft.dealDraft.is_active===true;
+      const shouldBeActive=form.is_active===true;
       const variant=latest.variants[0].variant;
       let stage='deactivate';
       try{
         await write(WRITE.deal,{
-          id:dealId,title,description_en:desc,is_active:false,is_available:isAvailable,
+          id:dealId,title,description_en:desc,sort_order:sortOrder,is_active:false,is_available:isAvailable,
           variants:[{id:variant.id,variant_key:variant.variant_key,label_en:title,
             label_ur:variant.label_ur??null,pricing_mode:'FIXED_BUNDLE',base_price:base,
             sort_order:variant.sort_order,is_active:false}]
@@ -882,20 +885,20 @@
         const beforeActivation=await read(READ.dealDetail,{deal_id:dealId});
         const activeSchedule=(beforeActivation.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         verifyFixedDealDetail(beforeActivation,{
-          basePrice:base,components:s.components,flameHour:form.flame_hour===true,
+          basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,
           dealId,title,scheduleId:activeSchedule?activeSchedule.schedule_set_id:null,active:false,isAvailable
         });
         stage='restore activation state';
         await write(WRITE.deal,{
-          id:dealId,title,description_en:desc,is_active:wasActive,is_available:isAvailable,
+          id:dealId,title,description_en:desc,sort_order:sortOrder,is_active:shouldBeActive,is_available:isAvailable,
           variants:[{id:variant.id,variant_key:variant.variant_key,label_en:title,
             label_ur:variant.label_ur??null,pricing_mode:'FIXED_BUNDLE',base_price:base,
-            sort_order:variant.sort_order,is_active:wasActive}]
+            sort_order:variant.sort_order,is_active:shouldBeActive}]
         });
         const finalDetail=await read(READ.dealDetail,{deal_id:dealId});
         const finalSchedule=(finalDetail.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         verifyFixedDealDetail(finalDetail,{
-          basePrice:base,components:s.components,flameHour:form.flame_hour===true,
+          basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,
           dealId,title,scheduleId:finalSchedule?finalSchedule.schedule_set_id:null,active:wasActive,isAvailable
         });
         s.partial=null;s.editor=null;s.editorRevision=null;
@@ -948,8 +951,8 @@
         s.components=readComponentGroups(form);
         s.dealDraft={
           ...(existing?existing:{}),title:fd.get('title'),description_en:fd.get('description_en'),
-          base_price:fd.get('base_price'),flame_hour:fd.has('flame_hour'),
-          is_available:existing?fd.has('deal_available'):true
+          base_price:fd.get('base_price'),sort_order:Number(fd.get('sort_order')||0),flame_hour:fd.has('flame_hour'),
+          is_active:existing?fd.has('deal_active'):true,is_available:existing?fd.has('deal_available'):true
         };
         if(existing)await editDeal(s.dealDraft,submittedDealId);
         else await createDeal(s.dealDraft);
