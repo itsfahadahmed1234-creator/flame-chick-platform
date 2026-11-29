@@ -228,11 +228,15 @@ test("existing BY_SIZE modifier options cannot be silently converted to FREE or 
 });
 
 test("modifier group read-back verifies bilingual fields, selection limits and each option", () => {
+  const existing = {
+    id: "group-id",
+    modifiers: [{ id: "option-id", name_en: "Garlic Mayo", name_ur: "گارلک مایو", price_mode: "FIXED", fixed_price: 40, is_active: true }]
+  };
   const expected = primary.normalizeModifierGroupDraft({
     id: "group-id", name_en: "Sauces", name_ur: "ساسز", selection_mode: "ONE_REQUIRED",
     min_select: 1, max_select: 1, sort_order: 2, is_active: true,
     modifiers: [{ id: "option-id", name_en: "Garlic Mayo", name_ur: "گارلک مایو", price_mode: "FIXED", fixed_price: 40, is_active: true }]
-  });
+  }, existing);
   assert.equal(primary.verifyModifierGroupReadback({
     group: { id: "group-id", name_en: "Sauces", name_ur: "ساسز", standalone_only: true,
       selection_mode: "ONE_REQUIRED", min_select: 1, max_select: 1, sort_order: 2, is_active: true },
