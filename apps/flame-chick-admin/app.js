@@ -283,6 +283,7 @@ async function openCatalogV3(){
 async function openPrimaryCatalog(page){
  await reconcilePendingCatalogMutation();
  const mediaOptions=catalogV3MediaOptions();
+ mediaOptions.recoveryStore=null;
  const root=$("primaryCatalogRoot");
  if(!root)throw Error("Primary catalog editor root is missing.");
  if(!window.FlameChickAdminPrimaryCatalog||typeof window.FlameChickAdminPrimaryCatalog.createWorkspace!=="function")
