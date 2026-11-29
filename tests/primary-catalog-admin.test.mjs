@@ -487,6 +487,25 @@ test("drink option metadata normalizes to an exact linked variant without invent
     product_variant_id: "44444444-4444-4444-8444-444444444444", display_name: "Size",
     volume_key: "SIZE", is_active: true, sort_order: 0
   }, [product]), /not in the loaded product catalog/i);
+  const existing = {
+    id: "44444444-4444-4444-8444-444444444444",
+    product_variant_id: "55555555-5555-4555-8555-555555555555"
+  };
+  const unchanged = primary.normalizeDrinkOptionDraft({
+    id: existing.id, product_variant_id: existing.product_variant_id,
+    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
+    is_active: true, sort_order: 2
+  }, [], existing);
+  assert.equal(unchanged.product_variant_id, existing.product_variant_id);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    id: existing.id, product_variant_id: variantId,
+    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
+    is_active: true, sort_order: 2
+  }, [], existing), /not in the loaded product catalog/i);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    id: "bad-id", product_variant_id: variantId, display_name: "1.5 L",
+    volume_key: "1_5L", is_active: true, sort_order: 2
+  }, [product]), /Drink option ID is invalid/i);
 });
 
 test("branch availability preserves sparse inheritance and cannot reactivate global items", () => {
@@ -546,6 +565,11 @@ test("drink and branch editors remain in the primary Admin catalog and avoid gen
   assert.match(source, /data-action="product-branches"/);
   assert.match(source, /Prices remain on product variants/);
   assert.match(source, /Use global default/);
+  assert.match(source, /Include this branch in the save/);
+  assert.match(source, /Reset inactive branch overrides/);
+  assert.match(source, /include:!!row\.querySelector\('\[data-branch-include\]'\)\?\.checked/);
+  assert.match(source, /product_name_en/);
+  assert.match(source, /variant_price/);
   assert.doesNotMatch(source, /\bdb\s*\(/);
 });
 
