@@ -6,7 +6,7 @@
   if(root)root.FlameChickAdminPrimaryCatalog=api;
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
+  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
   const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function text(v,max,label,required){const s=String(v==null?'':v).trim();if(required&&!s)throw Error(label+' is required.');if(s.length>max)throw Error(label+' is too long.');return s||null;}
@@ -627,25 +627,32 @@
       if(!el)return;
       s.loading=true;s.error=null;render();
       try{
-        const wantsProducts=s.page==='products'||s.page==='deals';
+        const wantsProducts=s.page==='products'||s.page==='deals'||s.page==='modifiers';
         const wantsDeals=s.page==='deals';
-        const [cats,subs,prods,cols,schedules]=await Promise.all([
+        const wantsModifiers=s.page==='modifiers';
+        const [cats,subs,prods,mods,cols,schedules]=await Promise.all([
           readPage(READ.categories,{limit:100}),
           readPage(READ.subcategories,{limit:100}),
           wantsProducts?readPage(READ.products,{limit:50}):Promise.resolve(null),
+          wantsModifiers?readPage(READ.modifierGroups,{limit:50}):Promise.resolve(null),
           wantsDeals?readPage(READ.collections,{limit:50}):Promise.resolve(null),
           wantsDeals?readPage(READ.schedules,{limit:50}):Promise.resolve(null)
         ]);
         const baseRevision=cats.draft_revision;
-        const related=[subs,prods,cols,schedules].filter(Boolean);
+        const related=[subs,prods,mods,cols,schedules].filter(Boolean);
         if(related.some(x=>x.draft_revision!==baseRevision))
           throw Error('The draft changed while the catalog was loading. Refresh to load one consistent revision.');
         s.categories=cats.items;s.subcategories=subs.items;
         s.products=prods?prods.items:[];
+        s.modifierGroups=mods?mods.items:[];
+        s.modifierAssignments=[];
+        s.modifierProduct=null;
+        s.modifierContextRevision=mods?baseRevision:null;
         s.collections=cols?cols.items:[];
         s.schedules=schedules?schedules.items:[];
         s.deals=[];
         s.pages={
+          modifierGroups:{hasMore:mods?mods.has_more===true:false,cursor:mods?mods.next_cursor||null:null},
           categories:{hasMore:cats.has_more===true,cursor:cats.next_cursor||null},
           subcategories:{hasMore:subs.has_more===true,cursor:subs.next_cursor||null},
           products:{hasMore:prods?prods.has_more===true:false,cursor:prods?prods.next_cursor||null:null},
@@ -654,7 +661,7 @@
         };
         if(wantsDeals){
           const collections=cols.items;
-          const lists=await Promise.all(collections.map(c=>readPage(READ.deals,{collection_id:c.id,limit:50})));
+          const lists=await Promise.all(collections.map(x=>readPage(READ.deals,{collection_id:x.id,limit:50})));
           if(lists.some(x=>x.draft_revision!==baseRevision))
             throw Error('The draft changed while deal lists were loading. Refresh to load one consistent revision.');
           s.deals=lists.flatMap(x=>x.items);
@@ -668,8 +675,8 @@
       const page=kind==='deals'?s.pages.deals[collectionId]:s.pages[kind];
       if(!page||page.hasMore!==true||!page.cursor)throw Error('No next page is available for this catalog list.');
       const revision=s.revision;
-      const action=kind==='categories'?READ.categories:kind==='subcategories'?READ.subcategories:kind==='products'?READ.products:kind==='collections'?READ.collections:READ.deals;
-      const args={after_id:page.cursor,limit:kind==='categories'||kind==='subcategories'?100:50};
+      const action=kind==='modifierGroups'?READ.modifierGroups:kind==='categories'?READ.categories:kind==='subcategories'?READ.subcategories:kind==='products'?READ.products:kind==='collections'?READ.collections:READ.deals;
+      const args={after_id:page.cursor,limit:kind==='modifierGroups'||kind==='categories'||kind==='subcategories'?100:50};
       if(kind==='deals')args.collection_id=collectionId;
       const result=await readPage(action,args);
       if(result.draft_revision!==revision){
@@ -682,7 +689,7 @@
         await refresh();
         throw Error('The draft changed while loading newly discovered deal collections. Catalog lists were refreshed.');
       }
-      const target=kind==='categories'?s.categories:kind==='subcategories'?s.subcategories:kind==='products'?s.products:kind==='collections'?s.collections:s.deals;
+      const target=kind==='modifierGroups'?s.modifierGroups:kind==='categories'?s.categories:kind==='subcategories'?s.subcategories:kind==='products'?s.products:kind==='collections'?s.collections:s.deals;
       const seen=new Set(target.map(item=>item.id));
       for(const item of result.items)if(item&&item.id&&!seen.has(item.id)){target.push(item);seen.add(item.id);}
       page.hasMore=result.has_more===true;page.cursor=result.next_cursor||null;
@@ -812,7 +819,7 @@
     }
     function render(){
       if(!el)return;
-      const title=s.page==='products'?'Menu & Products':s.page==='categories'?'Categories & Subcategories':'Deals & Offers';
+      const title=s.page==='products'?'Menu & Products':s.page==='categories'?'Categories & Subcategories':s.page==='modifiers'?'Extras, Toppings & Sauces':'Deals & Offers';
       const menuCategories=s.categories.filter(c=>c.category_kind==='menu');
       const query=String(s.search||'').trim().toLowerCase();
       const productRows=s.products.filter(p=>!query||[p.name_en,p.name_ur,p.description_en].some(x=>String(x||'').toLowerCase().includes(query))).map(p=>{
@@ -832,9 +839,17 @@
         const deals=s.deals.filter(d=>d.collection_id===c.id),page=s.pages.deals[c.id];
         return '<section class="fcv3-collection"><h4>'+esc(c.name_en)+'</h4><div class="fcv3-deals">'+(deals.length?deals.map(d=>'<article class="fcv3-deal-card"><div><strong>'+esc(d.title)+'</strong><small>'+(d.active_variant_count||0)+' active variant(s) · '+(d.is_active?'Active':'Draft / hidden')+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="deal-detail" data-id="'+esc(d.id)+'">Inspect</button><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(d.id)+'" data-title="'+esc(d.title)+'"'+(s.editorLoadingDealId?' disabled':'')+'>Edit</button></div></article>').join(''):'<p class="fcv3-empty">No deals in this collection.</p>')+(page&&page.hasMore&&page.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="deals" data-collection-id="'+esc(c.id)+'">Load 50 more deals</button>':'')+'</div></section>';
       }).join('');
-      const editorTitle=s.editor&&s.editor.type==='product'?(s.editor.product?'Edit product':'Add product'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
+      const editorTitle=s.editor&&s.editor.type==='product'?(s.editor.product?'Edit product':'Add product'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):s.editor&&s.editor.type==='modifierGroup'?(s.editor.group?'Edit modifier group':'Add modifier group'):s.editor&&s.editor.type==='modifierAssignment'?'Assign '+esc(s.editor.group.name_en)+' to '+esc(s.editor.product.name_en):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
       let pageBody='';
-      if(s.page==='products'){
+      if(s.page==='modifiers'){
+        const groupRows=s.modifierGroups.map(group=>{
+          const assignment=s.modifierAssignments.find(x=>x.modifier_group&&x.modifier_group.id===group.id);
+          return '<article class="fcv3-modifier-card"><div><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.name_ur||'')+'</small><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+group.min_select+'–'+group.max_select+' selections · '+(group.modifiers||[]).length+' options · '+(group.is_active?'Active':'Archived')+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="modifier-group-edit" data-id="'+esc(group.id)+'">Edit group</button><button class="fcv3-button" data-action="modifier-group-product" data-id="'+esc(group.id)+'" '+(!group.is_active?'disabled':'')+'>Assign to product</button></div></article>';
+        }).join('');
+        pageBody='<div class="fcv3-toolbar"><div><h3>Reusable modifier groups</h3><p>Create user-named groups such as Extras, Toppings or Sauces. Each group is a reusable definition; attaching it to a menu product is a separate save.</p></div><button class="fcv3-button fcv3-primary" data-action="modifier-group-add">+ Add modifier group</button></div>'+
+          '<div class="fcv3-modifier-list">'+(groupRows||'<p class="fcv3-empty">No modifier groups are in this draft yet.</p>')+'</div>'+
+          (s.pages.modifierGroups.hasMore&&s.pages.modifierGroups.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="modifierGroups">Load 50 more modifier groups</button>':'');
+      }else if(s.page==='products'){
         pageBody='<div class="fcv3-toolbar"><div><h3>Products and variants</h3><p>Manage names, descriptions, categories, photos, availability and typed prices. Deal-only variants remain separate from standalone menu items.</p></div><button class="fcv3-button fcv3-primary" data-action="product-add">+ Add product</button></div>'+
           '<input class="fcv3-search" type="search" data-primary-search placeholder="Search loaded products…" value="'+esc(s.search||'')+'">'+
           '<div class="fcv3-table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Standalone prices</th><th>Status</th><th></th></tr></thead><tbody>'+(productRows||'<tr><td colspan="5">No products in this draft.</td></tr>')+'</tbody></table></div>'+
@@ -857,7 +872,7 @@
         (s.pendingMedia?'<div class="fcv3-warning" role="alert"><strong>Image operation needs reconciliation</strong><small>'+esc(s.pendingMedia.kind)+' · '+esc(s.pendingMedia.entity_id)+' · '+esc(s.pendingMedia.stage)+' · '+esc(s.pendingMedia.path)+'</small>'+(s.pendingMedia.stage==='uploading'?'<label class="fcv3-media-upload">Re-select the exact same image file to resume<input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload '+(s.mediaBusy?'disabled':'')+'></label>':'')+'<button type="button" class="fcv3-button" data-action="media-recover"'+(s.mediaBusy?' disabled':'')+'>Check and resume image operation</button></div>':'')+
         (s.partial?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+
         '<div class="fcv3-summary-grid"><article><small>Menu categories</small><strong>'+menuCategories.length+'</strong></article><article><small>Products loaded</small><strong>'+s.products.length+'</strong></article><article><small>Subcategories loaded</small><strong>'+s.subcategories.length+'</strong></article><article><small>Deals loaded</small><strong>'+s.deals.length+'</strong></article></div>'+pageBody+
-        (s.editor?'<div class="fcv3-editor-shell"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3>'+editorTitle+'</h3></div><button class="fcv3-button fcv3-muted" data-action="editor-cancel">Close</button></div>'+(s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):dealForm())+'</div>':'')+
+        (s.editor?'<div class="fcv3-editor-shell"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3>'+editorTitle+'</h3></div><button class="fcv3-button fcv3-muted" data-action="editor-cancel">Close</button></div>'+(s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):s.editor.type==='modifierGroup'?modifierGroupForm(s.editor.group,s.editor.modifiers):s.editor.type==='modifierAssignment'?modifierAssignmentForm(s.editor.group,s.editor.product,s.editor.assignment,s.editor.priceEntries):dealForm())+'</div>':'')+
         (s.detail?'<div class="fcv3-detail"><h3>Deal inspection</h3><strong>'+esc(s.detail.deal.title)+'</strong><small>'+esc(s.detail.deal.id)+'</small><div>'+s.detail.component_groups.filter(g=>g.group&&g.group.is_active).map(g=>'<p>'+esc(g.group.name_en)+' × '+g.group.min_units+' — '+(g.options[0]?esc(g.options[0].product_name_en)+' / '+esc(g.options[0].variant_label):'No option')+'</p>').join('')+'</div><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(s.detail.deal.id)+'">Edit fixed deal</button> <button class="fcv3-button" data-action="detail-close">Close inspection</button></div>':'');
     }
     function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.notice=null;s.error=null;render();}
@@ -1164,7 +1179,7 @@
         finally{s.saving=false;render();}
       };
     }
-    return {mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');el=element;s.page=['products','categories','deals'].includes(page)?page:'products';request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{if(!element||!['products','categories','deals'].includes(page))throw Error('Choose a valid primary catalog section.');if(page===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=page;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
+    return {mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');el=element;s.page=['products','categories','deals','modifiers'].includes(page)?page:'products';request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{if(!element||!['products','categories','deals','modifiers'].includes(page))throw Error('Choose a valid primary catalog section.');if(page===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=page;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
   }
   return {READ,WRITE,normalizeProductDraft,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,isApprovedFlameHourSchedule,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
 });
