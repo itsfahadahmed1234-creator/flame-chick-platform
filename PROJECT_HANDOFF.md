@@ -70,7 +70,7 @@
 - Website checkout logic and catalog image-loading behavior were not changed.
 - No Vercel deployment or unrelated Worker/resource change was made.
 - The prohibited Supabase Logs Explorer, log-query and log-ingestion systems were not accessed.
-- Automated release tests passed. A human browser-session walk-through of the live POS interface has not yet been performed in this session; perform a staff-login UI check of the five features before relying on operational sound/receipt presentation. Do not create a real order solely for this check; use an approved synthetic/local test path if one becomes available.
+- Automated release tests passed. **User-confirmed live POS browser walk-through completed successfully on 2026-11-29:** the user checked the deployed changes and confirmed they are working fine. This closes the manual UI verification item for the five requested changes. No real test order was needed or created.
 - GST remains deferred and unchanged.
 
 ---
