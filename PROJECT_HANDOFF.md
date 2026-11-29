@@ -1,3 +1,20 @@
+# CURRENT EXECUTION CHECKPOINT — 2026-11-29 — DRINK OPTIONS & BRANCH AVAILABILITY (ISOLATED SOURCE)
+
+The next primary Admin Catalog Editor slice has been implemented in source on **`work/admin-drink-options-branch-availability`**, based on `cloudflare/admin-production` at `383a3f921c9a3bb054da62905ee7e33952adf6b9`. This work remains in the main Admin Catalog Editor and is not Catalog V3 Draft.
+
+- New primary Admin **Drinks & volumes** editor manages drink size metadata attached to exact product variants. It does not introduce a drink-option price or seed volume records; the price remains `product_variants.price`.
+- Main product rows now include a **Branches** editor for sparse product/variant branch availability overrides. Branches must be explicitly selected; inactive branch overrides are reset only after explicit selection. Global inactive/unavailable products or variants cannot be reactivated; branch-level unavailable products cannot have an available variant override.
+- Added finite authenticated Admin/Owner read/write actions and source migration `20261129194500_flame_chick_admin_drink_branch_commands_v1.sql`; command design includes revision locking, idempotency, audit, bounded payloads and actor checks.
+- Focused source test harness: 45 tests passed / 0 failed. This is not a Node CI/GitHub Actions result.
+- **Not accepted yet:** migration has not been applied or PostgreSQL-tested; live authenticated browser acceptance has not been done. No disposable DB is available, so Production must not be used as a test substitute.
+- No production branch/main changes, DB DML, migration apply, menu seed/import/publish, Storage upload/delete, Pages/Edge deploy, merge, Website/POS/Rider change or Catalog V3 Draft change occurred.
+- A narrow read-only grant check found `anon` and `authenticated` direct SELECT absent on drink/branch override tables; existing trusted `service_role` table SELECT is preserved to avoid changing unrelated server workflows. New RPC execution is denied to `anon` and `service_role`.
+- Absolute Supabase logging restriction remains unchanged: do not touch Logs Explorer, `query_logs`, log APIs, Log Ingestion, drains or telemetry. Free plan only; GST remains deferred.
+
+Read [docs/handoffs/2026-11-29-admin-drink-branch-availability.md](docs/handoffs/2026-11-29-admin-drink-branch-availability.md) for implementation, test scope, permission finding and acceptance limits. The earlier primary editor continuation below remains historical context; this checkpoint supersedes its older statement that drink/branch controls were still unimplemented.
+
+---
+
 # CURRENT EXECUTION CHECKPOINT — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR (ISOLATED REVIEW)
 
 The main Admin Catalog Editor first implementation slice + Admin boot guard is on `work/admin-primary-catalog-editor`, latest verified commit `32e432d85afa1701b9006e8788bf9e5fc474ae85`. Admin Static Checks run [46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) passed (159 tests, 0 failures). The main Menu & Products, Categories/Subcategories and Deals & Offers navigation now uses the distinct primary catalog editor; Catalog V3 Draft remains separate. Product/category/subcategory and fixed-deal editing use existing authenticated/revisioned catalog commands. The removed legacy product-form event bindings are guarded so they cannot interrupt startup. Switching catalog sections preserves any open unsaved editor; reopening the same section does not force a refresh. Media writes are locked; modifier, drink-option metadata and branch overlays remain follow-up scope. No Production migration/data/Storage write, import/publication, Edge Function or Pages deployment occurred. Production branch and other apps remain unchanged. Read `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md` for full details and remaining gates.
