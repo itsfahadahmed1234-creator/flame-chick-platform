@@ -681,7 +681,7 @@
         '<label>Display order<input name="sort_order" type="number" min="0" step="1" value="'+esc(s.dealDraft?s.dealDraft.sort_order??0:s.deals.length+1)+'"></label>'+
         '<label class="fcv3-check"><input type="checkbox" name="flame_hour"'+(s.dealDraft&&s.dealDraft.flame_hour?' checked':'')+'> Flame Hour daily 3–5 PM (Asia/Karachi)</label>'+
         (editing?'<label class="fcv3-check"><input type="checkbox" name="deal_active"'+(s.dealDraft.is_active?' checked':'')+'> Active (clear to archive)</label><label class="fcv3-check"><input type="checkbox" name="deal_available"'+(s.dealDraft.is_available?' checked':'')+'> Available to order</label><p class="fcv3-wide">The deal is temporarily disabled while its fixed contents are updated and verified; its selected active/archive state is applied last.</p>':'')+'</div>'+(editing?mediaEditor('deals',s.dealRecord):'')+
-        '<div class="fcv3-subhead"><div><h4>Component groups</h4><p>Set each group quantity. Only Burger groups may contain multiple included choices.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add component group</button></div>'+
+        '<div class="fcv3-subhead"><div><h4>Component groups</h4><p>Set each group quantity and one exact included product variant.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add component group</button></div>'+
         '<div class="fcv3-components">'+s.components.map(componentForm).join('')+'</div>'+
         '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">'+(editing?'Save '+esc(s.dealDraft.title)+' changes':'Create fixed deal')+'</button></div></form>';
     }
@@ -899,7 +899,7 @@
         const finalSchedule=(finalDetail.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         verifyFixedDealDetail(finalDetail,{
           basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,
-          dealId,title,scheduleId:finalSchedule?finalSchedule.schedule_set_id:null,active:wasActive,isAvailable
+          dealId,title,scheduleId:finalSchedule?finalSchedule.schedule_set_id:null,active:shouldBeActive,isAvailable
         });
         s.partial=null;s.editor=null;s.editorRevision=null;
         s.notice='Fixed deal changes saved, read back and verified. Removed components are inactive; all active components remain INCLUDED with zero surcharge.';
