@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/rider-heartbeat-offer-window-2026-11-29
+      - release/pos-rider-delivery-optimization-2026-11-28
     paths:
       - "apps/flame-chick-rider/index.html"
       - "supabase/functions/flame-chick-delivery-api/**"
