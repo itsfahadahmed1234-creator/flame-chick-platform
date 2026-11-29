@@ -75,6 +75,7 @@
         price_mode:mode,fixed_price:fixed,sort_order:index+1,is_active:row.is_active!==false};
     });
     if(form.is_active!==false&&!modifiers.some(x=>x.is_active))throw Error('An active modifier group needs at least one active option.');
+    if(form.is_active!==false&&selection==='MULTIPLE_REQUIRED'&&modifiers.filter(x=>x.is_active).length<min)throw Error('A required multi-select group needs at least as many active options as its minimum selection count.');
     const sort=Number(form.sort_order??0);
     if(!Number.isSafeInteger(sort)||sort<0)throw Error('Modifier group display order must be a non-negative whole number.');
     return {...(form.id?{id:form.id}:{}),name_en:text(form.name_en,120,'Modifier group name',true),
@@ -1271,6 +1272,7 @@
           return;
         }
         const b=event.target.closest('[data-action]');if(!b||b.disabled||s.saving||s.mediaBusy||s.editorLoadingDealId)return;const a=b.dataset.action;
+        if(s.editor&&['modifier-group-add','modifier-group-edit','modifier-group-product','category-add','category-edit','subcategory-add','subcategory-edit','product-add','product-edit','deal-add','deal-edit'].includes(a)){s.notice='Save or close the current editor before opening another item. Unsaved changes have been preserved.';render();return;}
         try{
           if(s.error&&a!=='refresh'&&a!=='media-recover')throw Error('Catalog data is not verified. Refresh successfully before making any changes.');
           if(a==='refresh'){if(s.editor)throw Error('Save or close the open editor before refreshing; unsaved changes have been preserved.');await refresh();}
@@ -1351,7 +1353,7 @@
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
       };
-      el.oninput=event=>{if(event.target.matches('[data-primary-search]')){const value=event.target.value,position=event.target.selectionStart;s.search=value;render();const search=el.querySelector('[data-primary-search]');if(search){search.focus();if(Number.isInteger(position))search.setSelectionRange(position,position);}}};
+      el.oninput=event=>{if(event.target.matches('[data-primary-search]')){if(s.editor){s.notice='Close or save the current editor before changing the product search. Unsaved changes have been preserved.';render();return;}const value=event.target.value,position=event.target.selectionStart;s.search=value;render();const search=el.querySelector('[data-primary-search]');if(search){search.focus();if(Number.isInteger(position))search.setSelectionRange(position,position);}}};
       el.onsubmit=async event=>{
         const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(s.saving||s.mediaBusy)return;
         if(s.error){s.notice='Catalog data is not verified. Refresh successfully before saving.';render();return;}
