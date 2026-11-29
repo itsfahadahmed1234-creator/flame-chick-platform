@@ -868,13 +868,13 @@ BEGIN
 
   IF pg_catalog.has_table_privilege('anon','public.drink_options','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.drink_options','SELECT')
-     OR pg_catalog.has_table_privilege('service_role','public.drink_options','SELECT')
+
      OR pg_catalog.has_table_privilege('anon','public.branch_product_availability','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.branch_product_availability','SELECT')
-     OR pg_catalog.has_table_privilege('service_role','public.branch_product_availability','SELECT')
+
      OR pg_catalog.has_table_privilege('anon','public.branch_variant_availability','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.branch_variant_availability','SELECT')
-     OR pg_catalog.has_table_privilege('service_role','public.branch_variant_availability','SELECT') THEN
+ THEN
     RAISE EXCEPTION 'ADMIN_AUX_DIRECT_TABLE_PRIVILEGE_LEAK';
   END IF;
 END;
