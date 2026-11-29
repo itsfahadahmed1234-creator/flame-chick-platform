@@ -153,3 +153,13 @@ test("primary editor contains no direct PostgREST table CRUD or publication acti
   assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
   assert.match(app, /pendingCatalogStore\.write\(record\)/);
 });
+
+test("Admin boot does not require removed legacy catalog form controls", () => {
+  const start = app.indexOf("function wire()");
+  const end = app.indexOf("\nasync function init()", start);
+  assert.ok(start >= 0 && end > start);
+  const wire = app.slice(start, end);
+  for (const id of ["productSearch", "productCategoryFilter", "productStateFilter", "addProductButton", "addCategoryButton", "addSubcategoryButton", "addDealButton"]) {
+    assert.match(wire, new RegExp("const " + id + "=\\$\\(\"" + id + "\"\\);if\\(" + id + "\\)"));
+  }
+});
