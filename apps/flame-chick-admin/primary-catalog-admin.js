@@ -78,7 +78,7 @@
     const sort=Number(form.sort_order??0);
     if(!Number.isSafeInteger(sort)||sort<0)throw Error('Modifier group display order must be a non-negative whole number.');
     return {...(form.id?{id:form.id}:{}),name_en:text(form.name_en,120,'Modifier group name',true),
-      name_ur:text(form.name_ur,120,'Urdu group name',false),standalone_only:true,
+      name_ur:text(form.name_ur,120,'Urdu group name',false),standalone_only:form.standalone_only!==false,
       selection_mode:selection,min_select:min,max_select:max,sort_order:sort,
       is_active:form.is_active!==false,modifiers};
   }
@@ -86,7 +86,7 @@
     if(!isObj(record)||!isObj(record.group)||!Array.isArray(record.modifiers))throw Error('The saved modifier group did not return its complete aggregate read-back.');
     const group=record.group;
     if((expected.id&&group.id!==expected.id)||group.name_en!==expected.name_en||group.name_ur!==(expected.name_ur??null)||
-       group.standalone_only!==true||group.selection_mode!==expected.selection_mode||
+       group.standalone_only!==expected.standalone_only||group.selection_mode!==expected.selection_mode||
        Number(group.min_select)!==expected.min_select||Number(group.max_select)!==expected.max_select||
        Number(group.sort_order)!==expected.sort_order||group.is_active!==expected.is_active||
        record.modifiers.length!==expected.modifiers.length)throw Error('Modifier group read-back did not match the saved definition.');
@@ -775,6 +775,7 @@
         '<div class="fcv3-warning">Reusable standalone menu modifiers. Name groups clearly, for example Extras, Toppings or Sauces. Assignments to products are saved separately. Fixed deal contents remain untouched.</div>'+
         '<div class="fcv3-form-grid"><label>Group name<input name="name_en" maxlength="120" required value="'+esc(group&&group.name_en)+'"></label>'+
         '<label>Urdu group name<input name="name_ur" maxlength="120" value="'+esc(group&&group.name_ur)+'"></label>'+
+        '<label class="fcv3-check"><input type="checkbox" name="standalone_only"'+((!group||group.standalone_only!==false)?' checked':'')+'> Standalone products only</label>'+
         '<label>Selection rule<select name="selection_mode">'+MODIFIER_SELECTION_MODES.map(mode=>'<option value="'+mode+'"'+(selection===mode?' selected':'')+'>'+mode.replaceAll('_',' ')+'</option>').join('')+'</select></label>'+
         '<label>Minimum selections<input name="min_select" type="number" min="0" max="50" step="1" value="'+esc(group?group.min_select:0)+'" '+(multiple?'':'disabled')+'></label>'+
         '<label>Maximum selections<input name="max_select" type="number" min="1" max="50" step="1" value="'+esc(group?group.max_select:1)+'" '+(multiple?'':'disabled')+'></label>'+
@@ -839,11 +840,11 @@
           '<div class="fcv3-modifier-option-grid">'+
           '<label>Option name<input data-field="option_name_en" maxlength="120" required value="'+esc(option.name_en||'')+'"></label>'+
           '<label>Urdu name<input data-field="option_name_ur" maxlength="120" value="'+esc(option.name_ur||'')+'"></label>'+
-          '<label>Price mode<select data-field="option_price_mode">'+MODIFIER_PRICE_MODES.map(mode=>'<option value="'+mode+'"'+((option.price_mode||'FREE')===mode?' selected':'')+'>'+mode.replaceAll('_',' ')+'</option>').join('')+'</select></label>'+
+          '<label>Price mode<select data-field="option_price_mode" '+(option.id&&option.price_mode==='BY_SIZE'?'disabled':'')+'>'+MODIFIER_PRICE_MODES.map(mode=>'<option value="'+mode+'"'+((option.price_mode||'FREE')===mode?' selected':'')+'>'+mode.replaceAll('_',' ')+'</option>').join('')+'</select></label>'+
           '<label>Fixed price (PKR)<input data-field="option_fixed_price" type="number" min="0" step="0.01" value="'+(option.fixed_price==null?'':esc(option.fixed_price))+'" '+(option.price_mode==='FIXED'?'':'disabled')+' placeholder="Only for FIXED"></label>'+
           '</div><div class="fcv3-checks"><label class="fcv3-check"><input type="checkbox" data-field="option_active"'+(option.is_active!==false?' checked':'')+'> Active</label>'+
           '<button type="button" class="fcv3-button fcv3-muted" data-action="modifier-option-remove">'+(option.id?'Archive option':'Remove new option')+'</button></div>'+
-          (option.price_mode==='BY_SIZE'?'<small class="fcv3-choice-help">Prices for this option are configured per exact product variant after assigning this group to a product.</small>':'')+
+          (option.price_mode==='BY_SIZE'?'<small class="fcv3-choice-help">BY_SIZE is locked for this existing option while per-product rules may exist. Archive it and create a replacement to change its pricing model safely.</small>':'')+
           '</article>';
       }).join('');
     }
@@ -877,7 +878,7 @@
       const options=readModifierOptionRows(form);
       const payload=normalizeModifierGroupDraft({
         id:form.querySelector('[name="group_id"]')?.value||undefined,
-        name_en:form.querySelector('[name="name_en"]').value,name_ur:form.querySelector('[name="name_ur"]').value,
+        name_en:form.querySelector('[name="name_en"]').value,name_ur:form.querySelector('[name="name_ur"]').value,standalone_only:form.querySelector('[name="standalone_only"]').checked,
         selection_mode:form.querySelector('[name="selection_mode"]').value,min_select:Number(form.querySelector('[name="min_select"]').value),
         max_select:Number(form.querySelector('[name="max_select"]').value),sort_order:Number(form.querySelector('[name="sort_order"]').value||0),
         is_active:form.querySelector('[name="group_active"]')?form.querySelector('[name="group_active"]').checked:true,modifiers:options
@@ -999,7 +1000,7 @@
         const groupRows=s.modifierGroups.map(group=>{
           const assignment=s.modifierAssignments.find(x=>x.modifier_group&&x.modifier_group.id===group.id);
           const status=s.modifierProduct?(assignment?(assignment.is_active?'Assigned to selected product':'Archived on selected product'):'Not assigned to selected product'):'Select a product to see its assignments';
-          return '<article class="fcv3-modifier-card"><div><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.name_ur||'')+'</small><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+group.min_select+'–'+group.max_select+' selections · '+(group.modifiers||[]).length+' options · '+(group.is_active?'Active':'Archived')+'</small><small>'+esc(status)+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="modifier-group-edit" data-id="'+esc(group.id)+'">Edit group</button><button class="fcv3-button" data-action="modifier-group-product" data-id="'+esc(group.id)+'" '+(!group.is_active||!s.modifierProduct?'disabled':'')+'>'+(assignment?'Configure product':'Assign to product')+'</button></div></article>';
+          return '<article class="fcv3-modifier-card"><div><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.name_ur||'')+'</small><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+group.min_select+'–'+group.max_select+' selections · '+(group.modifiers||[]).length+' options · '+(group.is_active?'Active':'Archived')+'</small><small>'+esc(status)+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="modifier-group-edit" data-id="'+esc(group.id)+'">Edit group</button><button class="fcv3-button" data-action="modifier-group-product" data-id="'+esc(group.id)+'" '+(!group.is_active||!group.standalone_only||!s.modifierProduct?'disabled':'')+'>'+(assignment?'Configure product':'Assign to product')+'</button></div></article>';
         }).join('');
         const productPicker='<div class="fcv3-toolbar"><div><h3>Choose a menu product</h3><p>Groups can be reused on multiple active products. Assignments and BY_SIZE prices are saved one product at a time.</p></div>'+
           '<label>Product<select data-modifier-product-select><option value="">Select an active product…</option>'+eligibleProducts.map(product=>'<option value="'+esc(product.id)+'"'+(s.modifierProduct&&s.modifierProduct.id===product.id?' selected':'')+'>'+esc(product.name_en)+'</option>').join('')+'</select></label></div>';
@@ -1272,9 +1273,9 @@
         const b=event.target.closest('[data-action]');if(!b||b.disabled||s.saving||s.mediaBusy||s.editorLoadingDealId)return;const a=b.dataset.action;
         try{
           if(s.error&&a!=='refresh'&&a!=='media-recover')throw Error('Catalog data is not verified. Refresh successfully before making any changes.');
-          if(a==='refresh')await refresh();
+          if(a==='refresh'){if(s.editor)throw Error('Save or close the open editor before refreshing; unsaved changes have been preserved.');await refresh();}
           else if(a==='media-recover')await recoverPendingMedia();
-          else if(a==='load-more')await loadMore(b.dataset.kind,b.dataset.collectionId||null);
+          else if(a==='load-more'){if(s.editor)throw Error('Save or close the open editor before loading another page; unsaved changes have been preserved.');await loadMore(b.dataset.kind,b.dataset.collectionId||null);}
           
           else if(a==='modifier-group-add'){s.editor={type:'modifierGroup',group:null,modifiers:[{name_en:'',name_ur:'',price_mode:'FREE',fixed_price:null,is_active:true}]};s.editorRevision=s.revision;s.error=null;s.notice=null;render();}
           else if(a==='modifier-group-edit'){const group=s.modifierGroups.find(item=>item.id===b.dataset.id);if(!group)throw Error('Modifier group could not be found.');s.editor={type:'modifierGroup',group:JSON.parse(JSON.stringify(group)),modifiers:JSON.parse(JSON.stringify(group.modifiers||[]))};s.editorRevision=s.revision;s.error=null;s.notice=null;render();}
@@ -1305,7 +1306,7 @@
         }catch(e){s.error=e.message||'Catalog action failed.';render();}
       };
       el.onchange=event=>{
-        if(event.target.matches('[data-modifier-product-select]')){const id=event.target.value;if(id)loadModifierAssignments(id).catch(error=>{s.error=error.message||'Unable to load product modifiers.';render();});else{s.modifierProduct=null;s.modifierAssignments=[];s.modifierContextRevision=null;render();}return;}
+        if(event.target.matches('[data-modifier-product-select]')){if(s.editor){event.target.value=s.modifierProduct?s.modifierProduct.id:'';s.notice='Save or close the open modifier editor before changing products.';render();return;}const id=event.target.value;if(id)loadModifierAssignments(id).catch(error=>{s.error=error.message||'Unable to load product modifiers.';render();});else{s.modifierProduct=null;s.modifierAssignments=[];s.modifierContextRevision=null;render();}return;}
         const resumeInput=event.target.closest('[data-media-resume-upload]');
         if(resumeInput){const file=resumeInput.files&&resumeInput.files[0];resumeInput.value='';if(file)resumePendingUpload(file).catch(()=>{});return;}
         const mediaInput=event.target.closest('[data-media-upload]');
