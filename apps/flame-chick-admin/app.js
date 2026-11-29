@@ -294,8 +294,8 @@ async function openPrimaryCatalog(page){
   S.primaryCatalogMounted=true;
   S.catalogV3LastReconciliation=null;
  }else{
-  S.primaryCatalogWorkspace.showPage(root,page);
-  await S.primaryCatalogWorkspace.refresh();
+  const changed=S.primaryCatalogWorkspace.showPage(root,page);
+  if(changed)await S.primaryCatalogWorkspace.refresh();
  }
 }
 function staffRoleLabel(role){return ({owner:"Owner",admin:"Admin",manager:"Manager",cashier:"Cashier",rider:"Rider"})[role]||role;}
