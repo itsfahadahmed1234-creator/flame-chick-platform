@@ -10,6 +10,7 @@ on:
       - work/pos-ui-tweaks-2026-11-29
     paths:
       - "apps/flame-chick-pos/**"
+      - "tests/pos-unified-sync-v3.test.mjs"
       - ".github/workflows/ci-pos-manual-delivery-receipt-print-ux.yml"
 
 permissions:
