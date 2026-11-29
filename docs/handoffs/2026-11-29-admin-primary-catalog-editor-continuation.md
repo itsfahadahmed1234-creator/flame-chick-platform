@@ -124,7 +124,7 @@ Important already-confirmed rules include:
 ## Implementation checkpoint — 2026-11-29 — primary Admin catalog editor first slice (isolated, CI green)
 
 **Work branch:** `work/admin-primary-catalog-editor`  
-**Source base:** current `cloudflare/admin-production` at branch-creation time; current comparison is 18 commits ahead / 0 behind.  
+**Source base:** current `cloudflare/admin-production` at branch-creation time; current comparison is 29 commits ahead / 0 behind.  
 **Latest verified source commit:** `32e432d85afa1701b9006e8788bf9e5fc474ae85`.  
 **Admin Static Checks:** [run 46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) — success; 159 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
 
