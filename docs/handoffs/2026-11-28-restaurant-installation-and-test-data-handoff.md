@@ -1,5 +1,15 @@
 # Flame Chick Production — Restaurant Installation & Test-Data Handoff
 
+## CANONICAL CLOUDFLARE POS HOSTNAME — VERIFIED 2026-11-29
+
+- Cloudflare account configuration confirms the Workers subdomain is exactly **`itsfahadahmed1234`**. The `flamechickpos` Worker has its workers.dev subdomain enabled.
+- The one correct production POS address is **https://flamechickpos.itsfahadahmed1234.workers.dev**.
+- This hostname includes the complete **`ahmed`** spelling. Never shorten it to `itsfahadah1234`.
+- The GitHub repository owner is a separate identifier: **`itsfahadahmed1234-creator`**. The GitHub-only suffix `-creator` must NEVER be appended to a Cloudflare `workers.dev` hostname.
+- Reject these incorrect hostname forms: `flamechickpos.itsfahadah1234.workers.dev` and `flamechickpos.itsfahadahmed1234-creator.workers.dev`.
+- Use only the canonical address above in future POS links, handoffs, browser instructions, support messages and new chats.
+
+
 **Checkpoint date:** 2026-11-28 (Asia/Karachi)  
 **Primary repository:** `itsfahadahmed1234-creator/flame-chick-platform`  
 **Continuation branch:** `release/pos-rider-delivery-optimization-2026-11-28`
@@ -13,7 +23,7 @@ Do not assume that restaurant installation or live operational readiness is comp
 ## Current production deployment state
 
 ### POS
-- URL: https://flamechickpos.itsfahadah1234.workers.dev
+- URL: https://flamechickpos.itsfahadahmed1234.workers.dev
 - Cloudflare Worker: `flamechickpos`
 - Active version: **9**
 - Version ID: `8b2f6ac4-0df4-4f74-84d2-c3f2b68c51d4`
@@ -63,7 +73,7 @@ The production apps and Supabase backend are hosted. The restaurant needs client
 Start with one cashier terminal. Add more terminals only after the first terminal and its printer are stable.
 
 ### POS installation at the restaurant
-1. Open https://flamechickpos.itsfahadah1234.workers.dev in Chrome/Edge on the actual cashier computer.
+1. Open https://flamechickpos.itsfahadahmed1234.workers.dev in Chrome/Edge on the actual cashier computer.
 2. Sign in using an individually assigned authorized staff account.
 3. Confirm the correct branch, menu, and Online Orders inbox load.
 4. Bookmark the URL or create a browser shortcut; it is a browser app, not a locally installed Windows POS executable.
@@ -185,7 +195,7 @@ The QZ receipt changes have been merged and deployed to the existing Cloudflare 
 - Merge commit: `50eb6e40143dd8f2bf7a824001a1de50a9de7d21`.
 - Release branch: `release/pos-rider-delivery-optimization-2026-11-28`.
 - Feature branch merged: `feature/pos-qz-receipt-layout-2026-11-28`.
-- Production POS URL: https://flamechickpos.itsfahadahmed1234-creator.workers.dev
+- Production POS URL: https://flamechickpos.itsfahadahmed1234.workers.dev
 - Active Worker version: **9** (`8b2f6ac4-0df4-4f74-84d2-c3f2b68c51d4`).
 - Deployment ID: `ca57b6b0-bcdb-4ade-9c92-657fa613dafe`.
 - Cloudflare confirms 100% traffic on version 9.

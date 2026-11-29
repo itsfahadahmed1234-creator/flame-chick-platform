@@ -1,5 +1,15 @@
 # Flame Chick POS / Rider / Delivery Release Checkpoint
 
+## CANONICAL CLOUDFLARE POS HOSTNAME — VERIFIED 2026-11-29
+
+- Cloudflare account configuration confirms the Workers subdomain is exactly **`itsfahadahmed1234`**. The `flamechickpos` Worker has its workers.dev subdomain enabled.
+- The one correct production POS address is **https://flamechickpos.itsfahadahmed1234.workers.dev**.
+- This hostname includes the complete **`ahmed`** spelling. Never shorten it to `itsfahadah1234`.
+- The GitHub repository owner is a separate identifier: **`itsfahadahmed1234-creator`**. The GitHub-only suffix `-creator` must NEVER be appended to a Cloudflare `workers.dev` hostname.
+- Reject these incorrect hostname forms: `flamechickpos.itsfahadah1234.workers.dev` and `flamechickpos.itsfahadahmed1234-creator.workers.dev`.
+- Use only the canonical address above in future POS links, handoffs, browser instructions, support messages and new chats.
+
+
 Date: 2026-11-28 (Asia/Karachi)
 
 ## Release branch and isolation
@@ -16,7 +26,7 @@ Date: 2026-11-28 (Asia/Karachi)
 ### POS Cloudflare Worker
 
 - Worker: `flamechickpos`
-- Production URL: https://flamechickpos.itsfahadah1234.workers.dev
+- Production URL: https://flamechickpos.itsfahadahmed1234.workers.dev
 - Active Worker version: **9**
 - Version ID: `8b2f6ac4-0df4-4f74-84d2-c3f2b68c51d4`
 - Deployment ID: `ca57b6b0-bcdb-4ade-9c92-657fa613dafe`
@@ -107,7 +117,7 @@ The QZ receipt-layout release has now been merged and deployed to the existing p
 - Isolated release branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Feature branch merged: `feature/pos-qz-receipt-layout-2026-11-28`
 - Cloudflare Worker: `flamechickpos`
-- Production URL: https://flamechickpos.itsfahadahmed1234-creator.workers.dev
+- Production URL: https://flamechickpos.itsfahadahmed1234.workers.dev
 - Active Worker version: **9**
 - Version ID: `8b2f6ac4-0df4-4f74-84d2-c3f2b68c51d4`
 - Deployment ID: `ca57b6b0-bcdb-4ade-9c92-657fa613dafe`

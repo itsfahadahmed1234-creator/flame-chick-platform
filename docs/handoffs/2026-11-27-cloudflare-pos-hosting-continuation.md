@@ -1,5 +1,15 @@
 # CURRENT STATUS — POS MANUAL DELIVERY / RECEIPT PRINT FIX DEPLOYED
 
+## CANONICAL CLOUDFLARE POS HOSTNAME — VERIFIED 2026-11-29
+
+- Cloudflare account configuration confirms the Workers subdomain is exactly **`itsfahadahmed1234`**. The `flamechickpos` Worker has its workers.dev subdomain enabled.
+- The one correct production POS address is **https://flamechickpos.itsfahadahmed1234.workers.dev**.
+- This hostname includes the complete **`ahmed`** spelling. Never shorten it to `itsfahadah1234`.
+- The GitHub repository owner is a separate identifier: **`itsfahadahmed1234-creator`**. The GitHub-only suffix `-creator` must NEVER be appended to a Cloudflare `workers.dev` hostname.
+- Reject these incorrect hostname forms: `flamechickpos.itsfahadah1234.workers.dev` and `flamechickpos.itsfahadahmed1234-creator.workers.dev`.
+- Use only the canonical address above in future POS links, handoffs, browser instructions, support messages and new chats.
+
+
 **Completed:** 2026-11-27 22:04 Asia/Karachi
 
 - Production repo branch: work/production-source-audit
