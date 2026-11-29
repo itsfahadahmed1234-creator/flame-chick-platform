@@ -1,3 +1,19 @@
+# CURRENT NEXT TASK OVERRIDE — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR
+
+**The next Flame Chick work session is the main Admin Panel Catalog Editor, NOT the separate Catalog V3 Draft workspace.** This is the user's explicit direction and supersedes older "next step" text below that asks to verify or continue Catalog V3 as the next user-facing catalog task.
+
+- New controlling handoff: [docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md](docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md).
+- Main task: enable/rebuild the existing **Menu & Products**, **Categories/Subcategories**, and **Deals & Offers** tabs as the real primary menu editor. It must manage product names/descriptions/images, categories, variants/prices, deals/components and related menu controls.
+- Do not simply un-disable the existing tabs: old handlers still perform direct browser PostgREST table writes and direct Storage/settings operations. Replace/refactor them to a secure, validated, audited server-side command design.
+- Keep Catalog V3 Draft separate and unchanged as the next task. Its code/DB/API may be read as reference only; do not make that workspace the main editing UI.
+- Keep product/category/deal images distinct from promotional Website Images (hero/About/slider). Website Images, Website Settings and Orders are separate modules, not the first editor milestone.
+- Preserve menu source-of-truth rules from `docs/handoffs/2026-11-23-newly-published-menu-catalog-spec.md`; no invented content or substitutions. GST remains deferred.
+- Start implementation in an isolated work branch from the current Admin Production source; do not edit/deploy Production or publish menu changes without separate approval.
+- Latest verified Admin Production source at this checkpoint: `b88b904e4475cbdaef51812dae8baae2aef14b89`; Admin Pages production deployment `fcb11daa-3db1-4b2f-a531-b0ed0d37af52`; Staff Admin Edge Function v12 (`verify_jwt=true`). Admin URL: https://flamechickadmin.pages.dev.
+- **Absolute logging restriction remains in force:** zero Supabase Logs Explorer/query/log API/log ingestion/log-drain use. Never touch the 102 GB log query or Log Ingestion.
+
+---
+
 # PRODUCTION ADMIN RELEASE COMPLETE — 2026-11-28
 
 This checkpoint supersedes the earlier review-only/no-deployment instructions below. The Admin catalog/media application has been merged and deployed to Cloudflare Pages Production. It does **not** authorize actual menu image uploads, catalog publication, menu import, additional DB writes, or changes to other apps.
