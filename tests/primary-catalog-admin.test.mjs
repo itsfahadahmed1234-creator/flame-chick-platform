@@ -212,8 +212,8 @@ test("modifier selection limits, duplicate options and fixed prices are validate
     { name_en: "Extra Cheese", price_mode: "FIXED", fixed_price: "" }
   ] }), /fixed modifier price is required/i);
   assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, modifiers: [
-    { name_en: "Garlic", price_mode: "FREE" }
-  ], is_active: true, modifiers2: [] }), /./);
+    { name_en: "Garlic", price_mode: "FREE", is_active: false }
+  ], is_active: true }), /at least one active option/i);
 });
 
 test("existing BY_SIZE modifier options cannot be silently converted to FREE or FIXED", () => {
