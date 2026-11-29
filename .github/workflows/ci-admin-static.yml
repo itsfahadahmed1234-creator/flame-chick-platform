@@ -19,6 +19,7 @@ on:
       - "supabase/migrations/*flame_chick_admin_dashboard_summary_v1.sql"
       - "supabase/migrations/*flame_chick_admin_dashboard_on_demand_history_v1.sql"
       - "tests/admin-dashboard-api.test.mjs"
+      - "tests/primary-catalog-admin.test.mjs"
       - "tests/admin-connection-helpers.test.mjs"
       - "tests/catalog-v3-media-migration.test.mjs"
       - "supabase/migrations/20261127090849_flame_chick_catalog_product_media_v1.sql"
