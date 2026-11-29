@@ -23,6 +23,41 @@
 ---
 ---
 
+# CURRENT CONTINUATION — RIDER HEARTBEAT / THREE-MINUTE OFFER WINDOW (2026-11-29)
+
+**Feature work and mocked CI are complete; production rollout is NOT complete.**
+
+- Repository: `itsfahadahmed1234-creator/flame-chick-platform`
+- Feature branch: `feature/rider-heartbeat-offer-window-2026-11-29`
+- Base: `release/pos-rider-delivery-optimization-2026-11-28`
+- Current handoff: `docs/handoffs/2026-11-29-rider-heartbeat-offer-window.md`
+- CI run `46285363565`: **success**. Node source-contract regression and mocked Deno Delivery API Auth/presence/sync tests passed.
+- Final recorded commit before this handoff update: `d7b99f8e2bf0ffade49287dcbd8d18aa43a3b1dd`.
+
+## Changes staged on the isolated feature branch
+
+1. Rider combined authenticated heartbeat/sync: **120 seconds → 300 seconds (5 minutes)**.
+2. Both Rider stale-presence gates (offer acceptance and POS staff assignment): **4 minutes → 10 minutes**, retaining server-side eligibility checks and a five-minute grace over the new heartbeat.
+3. Authoritative database offer expiry: **60 seconds → 3 minutes**. The private Rider response function, staff Delivery command function (creation and reassignment checks), and bounded expiry sweep/audit reasons are all updated together.
+4. Rider countdown continues to use database `expires_at`; client countdown is presentation only.
+5. Supabase Realtime remains the primary update transport; the existing 30-second fallback is unchanged.
+6. Combined sync still returns presence + the signed-in Rider's own branch-scoped jobs/offers. No broad table access or RLS changes.
+
+## Estimate
+
+One continuously signed-in Rider's scheduled combined sync goes from 720/day to 288/day (432 fewer, 60%). This excludes startup/resume, Realtime-triggered reads, actions and fallback traffic; it is not a measured total. A longer offer expiry does not itself add Edge Function invocations.
+
+## Safety / rollout gate
+
+- No Production test orders, synthetic traffic, customer data changes, Supabase migrations, Edge Function deployments, or Rider portal deployment occurred.
+- The SQL behavioral fixture now asserts a three-minute stored offer window but **was not executed** because there is no disposable PostgreSQL/Supabase database available. CI success covers source contracts and mocked API behavior only, not real PostgreSQL function execution.
+- The SQL migration replaces existing function definitions transactionally while preserving SECURITY DEFINER, postgres ownership, empty search_path, service_role-only public grants and private helper restrictions. It must still be rehearsed with `supabase/tests/flame_chick_delivery_commands_v1.sql` against a disposable database before Production application.
+- Do not treat the user's note that no Production orders are active as permission to use real Production orders for acceptance tests.
+- No merge/deployment has been performed. Supabase Free plan remains unchanged. Do not access Supabase Logs Explorer, the prohibited log query, or Log Ingestion.
+- The Rider/Delivery change remains separate from the concurrently diverged `supabase-edge-optimization-2026-11-28` branch and separate Website/Admin ownership. Do not rebase/merge either branch without a fresh combined-source review.
+
+---
+
 # CURRENT CONTINUATION — POS DELIVERY / SOUND / CART UX (2026-11-29)
 
 <badge>DEPLOYED TO PRODUCTION</badge>
