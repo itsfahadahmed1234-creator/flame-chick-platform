@@ -1115,9 +1115,9 @@
     }
     function branchSelect(field,value,canBeAvailable,disabled){
       const current=value===true?'true':value===false?'false':'';
-      const options='<option value="">Use global default</option>'+
-        (canBeAvailable?'<option value="true">Available</option>':'')+
-        '<option value="false">Unavailable</option>';
+      const options='<option value=""'+(current===''?' selected':'')+'>Use global default</option>'+
+        (canBeAvailable?'<option value="true"'+(current==='true'?' selected':'')+'>Available</option>':'')+
+        '<option value="false"'+(current==='false'?' selected':'')+'>Unavailable</option>';
       return '<select data-field="'+field+'" '+(disabled?'disabled':'')+'>'+options+'</select>';
     }
     function productBranchAvailabilityForm(){
@@ -1125,7 +1125,6 @@
       const product=data&&data.product||{},variants=(branches[0]&&branches[0].variants)||[];
       const rows=branches.map(branch=>{
         const inactive=branch.is_active!==true;
-        const productControl=branchSelect('product_available',branch.product_override,product.is_active===true&&product.is_available===true,inactive);
         const variantRows=(branch.variants||[]).map(variant=>{
           const canEnable=product.is_active===true&&product.is_available===true&&variant.is_active===true&&variant.is_available===true;
           return '<tr data-branch-variant="'+esc(variant.id)+'"><td>'+esc(variant.size_label)+'</td><td>'+esc(cash(variant.price))+'</td>'+
@@ -1141,10 +1140,9 @@
       }).join('');
       return '<form class="fcv3-editor" data-form="branchAvailability"><div class="fcv3-warning"><strong>'+esc(product.name_en||'Selected product')+'</strong><p>Branch availability can only narrow global availability. “Use global default” removes the sparse override; it does not change the product or variant’s global status or price.</p></div>'+
         '<div class="fcv3-category-grid">'+(rows||'<p class="fcv3-empty">No branches were returned for this restaurant.</p>')+'</div>'+
-        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save branch availability</button></div></form>';
+        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary" '+(branches.length?'':'disabled')+'>Save branch availability</button></div></form>';
     }
     function readBranchAvailabilityRows(form){
-      const product=dataProduct(s.branchData);
       return Array.from(form.querySelectorAll('[data-branch-row]')).map(row=>({
         id:row.dataset.branchId,name:row.querySelector('strong')?.textContent||'Branch',
         is_active:row.dataset.branchActive==='true',
@@ -1193,7 +1191,11 @@
     }
     async function saveBranchAvailability(form){
       const raw=readBranchAvailabilityRows(form);
-      const payload=normalizeBranchAvailabilityDraft(s.branchData.product.id,s.branchData.product,raw);
+      const variantRows=(s.branchData.branches[0]&&s.branchData.branches[0].variants)||[];
+      const product={...s.branchData.product,variants:variantRows.map(variant=>({
+        id:variant.id,size_label:variant.size_label,is_active:variant.is_active,is_available:variant.is_available
+      }))};
+      const payload=normalizeBranchAvailabilityDraft(s.branchData.product.id,product,raw);
       const saved=await write(WRITE.productBranchAvailability,payload);
       const back=await read(READ.productBranchAvailability,{product_id:payload.product_id});
       if(back.draft_revision!==saved.draft_revision)throw Error('Branch availability was saved, but the catalog changed before the read-back completed. Refresh before editing again.');
@@ -1251,7 +1253,7 @@
           '<input class="fcv3-search" type="search" data-primary-search placeholder="Search loaded products…" value="'+esc(s.search||'')+'">'+
           '<div class="fcv3-table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Standalone prices</th><th>Status</th><th></th></tr></thead><tbody>'+(productRows||'<tr><td colspan="5">No products in this draft.</td></tr>')+'</tbody></table></div>'+
           (s.pages.products.hasMore&&s.pages.products.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="products">Load 50 more products</button>':'');
-      }else if(s.page==='products'){
+      }else if(s.page==='categories'){
         pageBody='<div class="fcv3-toolbar"><div><h3>Menu categories</h3><p>Parent categories define the customer and POS menu structure.</p></div><button class="fcv3-button fcv3-primary" data-action="category-add">+ Add category</button></div>'+
           '<div class="fcv3-category-grid">'+(categoryRows||'<p class="fcv3-empty">No menu categories in this draft.</p>')+'</div>'+
           (s.pages.categories.hasMore&&s.pages.categories.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="categories">Load 100 more categories</button>':'')+
