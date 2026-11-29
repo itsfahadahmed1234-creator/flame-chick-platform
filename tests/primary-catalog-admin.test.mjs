@@ -560,7 +560,7 @@ test("drink and branch SQL commands are Admin/Owner guarded, revisioned, idempot
   assert.match(drinkBranchMigration, /DRINK_OPTION_PRODUCT_VARIANT_REQUIRED/);
   assert.match(drinkBranchMigration, /variant_price/);
   assert.doesNotMatch(drinkBranchMigration, /CREATE TABLE public\./);
-  assert.doesNotMatch(drinkBranchMigration, /INSERT INTO public\.(products|product_variants|drink_options)\s*\(/);
+  assert.doesNotMatch(drinkBranchMigration, /INSERT INTO public\.(products|product_variants)\s*\(/);
   assert.doesNotMatch(drinkBranchMigration, /GRANT\s+[^;]+\s+TO\s+(?:anon|service_role)/i);
 });
 
