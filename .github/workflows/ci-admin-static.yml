@@ -9,9 +9,11 @@ on:
       - work/admin-dashboard-release
       - work/admin-catalog-media-review
       - work/admin-primary-catalog-editor
+      - fix/admin-primary-catalog-section-modal
       - work/cloudflare-role-based-invitation-routing
     paths:
       - "apps/flame-chick-admin/**"
+      - ".github/workflows/ci-admin-static.yml"
       - "apps/flame-chick-pos/**"
       - "apps/flame-chick-rider/**"
       - "supabase/config.toml"
@@ -37,7 +39,10 @@ on:
       - "tests/edge-function-contract-hygiene.test.mjs"
       - "tests/staff-admin-origin-policy.test.mjs"
       - "tests/staff-admin-role-boundary.test.mjs"
-      - ".github/workflows/ci-admin-static.yml"
+
+  pull_request:
+    branches:
+      - cloudflare/admin-production
 
 permissions:
   contents: read
