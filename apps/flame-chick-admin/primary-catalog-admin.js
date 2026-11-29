@@ -1136,7 +1136,7 @@
             '<td>'+branchSelect('variant_available',inactive?null:variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
         }).join('');
         const includeControl=inactive
-          ?(hasOverride?'<label class="fcv3-check"><input type="checkbox" data-branch-include checked disabled> Reset inactive branch overrides</label>':'<small>No overrides to reset for this inactive branch.</small>')
+          ?(hasOverride?'<label class="fcv3-check"><input type="checkbox" data-branch-include> Reset inactive branch overrides</label>':'<small>No overrides to reset for this inactive branch.</small>')
           :'<label class="fcv3-check"><input type="checkbox" data-branch-include> Include this branch in the save</label>';
         return '<article class="fcv3-category-card" data-branch-row data-branch-id="'+esc(branch.id)+'" data-branch-active="'+(branch.is_active?'true':'false')+'" data-branch-reset="'+(inactive&&hasOverride?'true':'false')+'">'+
           '<div><strong>'+esc(branch.name)+'</strong><small>'+esc(branch.branch_code)+' · '+(branch.is_active?'Active branch':'Inactive branch')+'</small></div>'+
@@ -1154,7 +1154,7 @@
       return Array.from(form.querySelectorAll('[data-branch-row]')).map(row=>({
         id:row.dataset.branchId,name:row.querySelector('strong')?.textContent||'Branch',
         is_active:row.dataset.branchActive==='true',
-        include:row.dataset.branchReset==='true'||!!row.querySelector('[data-branch-include]')?.checked,
+        include:!!row.querySelector('[data-branch-include]')?.checked,
         product_available:row.querySelector('[data-field="product_available"]')?.value===''?null:row.querySelector('[data-field="product_available"]')?.value==='true',
         variants:Array.from(row.querySelectorAll('[data-branch-variant]')).map(variantRow=>({
           product_variant_id:variantRow.dataset.branchVariant,
