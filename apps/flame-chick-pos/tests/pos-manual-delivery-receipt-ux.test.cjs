@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const test = require('node:test');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const syncV3Source = fs.readFileSync(path.join(__dirname, '..', 'sync-v3.js'), 'utf8');
 
 function functionSource(name, nextMarker) {
   const start = source.indexOf('async function ' + name + '(');
