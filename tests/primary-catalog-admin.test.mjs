@@ -145,15 +145,48 @@ test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
   assert.equal(mapped.options[0].max_quantity_per_deal, 6);
 });
 
-test("primary media editor is explicitly read-only until Storage acceptance", () => {
+test("primary catalog enables secure image controls for saved products, categories and deals", () => {
   const start = source.indexOf("function mediaEditor(");
   const end = source.indexOf("function currentMediaRecord(", start);
   assert.ok(start >= 0 && end > start);
   const editor = source.slice(start, end);
-  assert.match(editor, /Image upload, replacement, restore and removal are locked/);
-  assert.doesNotMatch(editor, /data-media-upload|data-media-action/);
+  assert.match(editor, /data-media-upload/);
+  assert.match(editor, /data-media-action="restore"/);
+  assert.match(editor, /data-media-action="remove"/);
+  assert.match(editor, /image\\/jpeg,image\\/png,image\\/webp/);
+  assert.doesNotMatch(editor, /Image upload, replacement, restore and removal are locked/);
+  assert.match(app, /const mediaOptions=catalogV3MediaOptions\\(\\);\\s*const root=\\$\\("primaryCatalogRoot"\\)/);
+  assert.doesNotMatch(app, /mediaOptions\\.recoveryStore=null/);
+  assert.match(app, /S\\.catalogV3MediaRecoveryStore=factory\\.createRecoveryStore/);
 });
 
+test("primary catalog persists the media fingerprint before beginning a resumable upload", () => {
+  assert.match(source, /fingerprint:plan\\.fingerprint/);
+  assert.match(source, /mediaRecoveryStore\\.write\\(pending\\)/);
+});
+
+test("product editor captures draft revision and all catalog writes reject stale editor revisions", () => {
+  assert.match(source, /function openProduct\\(p\\)\\{s\\.editor=\\{type:'product',[^}]*\\};s\\.editorRevision=s\\.revision/);
+  assert.match(source, /if\\(Number\\.isSafeInteger\\(s\\.editorRevision\\)&&s\\.revision!==s\\.editorRevision\\)/);
+});
+
+test("popup errors stay inside the open form and failed saves do not redraw away entered values", () => {
+  assert.match(source, /data-editor-error/);
+  assert.match(source, /alert\\.textContent=s\\.error/);
+  const handlerStart = source.indexOf("el.onsubmit=async event=>");
+  const handlerEnd = source.indexOf("\\n      el.onkeydown", handlerStart);
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
+  const handler = source.slice(handlerStart, handlerEnd);
+  assert.doesNotMatch(handler, /finally\\{s\\.saving=false;render\\(\\);\\}/);
+  assert.match(handler, /s\\.saving=false/);
+});
+
+test("popup Close and Escape remain available independently of save guards", () => {
+  const close = source.indexOf("if(a==='editor-cancel')");
+  const blocked = source.indexOf("if(b.disabled||s.saving||s.mediaBusy", close);
+  assert.ok(close >= 0 && blocked > close);
+  assert.match(source, /event\\.key==='Escape'&&s\\.editor/);
+});
 test("main Menu, Categories and Deals tabs route to the primary catalog editor", () => {
   assert.match(app, /\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(app, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
