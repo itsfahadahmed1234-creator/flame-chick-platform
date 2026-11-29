@@ -40,13 +40,27 @@ A 3-minute offer window changes how long an offer stays pending; it does not its
 - No automatic offer rotation was introduced.
 - No Production test orders, customer records or synthetic traffic were created.
 
-## Verification and remaining rollout gate
+## Production rollout — completed 2026-11-29
 
-- CI run 46285363565 completed successfully. All six workflow steps passed, including the Node source-contract test and mocked Delivery API Auth/presence/sync test.
-- The SQL behavioral fixture was updated but **was not executed**: there is no disposable PostgreSQL/Supabase database available in this workflow. Node checks validate the migration content and expected contracts; they do not substitute for actually applying/rehearsing the SQL functions.
-- No Supabase migration was applied, no Edge Function was deployed, no Rider portal was deployed, and no branch was merged.
-- Before production rollout, execute the migration plus `supabase/tests/flame_chick_delivery_commands_v1.sql` against a disposable database, inspect the complete diff, then separately deploy the Rider static app and apply the migration during a quiet window. Do not use Production test orders as an acceptance substitute.
-- Supabase plan remains Free. No Supabase branch was created, and no logs or Log Ingestion system was accessed.
+- PR #12 merged into `release/pos-rider-delivery-optimization-2026-11-28` at merge commit `88af1e021f0b719e23ed08f540c637accecb25e0`.
+- The migration's final verification assertions were corrected to PostgreSQL `pg_catalog.strpos` before Production application. The original invalid attempt failed and rolled back; the corrected migration applied successfully as Supabase migration version **`20261129165532`**, name `flame_chick_rider_heartbeat_offer_window_v1`.
+- Post-apply read-only verification confirmed:
+  - Both freshness gates are 10 minutes.
+  - Offer creation, response/acceptance expiry, and bounded expiry sweep use the 3-minute window; old 60-second rules are absent from the deployed function bodies.
+  - All delivery functions remain owned by `postgres`, `SECURITY DEFINER`, empty `search_path`; public RPCs remain callable only by `service_role`, and the private Rider response helper remains inaccessible to `service_role` directly as well as anon/authenticated.
+- Release regression CI after the SQL correction: [run 46286748985](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46286748985) — **success** (Node source contracts and mocked Deno Delivery API tests).
+- The Cloudflare Pages production project is `flamechickrider`; production branch is `cloudflare/rider-production` (not the diverged release branch).
+- A separate Rider-only PR [#13](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/13) merged the single timer change into `cloudflare/rider-production` at `38a955ccb0c1009e5b203ed2c859963b4b85672d`. It changes only the background sync interval from 120000 ms to 300000 ms.
+- Cloudflare Pages Production deployment **succeeded**: deployment `23f407e0-409d-4d9a-bb1f-264e773be04a`, URL `https://23f407e0.flamechickrider.pages.dev`, all stages including deploy succeeded, source commit `38a955ccb0c1009e5b203ed2c859963b4b85672d`. This is now the canonical production deployment.
+- Realtime remains primary; the existing 30-second fallback remains unchanged.
+- Expected reduction for one Rider panel continuously connected 24h: scheduled heartbeat/sync component 720 → 288/day (432 fewer, 60%). This excludes startup/resume, Realtime refreshes, business actions and fallback traffic; it is an estimate of scheduled sync calls, not measured total Edge Function usage.
+- No Rider delivery Edge Function runtime logic was changed or redeployed; its delivery behavior is enforced by the DB RPCs. Existing Delivery API version remains in service.
+- No Production test orders, synthetic traffic, payments, customer/staff/rider data modifications were made. One pre-existing `new` order observed during read-only checks was a dine-in order from Nov 27, not an active delivery; there were zero active delivery tasks/offers.
+- Supabase Free plan remains unchanged; no Supabase branch was created. No Supabase Logs Explorer, log queries, or Log Ingestion were accessed.
+
+## Verification limitations
+
+- The disposable SQL behavioral fixture `supabase/tests/flame_chick_delivery_commands_v1.sql` was not executed against a disposable database because none was available and no paid/database branch was created. Production migration application included in-transaction function-definition and privilege assertions; read-only post-apply checks confirmed the production function bodies and grants. No order mutation was used as an acceptance test.
 
 ## Files changed
 
