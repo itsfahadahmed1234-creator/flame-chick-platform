@@ -6,8 +6,8 @@
   if(root)root.FlameChickAdminPrimaryCatalog=api;
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const READ={categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
-  const WRITE={category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
+  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
+  const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function text(v,max,label,required){const s=String(v==null?'':v).trim();if(required&&!s)throw Error(label+' is required.');if(s.length>max)throw Error(label+' is too long.');return s||null;}
   function amount(v,label,required){const s=String(v==null?'':v).trim();if(!s){if(required)throw Error(label+' is required for a standalone-sellable variant.');return null;}const n=Number(s);if(!Number.isFinite(n)||n<0||Math.round(n*100)!==n*100)throw Error(label+' must be a non-negative amount with up to two decimals.');return n;}
@@ -36,6 +36,131 @@
       description_en:text(form.description_en,2000,'Description',false),description_ur:text(form.description_ur,2000,'Urdu description',false),
       subcategory_id:text(form.subcategory_id,64,'Subcategory',false),featured:form.featured===true,sort_order:Number.isSafeInteger(form.sort_order)&&form.sort_order>=0?form.sort_order:0,
       is_active:form.is_active!==false,is_available:form.is_available!==false,variants:rows};
+  }
+  const MODIFIER_PRICE_MODES=['FREE','FIXED','BY_SIZE'];
+  const MODIFIER_SELECTION_MODES=['ONE_OPTIONAL','ONE_REQUIRED','MULTIPLE_OPTIONAL','MULTIPLE_REQUIRED'];
+  function modifierPrice(v,label,required){
+    const raw=String(v==null?'':v).trim();
+    if(!raw){if(required)throw Error(label+' is required.');return null;}
+    const n=Number(raw);
+    if(!Number.isFinite(n)||n<0||Math.round(n*100)!==n*100||n>9999999999.99)throw Error(label+' must be a non-negative PKR amount with up to two decimals.');
+    return n;
+  }
+  function normalizeModifierGroupDraft(form,existingGroup=null){
+    if(!isObj(form))throw Error('Modifier group form data is invalid.');
+    const selection=String(form.selection_mode||'ONE_OPTIONAL');
+    if(!MODIFIER_SELECTION_MODES.includes(selection))throw Error('Choose a valid modifier selection rule.');
+    let min=Number(form.min_select),max=Number(form.max_select);
+    if(selection==='ONE_OPTIONAL'){min=0;max=1;}
+    else if(selection==='ONE_REQUIRED'){min=1;max=1;}
+    else{
+      if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||min<0||max<1||max>50||min>max)throw Error('Modifier selection limits must be whole numbers from 0 to 50, with minimum no greater than maximum.');
+      if(selection==='MULTIPLE_REQUIRED'&&min<1)throw Error('A required multi-select group must require at least one option.');
+      if(selection==='MULTIPLE_OPTIONAL'&&min!==0)throw Error('An optional multi-select group must have a minimum of zero.');
+    }
+    const rows=Array.isArray(form.modifiers)?form.modifiers:[];
+    if(rows.length<1||rows.length>50)throw Error('A modifier group must contain between 1 and 50 options.');
+    const seen=new Set();
+    const modifiers=rows.map((row,index)=>{
+      const name=text(row.name_en,120,'Modifier option name',true),nameKey=name.toLocaleLowerCase();
+      if(seen.has(nameKey))throw Error('Modifier option names must be unique within a group.');
+      seen.add(nameKey);
+      const id=row.id||null,previous=existingGroup&&Array.isArray(existingGroup.modifiers)?existingGroup.modifiers.find(x=>x&&x.id===id):null;
+      if(id&&!previous)throw Error('A modifier option ID does not belong to the selected group.');
+      const mode=String(row.price_mode||'FREE');
+      if(!MODIFIER_PRICE_MODES.includes(mode))throw Error('Choose FREE, FIXED or BY_SIZE pricing for each option.');
+      if(previous&&previous.price_mode==='BY_SIZE'&&mode!=='BY_SIZE')throw Error('This option already has product-specific BY_SIZE prices. Keep its pricing mode or archive it and create a replacement option; existing variant rules are not changed here.');
+      const fixed=mode==='FIXED'?modifierPrice(row.fixed_price,'Fixed modifier price',true):null;
+      return {...(id?{id}:{}),name_en:name,name_ur:text(row.name_ur,120,'Urdu option name',false),
+        price_mode:mode,fixed_price:fixed,sort_order:index+1,is_active:row.is_active!==false};
+    });
+    if(form.is_active!==false&&!modifiers.some(x=>x.is_active))throw Error('An active modifier group needs at least one active option.');
+    const sort=Number(form.sort_order??0);
+    if(!Number.isSafeInteger(sort)||sort<0)throw Error('Modifier group display order must be a non-negative whole number.');
+    return {...(form.id?{id:form.id}:{}),name_en:text(form.name_en,120,'Modifier group name',true),
+      name_ur:text(form.name_ur,120,'Urdu group name',false),standalone_only:true,
+      selection_mode:selection,min_select:min,max_select:max,sort_order:sort,
+      is_active:form.is_active!==false,modifiers};
+  }
+  function verifyModifierGroupReadback(record,expected){
+    if(!isObj(record)||!isObj(record.group)||!Array.isArray(record.modifiers))throw Error('The saved modifier group did not return its complete aggregate read-back.');
+    const group=record.group;
+    if((expected.id&&group.id!==expected.id)||group.name_en!==expected.name_en||group.name_ur!==(expected.name_ur??null)||
+       group.standalone_only!==true||group.selection_mode!==expected.selection_mode||
+       Number(group.min_select)!==expected.min_select||Number(group.max_select)!==expected.max_select||
+       Number(group.sort_order)!==expected.sort_order||group.is_active!==expected.is_active||
+       record.modifiers.length!==expected.modifiers.length)throw Error('Modifier group read-back did not match the saved definition.');
+    const seen=new Set();
+    expected.modifiers.forEach((wanted,index)=>{
+      const actual=wanted.id?record.modifiers.find(x=>x.id===wanted.id):record.modifiers.find(x=>x.name_en===wanted.name_en&&Number(x.sort_order)===wanted.sort_order);
+      if(!actual||seen.has(actual.id)||actual.name_en!==wanted.name_en||actual.name_ur!==(wanted.name_ur??null)||
+         actual.price_mode!==wanted.price_mode||
+         (wanted.fixed_price==null?actual.fixed_price!=null:!moneyMatches(actual.fixed_price,wanted.fixed_price))||
+         Number(actual.sort_order)!==wanted.sort_order||actual.is_active!==wanted.is_active)
+        throw Error('Modifier option read-back failed for '+wanted.name_en+'.');
+      seen.add(actual.id);
+    });
+    return true;
+  }
+  function buildModifierAssignmentPayload(input){
+    if(!isObj(input)||!isObj(input.product)||!isObj(input.group))throw Error('Product modifier assignment context is missing.');
+    const product=input.product,group=input.group,assignment=input.assignment||null;
+    if(!product.id||!group.id)throw Error('A product and modifier group ID are required.');
+    if(group.is_active!==true||group.standalone_only!==true)throw Error('Only active standalone-item modifier groups may be assigned in the Flame Chick editor.');
+    if(!Array.isArray(product.variants)||!product.variants.some(v=>v&&v.is_active!==false&&v.is_standalone_sellable!==false))
+      throw Error('This product has no active standalone-sellable variant for modifier assignment.');
+    const entries=Array.isArray(input.priceEntries)?input.priceEntries:[];
+    const seen=new Set(),existing=[];
+    (assignment&&Array.isArray(assignment.modifiers)?assignment.modifiers:[]).forEach(option=>{
+      (option.price_rules||[]).forEach(rule=>existing.push({modifier_id:option.id,product_variant_id:rule.product_variant_id,price:Number(rule.price)}));
+    });
+    const existingMap=new Map(existing.map(x=>[x.modifier_id+':'+x.product_variant_id,x]));
+    const price_rules=[],remove_price_rules=[];
+    entries.forEach(entry=>{
+      const key=entry.modifier_id+':'+entry.product_variant_id;
+      if(seen.has(key))throw Error('A modifier price row was submitted more than once.');
+      seen.add(key);
+      const option=(group.modifiers||[]).find(x=>x&&x.id===entry.modifier_id);
+      const variant=product.variants.find(x=>x&&x.id===entry.product_variant_id);
+      if(!option||option.price_mode!=='BY_SIZE')throw Error('Only BY_SIZE modifier options can have per-variant price rules.');
+      if(!variant)throw Error('A modifier price rule refers to a variant outside this product.');
+      const prior=existingMap.get(key);
+      if(entry.remove===true){
+        if(!prior)throw Error('A price rule cannot be removed because it no longer exists. Refresh the product assignment.');
+        remove_price_rules.push({modifier_id:entry.modifier_id,product_variant_id:entry.product_variant_id});
+        return;
+      }
+      const raw=String(entry.price==null?'':entry.price).trim();
+      if(!raw){
+        if(prior)throw Error('An existing per-variant price is blank. Use the explicit Remove rule checkbox to delete it.');
+        return;
+      }
+      if(variant.is_active===false||variant.is_standalone_sellable===false)
+        throw Error('New BY_SIZE prices can only be set on active standalone-sellable variants. Existing deal-only or inactive rules can only be explicitly removed.');
+      const price=modifierPrice(raw,'Price for '+option.name_en+' / '+variant.size_label,true);
+      price_rules.push({modifier_id:entry.modifier_id,product_variant_id:entry.product_variant_id,price});
+    });
+    const sort=Number(input.sort_order??0);
+    if(!Number.isSafeInteger(sort)||sort<0)throw Error('Modifier assignment order must be a non-negative whole number.');
+    return {...(assignment&&assignment.assignment_id?{id:assignment.assignment_id}:{}),
+      modifier_group_id:group.id,product_id:product.id,is_active:input.is_active===true,
+      sort_order:sort,price_rules,remove_price_rules};
+  }
+  function verifyModifierAssignmentReadback(record,expected){
+    if(!isObj(record)||!isObj(record.assignment)||!Array.isArray(record.price_rules))throw Error('The saved product modifier assignment did not return its complete read-back.');
+    const a=record.assignment;
+    if((expected.id&&a.id!==expected.id)||a.modifier_group_id!==expected.modifier_group_id||a.product_id!==expected.product_id||
+       a.is_active!==expected.is_active||Number(a.sort_order)!==expected.sort_order)
+      throw Error('Product modifier assignment read-back did not match the saved assignment.');
+    for(const rule of expected.price_rules){
+      const actual=record.price_rules.find(x=>x.modifier_id===rule.modifier_id&&x.product_variant_id===rule.product_variant_id);
+      if(!actual||!moneyMatches(actual.price,rule.price))throw Error('Per-variant price read-back failed for modifier '+rule.modifier_id+'.');
+    }
+    for(const rule of expected.remove_price_rules){
+      if(record.price_rules.some(x=>x.modifier_id===rule.modifier_id&&x.product_variant_id===rule.product_variant_id))
+        throw Error('A requested per-variant price removal was not reflected in the read-back.');
+    }
+    return true;
   }
   function buildFixedComponentGroups(components,existingGroups=[]){
     if(!Array.isArray(components)||components.length<1||components.length>40)throw Error('A fixed deal needs 1–40 component groups.');
@@ -217,7 +342,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -1041,5 +1166,5 @@
     }
     return {mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');el=element;s.page=['products','categories','deals'].includes(page)?page:'products';request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{if(!element||!['products','categories','deals'].includes(page))throw Error('Choose a valid primary catalog section.');if(page===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=page;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
   }
-  return {READ,WRITE,normalizeProductDraft,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,isApprovedFlameHourSchedule,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
+  return {READ,WRITE,normalizeProductDraft,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,isApprovedFlameHourSchedule,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
 });
