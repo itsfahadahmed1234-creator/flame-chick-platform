@@ -149,6 +149,7 @@ test("primary editor contains no direct PostgREST table CRUD or publication acti
   assert.doesNotMatch(source, /\bdb\s*\(/);
   assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
   assert.match(source, /request\(action,payload,true\)/);
-  assert.match(source, /expected_revision/);
-  assert.match(source, /request_id/);
+  assert.match(app, /expected_revision:S\.catalogV3Revision/);
+  assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
+  assert.match(app, /pendingCatalogStore\.write\(record\)/);
 });
