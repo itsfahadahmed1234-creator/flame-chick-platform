@@ -125,8 +125,8 @@ Important already-confirmed rules include:
 
 **Work branch:** `work/admin-primary-catalog-editor`  
 **Source base:** current `cloudflare/admin-production` at branch-creation time; current comparison is 18 commits ahead / 0 behind.  
-**Latest verified source commit:** `d62403df66d778297e33b5ca398659aa2009c10a`.  
-**Admin Static Checks:** [run 46249055136](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249055136) — success; 157 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
+**Latest verified source commit:** `8dfa433c05ab67d8f91e789c1dcb86eeee2f36c5`.  
+**Admin Static Checks:** [run 46249289463](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249055136) — success; 158 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
 
 ### Implemented in this first slice
 
@@ -140,6 +140,11 @@ Important already-confirmed rules include:
 - Related list reads are page-scoped and bounded: opening Products does not fetch all deal lists/schedules; Categories loads categories/subcategories; Deals loads product choices/collections/schedules and paginated deals.
 - Catalog image references are displayed read-only where available. **Upload, replacement, restore and removal controls remain locked** pending isolated Storage role/browser/recovery acceptance. Primary editor mounts with no media recovery store, so this UI cannot start upload/recovery mutations.
 - The V3 draft importer and publication/rollback paths are not exposed in this primary editor. Saving writes only to the unpublished catalog draft.
+
+### Admin bootstrap regression follow-up
+
+- Replaced the old main-tab HTML and removed legacy controls; the legacy `app.js` still had unguarded event bindings to those removed product/category/deal inputs. Those bindings are now optional/guarded so they cannot abort `wire()` before sign-in.
+- Added a regression test proving the removed legacy controls do not need to exist for Admin bootstrap. The exact latest CI run above passed this test.
 
 ### Remaining scope / explicit limitations
 
