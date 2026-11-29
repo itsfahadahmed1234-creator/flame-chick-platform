@@ -1578,6 +1578,7 @@
         if(event.target.matches('[data-branch-include]')){
           const row=event.target.closest('[data-branch-row]'),disabled=!event.target.checked||row.dataset.branchActive!=='true';
           row.querySelectorAll('select[data-field]').forEach(control=>{control.disabled=disabled;});
+          if(s.error){s.error=null;s.notice=null;el.querySelector('[data-editor-error]')?.remove();el.querySelector('[data-editor-notice]')?.remove();}
           return;
         }
         if(event.target.closest('form[data-form]')&&s.error){
