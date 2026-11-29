@@ -462,6 +462,7 @@ DECLARE
   v_revision bigint := 0;
   v_product jsonb;
   v_branches jsonb;
+  v_branch_count integer;
 BEGIN
   IF p_product_id IS NULL THEN
     RAISE EXCEPTION 'BRANCH_AVAILABILITY_PRODUCT_REQUIRED' USING ERRCODE='22023';
@@ -482,6 +483,12 @@ BEGIN
   SELECT s.revision INTO v_revision
   FROM public.catalog_draft_state AS s
   WHERE s.restaurant_id=v_restaurant;
+
+  SELECT pg_catalog.count(*)::integer INTO v_branch_count
+  FROM public.branches AS b WHERE b.restaurant_id=v_restaurant;
+  IF v_branch_count>100 THEN
+    RAISE EXCEPTION 'BRANCH_AVAILABILITY_BRANCH_LIMIT_EXCEEDED' USING ERRCODE='22023';
+  END IF;
 
   SELECT COALESCE(pg_catalog.jsonb_agg(
     pg_catalog.jsonb_build_object(
