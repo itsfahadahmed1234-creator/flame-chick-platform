@@ -1,0 +1,394 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { buildCatalogRpcCall } from "../supabase/functions/flame-chick-staff-admin/catalog-actions.mjs";
+
+const require = createRequire(import.meta.url);
+const primary = require("../apps/flame-chick-admin/primary-catalog-admin.js");
+const source = readFileSync("apps/flame-chick-admin/primary-catalog-admin.js", "utf8");
+const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
+const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
+
+const id = "11111111-1111-4111-8111-111111111111";
+const variantId = "22222222-2222-4222-8222-222222222222";
+
+test("primary catalog module is separate from the Catalog V3 Draft module", () => {
+  assert.equal(typeof primary.createWorkspace, "function");
+  assert.equal(primary.READ.subcategories, "catalog_subcategories_list");
+  assert.equal(primary.WRITE.subcategory, "catalog_subcategory_upsert");
+  assert.doesNotMatch(source, /importPublishedMenuDraft|data-action="import-menu"/);
+  assert.doesNotMatch(source, /FlameChickAdminCatalogV3/);
+  assert.match(source, /FlameChickAdminPrimaryCatalog/);
+  assert.match(html, /id="page-catalog-v3"/);
+  assert.match(html, /src="catalog-v3-admin\.js"/);
+});
+
+test("product draft keeps its parent/subcategory link and bilingual content", () => {
+  const product = primary.normalizeProductDraft({
+    id,
+    category_id: id,
+    subcategory_id: variantId,
+    name_en: "The Smash",
+    name_ur: "اسمیش",
+    description_en: "Beef patty with marrow butter.",
+    description_ur: "اردو تفصیل",
+    variants: [{
+      id: variantId,
+      size_key: "SINGLE",
+      size_label: "Single Patty",
+      variant_kind: "standard",
+      price: "799",
+      pack_quantity: "",
+      pack_unit: "",
+      is_standalone_sellable: true,
+      is_active: true,
+      is_available: true
+    }]
+  });
+  assert.equal(product.category_id, id);
+  assert.equal(product.subcategory_id, variantId);
+  assert.equal(product.name_ur, "اسمیش");
+  assert.equal(product.description_ur, "اردو تفصیل");
+  assert.equal(product.variants[0].price, 799);
+});
+
+test("deal-only variants may remain NULL-priced, while standalone variants require a price", () => {
+  const shared = {
+    category_id: id,
+    name_en: "Fries",
+    variants: [{
+      size_key: "DEAL_PORTION",
+      size_label: "Included portion",
+      variant_kind: "portion",
+      price: "",
+      pack_quantity: "",
+      pack_unit: "",
+      is_standalone_sellable: false
+    }]
+  };
+  const dealOnly = primary.normalizeProductDraft(shared);
+  assert.equal(dealOnly.variants[0].price, null);
+  assert.equal(dealOnly.variants[0].is_standalone_sellable, false);
+  assert.throws(() => primary.normalizeProductDraft({
+    ...shared,
+    variants: [{ ...shared.variants[0], is_standalone_sellable: true }]
+  }), /price is required/i);
+});
+
+test("fixed deal groups accept one exact linked variant and reject multi-choice Burger groups", () => {
+  const fixed = primary.buildFixedComponentGroups([{
+    display_name: "Burger",
+    quantity: 3,
+    allow_repeat_option: true,
+    max_units_per_option: 3,
+    options: [{ product_variant_id: variantId }]
+  }]);
+  assert.equal(fixed.groups[0].options.length, 1);
+  assert.equal(fixed.groups[0].min_units, 3);
+  assert.equal(fixed.groups[0].max_units, 3);
+  assert.throws(() => primary.buildFixedComponentGroups([{
+    display_name: "Burger",
+    quantity: 3,
+    allow_repeat_option: true,
+    max_units_per_option: 3,
+    options: [
+      { product_variant_id: variantId },
+      { product_variant_id: id }
+    ]
+  }]), /exactly one fixed product-variant choice/i);
+});
+
+test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
+  const detail = {
+    component_groups: [{
+      group: {
+        id,
+        name_en: "Classic Nuggets",
+        min_units: 6,
+        max_units: 6,
+        allow_repeat_option: true,
+        max_units_per_option: 6,
+        is_active: true
+      },
+      options: [{
+        id: variantId,
+        product_variant_id: variantId,
+        is_active: true
+      }]
+    }],
+    variants: [{
+      variant: { id: id, pricing_mode: "FIXED_BUNDLE", base_price: 399 },
+      allowed_options: []
+    }]
+  };
+  const mapped = primary.buildIncludedMappings(detail);
+  assert.equal(mapped.deal_variant_id, id);
+  assert.equal(mapped.options.length, 1);
+  assert.equal(mapped.options[0].pricing_treatment, "INCLUDED");
+  assert.equal(mapped.options[0].unit_surcharge, 0);
+  assert.equal(mapped.options[0].max_quantity_per_deal, 6);
+});
+
+test("primary media editor is explicitly read-only until Storage acceptance", () => {
+  const start = source.indexOf("function mediaEditor(");
+  const end = source.indexOf("function currentMediaRecord(", start);
+  assert.ok(start >= 0 && end > start);
+  const editor = source.slice(start, end);
+  assert.match(editor, /Image upload, replacement, restore and removal are locked/);
+  assert.doesNotMatch(editor, /data-media-upload|data-media-action/);
+});
+
+test("main Menu, Categories and Deals tabs route to the primary catalog editor", () => {
+  assert.match(app, /\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+  assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
+  assert.match(app, /openPrimaryCatalog\(page\)/);
+});
+
+test("primary editor contains no direct PostgREST table CRUD or publication actions", () => {
+  assert.doesNotMatch(source, /\bdb\s*\(/);
+  assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
+  assert.match(source, /request\(action,payload,true\)/);
+  assert.match(app, /expected_revision:S\.catalogV3Revision/);
+  assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
+  assert.match(app, /pendingCatalogStore\.write\(record\)/);
+});
+
+test("Admin boot does not require removed legacy catalog form controls", () => {
+  const start = app.indexOf("function wire()");
+  const end = app.indexOf("\nasync function init()", start);
+  assert.ok(start >= 0 && end > start);
+  const wire = app.slice(start, end);
+  for (const id of ["productSearch", "productCategoryFilter", "productStateFilter", "addProductButton", "addCategoryButton", "addSubcategoryButton", "addDealButton"]) {
+    assert.match(wire, new RegExp("const " + id + "=\\$\\(\"" + id + "\"\\);if\\(" + id + "\\)"));
+  }
+});
+
+test("changing primary catalog sections preserves an open unsaved editor", () => {
+  assert.match(source, /if\(page===s\.page\)return false/);
+  assert.match(source, /if\(s\.editor\)throw Error\('Save or close the current catalog editor before switching sections/);
+  assert.match(app, /const changed=S\.primaryCatalogWorkspace\.showPage\(root,page\);\s*if\(changed\)await S\.primaryCatalogWorkspace\.refresh\(\)/);
+});
+
+test("modifier group definitions preserve Flame Chick selection and option pricing rules", () => {
+  const group = primary.normalizeModifierGroupDraft({
+    name_en: "Toppings",
+    name_ur: "ٹاپنگز",
+    selection_mode: "MULTIPLE_OPTIONAL",
+    min_select: 0,
+    max_select: 3,
+    sort_order: 4,
+    is_active: true,
+    modifiers: [
+      { name_en: "Extra Cheese", name_ur: "اضافی چیز", price_mode: "BY_SIZE", fixed_price: "", is_active: true },
+      { name_en: "Jalapeños", name_ur: "جلاپینو", price_mode: "FREE", fixed_price: "", is_active: true },
+      { name_en: "Extra Patty", name_ur: "اضافی پیٹی", price_mode: "FIXED", fixed_price: "180", is_active: true }
+    ]
+  });
+  assert.equal(group.standalone_only, true);
+  assert.equal(group.selection_mode, "MULTIPLE_OPTIONAL");
+  assert.equal(group.min_select, 0);
+  assert.equal(group.max_select, 3);
+  assert.equal(group.modifiers[0].price_mode, "BY_SIZE");
+  assert.equal(group.modifiers[0].fixed_price, null);
+  assert.equal(group.modifiers[1].price_mode, "FREE");
+  assert.equal(group.modifiers[1].fixed_price, null);
+  assert.equal(group.modifiers[2].price_mode, "FIXED");
+  assert.equal(group.modifiers[2].fixed_price, 180);
+});
+
+test("modifier selection limits, duplicate options and fixed prices are validated", () => {
+  const base = {
+    name_en: "Sauces", selection_mode: "MULTIPLE_REQUIRED", min_select: 1, max_select: 3,
+    modifiers: [{ name_en: "Garlic", price_mode: "FREE" }]
+  };
+  assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, min_select: 0 }), /required multi-select/i);
+  assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, min_select: 3, max_select: 2 }), /selection limits/i);
+  assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, modifiers: [
+    { name_en: "Garlic", price_mode: "FREE" }, { name_en: " garlic ", price_mode: "FREE" }
+  ] }), /unique within a group/i);
+  assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, modifiers: [
+    { name_en: "Extra Cheese", price_mode: "FIXED", fixed_price: "" }
+  ] }), /fixed modifier price is required/i);
+  assert.throws(() => primary.normalizeModifierGroupDraft({ ...base, modifiers: [
+    { name_en: "Garlic", price_mode: "FREE", is_active: false }
+  ], is_active: true }), /at least one active option/i);
+});
+
+test("existing BY_SIZE modifier options cannot be silently converted to FREE or FIXED", () => {
+  const existing = {
+    id: "group-id",
+    modifiers: [{ id: "option-id", name_en: "Extra Cheese", price_mode: "BY_SIZE", fixed_price: null, is_active: true }]
+  };
+  assert.throws(() => primary.normalizeModifierGroupDraft({
+    id: "group-id", name_en: "Toppings", selection_mode: "ONE_OPTIONAL", min_select: 0, max_select: 1,
+    modifiers: [{ id: "option-id", name_en: "Extra Cheese", price_mode: "FREE", is_active: false }]
+  }, existing), /BY_SIZE prices/i);
+});
+
+test("modifier group read-back verifies bilingual fields, selection limits and each option", () => {
+  const existing = {
+    id: "group-id",
+    modifiers: [{ id: "option-id", name_en: "Garlic Mayo", name_ur: "گارلک مایو", price_mode: "FIXED", fixed_price: 40, is_active: true }]
+  };
+  const expected = primary.normalizeModifierGroupDraft({
+    id: "group-id", name_en: "Sauces", name_ur: "ساسز", selection_mode: "ONE_REQUIRED",
+    min_select: 1, max_select: 1, sort_order: 2, is_active: true,
+    modifiers: [{ id: "option-id", name_en: "Garlic Mayo", name_ur: "گارلک مایو", price_mode: "FIXED", fixed_price: 40, is_active: true }]
+  }, existing);
+  assert.equal(primary.verifyModifierGroupReadback({
+    group: { id: "group-id", name_en: "Sauces", name_ur: "ساسز", standalone_only: true,
+      selection_mode: "ONE_REQUIRED", min_select: 1, max_select: 1, sort_order: 2, is_active: true },
+    modifiers: [{ id: "option-id", name_en: "Garlic Mayo", name_ur: "گارلک مایو",
+      price_mode: "FIXED", fixed_price: 40, sort_order: 1, is_active: true }]
+  }, expected), true);
+});
+
+test("modifier per-variant rules use exact product_variant_id and preserve unchanged legacy prices", () => {
+  const product = { id: "product-id", is_active: true, variants: [
+    { id: "variant-regular", size_key: "REGULAR", size_label: "Regular", is_active: true, is_standalone_sellable: true },
+    { id: "variant-deal", size_key: "DEAL", size_label: "Deal portion", is_active: true, is_standalone_sellable: false }
+  ] };
+  const group = { id: "group-id", is_active: true, standalone_only: true, modifiers: [
+    { id: "option-id", name_en: "Extra Cheese", price_mode: "BY_SIZE", is_active: true }
+  ] };
+  const assignment = { assignment_id: "assignment-id", is_active: true, sort_order: 5, modifiers: [
+    { id: "option-id", price_rules: [
+      { product_variant_id: "variant-regular", price: 55 },
+      { product_variant_id: "variant-deal", price: 30 }
+    ] }
+  ] };
+  const payload = primary.buildModifierAssignmentPayload({
+    product, group, assignment, is_active: true, sort_order: 5,
+    priceEntries: [
+      { modifier_id: "option-id", product_variant_id: "variant-regular", price: "55" },
+      { modifier_id: "option-id", product_variant_id: "variant-deal", price: "30", remove: true }
+    ]
+  });
+  assert.equal(payload.id, "assignment-id");
+  assert.equal(payload.product_id, "product-id");
+  assert.deepEqual(payload.price_rules, []);
+  assert.deepEqual(payload.remove_price_rules, [{ modifier_id: "option-id", product_variant_id: "variant-deal" }]);
+  assert.equal("size_key" in payload, false);
+});
+
+test("modifier BY_SIZE prices only accept active standalone variants and require explicit removal", () => {
+  const product = { id: "product-id", is_active: true, variants: [
+    { id: "regular", size_label: "Regular", is_active: true, is_standalone_sellable: true },
+    { id: "deal", size_label: "Deal portion", is_active: true, is_standalone_sellable: false }
+  ] };
+  const group = { id: "group-id", is_active: true, standalone_only: true, modifiers: [
+    { id: "option-id", name_en: "Extra Cheese", price_mode: "BY_SIZE", is_active: true }
+  ] };
+  assert.throws(() => primary.buildModifierAssignmentPayload({
+    product, group, is_active: true, priceEntries: [
+      { modifier_id: "option-id", product_variant_id: "deal", price: "25" }
+    ]
+  }), /active standalone-sellable variants/i);
+  const assignment = { assignment_id: "assignment-id", is_active: true, sort_order: 1, modifiers: [
+    { id: "option-id", price_rules: [{ product_variant_id: "regular", price: 30 }] }
+  ] };
+  assert.throws(() => primary.buildModifierAssignmentPayload({
+    product, group, assignment, is_active: true, priceEntries: [
+      { modifier_id: "option-id", product_variant_id: "regular", price: "" }
+    ]
+  }), /explicit Remove rule/i);
+});
+
+test("modifier assignment read-back verifies exact variant price updates and removals", () => {
+  const expected = {
+    id: "assignment-id", modifier_group_id: "group-id", product_id: "product-id",
+    is_active: true, sort_order: 2,
+    price_rules: [{ modifier_id: "option-id", product_variant_id: "variant-id", price: 65 }],
+    remove_price_rules: [{ modifier_id: "option-id", product_variant_id: "old-variant-id" }]
+  };
+  assert.equal(primary.verifyModifierAssignmentReadback({
+    assignment: { id: "assignment-id", modifier_group_id: "group-id", product_id: "product-id", is_active: true, sort_order: 2 },
+    price_rules: [{ modifier_id: "option-id", product_variant_id: "variant-id", price: 65 }]
+  }, expected), true);
+});
+
+test("modifier actions map to the existing finite authenticated RPC command allow-list", () => {
+  assert.equal(primary.READ.modifierGroups, "catalog_modifier_groups_list");
+  assert.equal(primary.READ.modifierAssignments, "catalog_modifier_assignments_read");
+  assert.equal(primary.WRITE.modifierGroup, "catalog_modifier_group_upsert");
+  assert.equal(primary.WRITE.modifierAssignment, "catalog_modifier_assignment_upsert");
+  assert.equal(buildCatalogRpcCall({ action: "catalog_modifier_groups_list", limit: 50 }).rpc, "flame_chick_catalog_modifier_draft_read");
+  assert.equal(buildCatalogRpcCall({ action: "catalog_modifier_assignments_read", product_id: "11111111-1111-4111-8111-111111111111" }).rpc, "flame_chick_catalog_modifier_assignment_draft_read");
+  assert.equal(buildCatalogRpcCall({
+    action: "catalog_modifier_group_upsert",
+    payload: { name_en: "Sauces", modifiers: [{ name_en: "Garlic Mayo", price_mode: "FREE" }] },
+    expected_revision: 12,
+    request_id: "22222222-2222-4222-8222-222222222222"
+  }).rpc, "flame_chick_catalog_modifier_group_upsert");
+  assert.equal(buildCatalogRpcCall({
+    action: "catalog_modifier_assignment_upsert",
+    payload: { modifier_group_id: "11111111-1111-4111-8111-111111111111", product_id: "22222222-2222-4222-8222-222222222222", price_rules: [] },
+    expected_revision: 12,
+    request_id: "33333333-3333-4333-8333-333333333333"
+  }).rpc, "flame_chick_catalog_modifier_assignment_upsert");
+});
+
+test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
+  assert.match(app, /modifiers:"Extras, toppings & sauces"/);
+  assert.match(app, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
+  assert.match(source, /page==='modifiers'/);
+  assert.match(source, /s\.page=\['products','categories','deals','modifiers'\]\.includes\(page\)\?page:'products'/);
+});
+
+test("modifier group definition preserves standalone-only choice and does not write to generic tables", () => {
+  const sourceStart = source.indexOf("function normalizeModifierGroupDraft");
+  const sourceEnd = source.indexOf("function verifyModifierGroupReadback", sourceStart);
+  assert.ok(sourceStart >= 0 && sourceEnd > sourceStart);
+  const helper = source.slice(sourceStart, sourceEnd);
+  assert.match(helper, /standalone_only:form\.standalone_only!==false/);
+  assert.doesNotMatch(helper, /db\(|from\(['"]modifier_groups/);
+});
+
+test("existing BY_SIZE option form cannot change pricing mode in place", () => {
+  assert.match(source, /data-field="option_price_mode"/);
+  assert.match(source, /option\.price_mode===['"]BY_SIZE['"]\?['"]disabled['"]:['"]/);
+  assert.match(source, /BY_SIZE is locked for this existing option/);
+});
+
+test("modifier editor preserves unsaved work on refresh, pagination and product switching", () => {
+  assert.match(source, /Save or close the open editor before refreshing/);
+  assert.match(source, /Save or close the open editor before loading another page/);
+  assert.match(source, /Save or close the open modifier editor before changing products/);
+});
+
+test("required multi-select group cannot require more active options than it has", () => {
+  assert.throws(() => primary.normalizeModifierGroupDraft({
+    name_en: "Toppings",
+    selection_mode: "MULTIPLE_REQUIRED",
+    min_select: 2,
+    max_select: 3,
+    is_active: true,
+    modifiers: [{ name_en: "Cheese", price_mode: "FREE", is_active: true }]
+  }), /as many active options as its minimum/i);
+});
+
+test("standalone-only modifier scope is preserved rather than silently rewritten", () => {
+  const group = primary.normalizeModifierGroupDraft({
+    name_en: "Deal extras",
+    standalone_only: false,
+    selection_mode: "ONE_OPTIONAL",
+    modifiers: [{ name_en: "Extra", price_mode: "FREE" }]
+  });
+  assert.equal(group.standalone_only, false);
+  assert.throws(() => primary.buildModifierAssignmentPayload({
+    product: { id: "p", is_active: true, variants: [{ id: "v", is_active: true, is_standalone_sellable: true }] },
+    group: { ...group, id: "g", is_active: true, modifiers: [] },
+    is_active: true,
+    priceEntries: []
+  }), /Only active standalone-item modifier groups/);
+});
+
+test("opening another item and paging cannot replace an unsaved editor", () => {
+  assert.match(source, /Save or close the current editor before opening another item/);
+  assert.match(source, /Save or close the open editor before refreshing/);
+  assert.match(source, /Save or close the open editor before loading another page/);
+  assert.match(source, /Save or close the open modifier editor before changing products/);
+});

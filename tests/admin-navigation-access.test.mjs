@@ -7,19 +7,29 @@ const bootstrapStart = adminSource.indexOf("async function bootstrap()");
 const bootstrapEnd = adminSource.indexOf("\nasync function loadAll()", bootstrapStart);
 const bootstrap = adminSource.slice(bootstrapStart, bootstrapEnd);
 
-test("Admin and Owner bootstrap enables Dashboard, Staff, Catalog V3 and Delivery only", () => {
+test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 Draft separate", () => {
   assert.ok(bootstrapStart >= 0 && bootstrapEnd > bootstrapStart);
   assert.match(bootstrap, /!\["admin","owner"\]\.includes\(context\.actor_role\)/);
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery"\]\.includes\(button\.dataset\.page\);/);
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   assert.match(bootstrap, /nav\("dashboard"\)/);
+  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(adminSource, /if\(p==="dashboard"\)loadDashboard\(\)\.catch/);
 });
 
-test("unfinished Admin modules remain gated", () => {
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery"\]\.includes\(button\.dataset\.page\);/);
-  for (const page of ["orders", "menu", "categories", "deals", "media", "settings"]) {
-    assert.ok(!["dashboard", "staff", "catalog-v3", "delivery"].includes(page), page + " remains disabled");
+test("orders, promotional website images and website settings remain gated", () => {
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
+  for (const page of ["orders", "media", "settings"]) {
+    assert.ok(!["dashboard", "staff", "catalog-v3", "delivery", "menu", "categories", "deals", "modifiers"].includes(page), page + " remains disabled");
   }
+});
+
+test("main catalog tabs share the primary page root, not the Catalog V3 Draft root", () => {
+  const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
+  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+  assert.match(html, /id="primaryCatalogRoot"/);
+  assert.match(html, /id="page-catalog-v3"/);
+  assert.match(html, /data-page="catalog-v3"[^>]*>.*Catalog V3 draft/);
 });
 
 test("dashboard reads use the authenticated Staff Admin action", () => {
@@ -47,4 +57,12 @@ test("delivery-area editor refreshes only protected delivery configuration after
   assert.doesNotMatch(area, /loadAll/);
   assert.match(area, /branch_id:S\.branch\.id/);
   assert.match(area, /delivery_fee:Number\(fd\.get\("fee"\)\)/);
+});
+
+test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner bootstrap gate", () => {
+  const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
+  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
+  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
 });

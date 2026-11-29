@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const C=window.FLAME_CHICK_CONFIG, $=id=>document.getElementById(id);
-const S={session:null,user:null,role:null,restaurant:null,branch:null,orders:[],products:[],variants:[],categories:[],subcategories:[],deals:[],dealComponents:[],drinkOptions:[],areas:[],settings:[],staffMembers:[],staffAudit:[],staffBranches:[],catalogV3Revision:0,catalogV3Workspace:null,catalogV3Mounted:false,catalogV3RecoveryUser:null,catalogV3MediaClient:null,catalogV3MediaRecoveryStore:null,catalogV3MediaRecoveryUser:null,catalogV3LastReconciliation:null,range:"today",dashboardData:null,dashboardBusy:false,dashboardMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date()),rushRange:"today",rushMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date())};
+const S={session:null,user:null,role:null,restaurant:null,branch:null,orders:[],products:[],variants:[],categories:[],subcategories:[],deals:[],dealComponents:[],drinkOptions:[],areas:[],settings:[],staffMembers:[],staffAudit:[],staffBranches:[],catalogV3Revision:0,catalogV3Workspace:null,catalogV3Mounted:false,primaryCatalogWorkspace:null,primaryCatalogMounted:false,catalogV3RecoveryUser:null,catalogV3MediaClient:null,catalogV3MediaRecoveryStore:null,catalogV3MediaRecoveryUser:null,catalogV3LastReconciliation:null,range:"today",dashboardData:null,dashboardBusy:false,dashboardMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date()),rushRange:"today",rushMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date())};
 const roles=["owner","admin"], labels={new:"New",accepted:"Accepted",preparing:"Preparing",ready:"Ready",out_for_delivery:"On delivery",delivered:"Delivered",collected:"Collected",served:"Served",completed:"Completed",rejected:"Rejected",cancelled:"Cancelled"};
 const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cash=n=>new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",maximumFractionDigits:0}).format(Number(n)||0);
@@ -14,7 +14,7 @@ const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(C.sessionSto
 const saveSession=s=>{S.session=s;sessionStorage.setItem(C.sessionStorageKey,JSON.stringify(s));};
 const clearSession=()=>{
  S.session=null;sessionStorage.removeItem(C.sessionStorageKey);
- S.catalogV3Workspace=null;S.catalogV3Mounted=false;S.catalogV3RecoveryUser=null;
+ S.catalogV3Workspace=null;S.catalogV3Mounted=false;S.primaryCatalogWorkspace=null;S.primaryCatalogMounted=false;S.catalogV3RecoveryUser=null;
  S.catalogV3MediaClient=null;S.catalogV3MediaRecoveryStore=null;S.catalogV3MediaRecoveryUser=null;
  S.catalogV3LastReconciliation=null;
 };
@@ -124,7 +124,7 @@ async function bootstrap(){
  $("profileBadge").textContent=(u.email||"FC").slice(0,2).toUpperCase();
  showAuth(false);
  document.querySelectorAll(".nav-item[data-page]").forEach(button=>{
-  const allowed=["dashboard","staff","catalog-v3","delivery"].includes(button.dataset.page);
+  const allowed=["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"].includes(button.dataset.page);
   button.disabled=!allowed;
   if(!allowed){button.title="This module will be enabled after its secure production API is completed.";button.setAttribute("aria-disabled","true");}
  });
@@ -280,6 +280,24 @@ async function openCatalogV3(){
   await S.catalogV3Workspace.refresh();
  }
 }
+async function openPrimaryCatalog(page){
+ await reconcilePendingCatalogMutation();
+ const mediaOptions=catalogV3MediaOptions();
+ mediaOptions.recoveryStore=null;
+ const root=$("primaryCatalogRoot");
+ if(!root)throw Error("Primary catalog editor root is missing.");
+ if(!window.FlameChickAdminPrimaryCatalog||typeof window.FlameChickAdminPrimaryCatalog.createWorkspace!=="function")
+  throw Error("The primary catalog editor is unavailable.");
+ if(!S.primaryCatalogWorkspace)S.primaryCatalogWorkspace=window.FlameChickAdminPrimaryCatalog.createWorkspace();
+ if(!S.primaryCatalogMounted){
+  await S.primaryCatalogWorkspace.mount(root,catalogV3Request,mediaOptions,page);
+  S.primaryCatalogMounted=true;
+  S.catalogV3LastReconciliation=null;
+ }else{
+  const changed=S.primaryCatalogWorkspace.showPage(root,page);
+  if(changed)await S.primaryCatalogWorkspace.refresh();
+ }
+}
 function staffRoleLabel(role){return ({owner:"Owner",admin:"Admin",manager:"Manager",cashier:"Cashier",rider:"Rider"})[role]||role;}
 function staffRequestId(){return window.FlameChickAdminConnection.createUuid();}
 function staffBranchIds(roleKey){
@@ -381,7 +399,20 @@ async function saveStaffForm(e){
  finally{btn.disabled=false;btn.textContent="Send invitation";}
 }
 
-function nav(p){document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.page===p));document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!=="page-"+p);$("pageTitle").textContent=({dashboard:"Dashboard",orders:"Orders",menu:"Menu & products",categories:"Categories",deals:"Deals & offers",delivery:"Delivery areas",staff:"Staff & riders","catalog-v3":"Catalog V3 draft",media:"Website images",settings:"Website settings"})[p]||"Dashboard";$("crumb").textContent=p.toUpperCase();if(p==="staff")loadStaff().catch(e=>toast(e.message,true));if(p==="catalog-v3")openCatalogV3().catch(e=>toast(e.message,true));if(p==="media")renderSiteMedia();if(p==="delivery")loadDeliveryConfig().catch(e=>toast(e.message,true));if(p==="dashboard")loadDashboard().catch(()=>{});}
+function nav(p){
+ document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.page===p));
+ const pageId=["menu","categories","deals","modifiers"].includes(p)?"menu":p;
+ document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!=="page-"+pageId);
+ $("pageTitle").textContent=({dashboard:"Dashboard",orders:"Orders",menu:"Menu & products",categories:"Categories",deals:"Deals & offers",modifiers:"Extras, toppings & sauces",delivery:"Delivery areas",staff:"Staff & riders","catalog-v3":"Catalog V3 draft",media:"Website images",settings:"Website settings"})[p]||"Dashboard";
+ $("crumb").textContent=p.toUpperCase();
+ if(["menu","categories","deals","modifiers"].includes(p))openPrimaryCatalog(p).catch(e=>toast(e.message,true));
+ if(p==="staff")loadStaff().catch(e=>toast(e.message,true));
+ if(p==="catalog-v3")openCatalogV3().catch(e=>toast(e.message,true));
+ if(p==="media")renderSiteMedia();
+ if(p==="delivery")loadDeliveryConfig().catch(e=>toast(e.message,true));
+ if(p==="dashboard")loadDashboard().catch(()=>{});
+}
+
 function renderDashboard(){
  let today=parts(new Date()),n=S.range==="today"?1:Number(S.range),start=parts(new Date(Date.now()-(n-1)*86400000));
  let os=S.orders.filter(o=>parts(new Date(o.created_at||o.placed_at))>=start),valid=os.filter(o=>!["cancelled","rejected"].includes(o.status));
@@ -914,8 +945,18 @@ function wire(){
   $("dashboardMonth").onchange=()=>{S.dashboardMonth=$("dashboardMonth").value||S.dashboardMonth;loadDashboard().catch(()=>{});};
   $("rushRangeSwitch").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.rushRange=b.dataset.rush;$("rushRangeSwitch").querySelectorAll("button").forEach(x=>x.classList.toggle("selected",x===b));const m=$("rushMonth");m.hidden=S.rushRange!=="month";if(S.rushRange==="month")m.value=S.rushMonth;loadDashboard().catch(()=>{});});
   $("rushMonth").onchange=()=>{S.rushMonth=$("rushMonth").value||S.rushMonth;loadDashboard().catch(()=>{});};
- $("orderSearch").oninput=renderOrders;$("orderStatusFilter").onchange=renderOrders;$("productSearch").oninput=renderProducts;$("productCategoryFilter").onchange=renderProducts;$("productStateFilter").onchange=renderProducts;
- $("addProductButton").onclick=()=>editProduct(null);$("addCategoryButton").onclick=()=>editCategory(null);$("addSubcategoryButton").onclick=()=>editSubcategory(null);$("addDealButton").onclick=()=>editDeal(null);$("addAreaButton").onclick=()=>editArea(null);
+ const orderSearch=$("orderSearch");if(orderSearch)orderSearch.oninput=renderOrders;
+ const orderStatusFilter=$("orderStatusFilter");if(orderStatusFilter)orderStatusFilter.onchange=renderOrders;
+ // Legacy direct-REST catalog controls were removed from the main page. Keep optional bindings guarded
+ // so they cannot block Admin startup while the secure primary catalog module owns those screens.
+ const productSearch=$("productSearch");if(productSearch)productSearch.oninput=renderProducts;
+ const productCategoryFilter=$("productCategoryFilter");if(productCategoryFilter)productCategoryFilter.onchange=renderProducts;
+ const productStateFilter=$("productStateFilter");if(productStateFilter)productStateFilter.onchange=renderProducts;
+ const addProductButton=$("addProductButton");if(addProductButton)addProductButton.onclick=()=>editProduct(null);
+ const addCategoryButton=$("addCategoryButton");if(addCategoryButton)addCategoryButton.onclick=()=>editCategory(null);
+ const addSubcategoryButton=$("addSubcategoryButton");if(addSubcategoryButton)addSubcategoryButton.onclick=()=>editSubcategory(null);
+ const addDealButton=$("addDealButton");if(addDealButton)addDealButton.onclick=()=>editDeal(null);
+ $("addAreaButton").onclick=()=>editArea(null);
  $("saveDefaultDeliveryFeeButton").onclick=()=>saveDefaultDeliveryFee().catch(err=>toast(err.message,true));
  $("inviteStaffButton").onclick=()=>openStaffDialog();
  $("staffForm").onsubmit=e=>saveStaffForm(e);$("staffRoleSelect").onchange=syncStaffBranchControl;

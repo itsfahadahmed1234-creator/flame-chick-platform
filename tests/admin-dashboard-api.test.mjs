@@ -58,7 +58,7 @@ test("Staff Admin route invokes the dashboard with caller JWT and no service sec
 });
 
 test("Admin dashboard is enabled and loaded through Staff Admin", () => {
-  assert.match(app, /const allowed=\["dashboard","staff","catalog-v3","delivery"\]/);
+  assert.match(app, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]/);
   assert.match(app, /nav\("dashboard"\)/);
   assert.match(app, /action:"dashboard_summary",payload:body/);
   assert.match(app, /range:"today",dashboardData:null/);

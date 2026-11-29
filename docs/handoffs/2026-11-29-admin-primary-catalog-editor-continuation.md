@@ -119,3 +119,45 @@ Important already-confirmed rules include:
 ## 10. Ready-to-use new-chat opening
 
 > Continue Flame Chick Admin from the repository handoffs. The next task is the **main Admin Catalog Editor tabs (Menu & Products, Categories/Subcategories, Deals & Offers)**, not the separate Catalog V3 Draft workspace. Read `PROJECT_HANDOFF.md` and `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md` first. Audit the existing disabled tabs and their direct-REST handlers; do not simply enable them. Build the secure primary editor so I can manage menu item names, descriptions, photos, categories, variants/prices, deals and related settings. Keep Production unchanged until separately approved. Do not touch any Supabase logs or the 102 GB query.
+
+
+## Implementation checkpoint — 2026-11-29 — primary Admin catalog editor first slice (isolated, CI green)
+
+**Work branch:** `work/admin-primary-catalog-editor`  
+**Source base:** current `cloudflare/admin-production` at branch-creation time; current comparison is 29 commits ahead / 0 behind.  
+**Latest verified source commit:** `32e432d85afa1701b9006e8788bf9e5fc474ae85`.  
+**Admin Static Checks:** [run 46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) — success; 159 tests passed, 0 failed; Admin asset/script-order checks and POS/Rider inline-script parsing passed.
+
+### Implemented in this first slice
+
+- Added a distinct `apps/flame-chick-admin/primary-catalog-admin.js` module exported as `FlameChickAdminPrimaryCatalog`. It is not the Catalog V3 Draft workspace and has no importer action.
+- The existing main navigation entries **Menu & Products**, **Categories**, and **Deals & Offers** are now enabled only after the existing authenticated Admin/Owner Staff Admin context check. They share the primary editor root and page state; the separate **Catalog V3 Draft** route/module remains intact.
+- Replaced the old main-tab page markup that exposed legacy direct-REST tables/forms with the primary editor root. The old legacy handlers were not re-enabled.
+- Reuses the existing finite Staff Admin catalog action map, authenticated JWT + publishable key, shared `catalogV3Request` revision/idempotency/recovery logic, and existing catalog database objects. No new tables, grants, generic CRUD endpoint or service-role browser key were added.
+- **Products:** bilingual names and descriptions, menu category/subcategory, typed variants, standalone vs deal-only sellability, nullable price only for deal-only variants, sort order, featured/active/available flags, and bounded product lists/search.
+- **Categories/Subcategories:** English/Urdu names, parent relationship, ordering, visibility/archive, bounded reads and pagination. New categories are fixed to `category_kind=menu`; category kind cannot be changed in the editor.
+- **Deals & Offers:** fixed bundle title/description/price, display order, active/archive and order-availability state; fixed included component groups with exact product + variant IDs and quantities; existing schedule command support for the approved Flame Hour definition; INCLUDED mappings with zero surcharge; read-back verification before final active state. Existing multi-choice component deals are blocked from editing instead of silently rewritten.
+- Related list reads are page-scoped and bounded: opening Products does not fetch all deal lists/schedules; Categories loads categories/subcategories; Deals loads product choices/collections/schedules and paginated deals.
+- Catalog image references are displayed read-only where available. **Upload, replacement, restore and removal controls remain locked** pending isolated Storage role/browser/recovery acceptance. Primary editor mounts with no media recovery store, so this UI cannot start upload/recovery mutations.
+- The V3 draft importer and publication/rollback paths are not exposed in this primary editor. Saving writes only to the unpublished catalog draft.
+
+### Admin bootstrap regression follow-up
+
+- Replaced the old main-tab HTML and removed legacy controls; the legacy `app.js` still had unguarded event bindings to those removed product/category/deal inputs. Those bindings are now optional/guarded so they cannot abort `wire()` before sign-in.
+- Added a regression test proving the removed legacy controls do not need to exist for Admin bootstrap. The exact latest CI run above passed this test.
+- The editor now blocks cross-section navigation while an editor is open, preserving unsaved inputs. Reopening the same tab is a no-op and does not refetch/overwrite the form. A focused regression test covers both cases; the latest run passed.
+
+### Remaining scope / explicit limitations
+
+- Modifier groups/options and product assignments are not yet exposed in the primary UI, though finite backend commands exist. Implement only after the exact option/assignment/pricing contracts and atomic/partial-failure semantics are reviewed; modifier price rules use exact `product_variant_id`.
+- `drink_options` volume metadata is a separate relation without a current finite Admin command. Do not imply that the generic volume variant kind alone manages drink volume metadata.
+- Branch-specific product/deal availability overlays are not yet exposed. Do not assume branch-specific pricing or introduce branch price fields.
+- Images remain read-only; complete isolated role matrix and browser recovery acceptance before enabling any Storage writes.
+- Browser E2E and real local/disposable PostgreSQL integration for the new primary tab wiring have not yet been completed. The passing 157-test result is static/unit/contract CI, not live browser or Production acceptance.
+
+### Safety and release state
+
+- `cloudflare/admin-production` and `main` were not modified. This review branch remains isolated and has not been merged.
+- No Production migration, catalog/menu write, image Storage write/delete, publication pointer change, import, publish/rollback, Edge Function deployment, Cloudflare Pages deployment or customer Website/POS/Rider change occurred.
+- Keep the Free plan, GST deferred and absolute zero Supabase Logs/Log Ingestion access restriction unchanged.
+- Next controlled work: complete browser-level navigation/forms and isolated DB contract QA; map modifier/drink-option/branch availability contracts; complete image Storage authorization/recovery tests; then present a reviewed release plan and seek separate deployment approval. Do not deploy or seed menu data as part of this continuation.
