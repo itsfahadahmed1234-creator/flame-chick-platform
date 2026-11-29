@@ -39,7 +39,10 @@ on:
       - "tests/edge-function-contract-hygiene.test.mjs"
       - "tests/staff-admin-origin-policy.test.mjs"
       - "tests/staff-admin-role-boundary.test.mjs"
-      - ".github/workflows/ci-admin-static.yml"
+
+  pull_request:
+    branches:
+      - cloudflare/admin-production
 
 permissions:
   contents: read
