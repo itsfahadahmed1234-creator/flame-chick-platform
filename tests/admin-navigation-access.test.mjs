@@ -58,3 +58,11 @@ test("delivery-area editor refreshes only protected delivery configuration after
   assert.match(area, /branch_id:S\.branch\.id/);
   assert.match(area, /delivery_fee:Number\(fd\.get\("fee"\)\)/);
 });
+
+test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner bootstrap gate", () => {
+  const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
+  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
+  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+});
