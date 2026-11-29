@@ -939,11 +939,11 @@ DECLARE
   v_respond text:=pg_catalog.pg_get_functiondef('app_private.flame_chick_respond_delivery_offer(uuid,uuid,text,text,uuid)'::regprocedure);
   v_expire text:=pg_catalog.pg_get_functiondef('public.flame_chick_expire_delivery_offers(uuid,integer)'::regprocedure);
 BEGIN
-  IF pg_catalog.position('interval ''3 minutes''' IN v_manage)=0
-     OR pg_catalog.position('interval ''10 minutes''' IN v_manage)=0
-     OR pg_catalog.position('interval ''10 minutes''' IN v_respond)=0
-     OR pg_catalog.position('3 minutes' IN v_respond)=0
-     OR pg_catalog.position('3 minutes' IN v_expire)=0 THEN
+  IF pg_catalog.strpos(v_manage, 'interval ''3 minutes''')=0
+     OR pg_catalog.strpos(v_manage, 'interval ''10 minutes''')=0
+     OR pg_catalog.strpos(v_respond, 'interval ''10 minutes''')=0
+     OR pg_catalog.strpos(v_respond, '3 minutes')=0
+     OR pg_catalog.strpos(v_expire, '3 minutes')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_RIDER_OFFER_WINDOW_DEFINITION_INVALID';
   END IF;
   IF pg_catalog.has_function_privilege('anon','public.flame_chick_manage_delivery(jsonb)','EXECUTE')
