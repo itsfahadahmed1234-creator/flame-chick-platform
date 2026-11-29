@@ -11,6 +11,7 @@ const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
 const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
+const drinkBranchMigration = readFileSync("supabase/migrations/20261129194500_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
@@ -546,4 +547,33 @@ test("drink and branch editors remain in the primary Admin catalog and avoid gen
   assert.match(source, /Prices remain on product variants/);
   assert.match(source, /Use global default/);
   assert.doesNotMatch(source, /\bdb\s*\(/);
+});
+
+test("drink and branch SQL commands are Admin/Owner guarded, revisioned, idempotent and audited", () => {
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_actor\(\)/);
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_admin_aux_command_context/);
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_command_finish/);
+  assert.match(drinkBranchMigration, /SECURITY DEFINER\s+SET search_path = ''/);
+  assert.match(drinkBranchMigration, /REVOKE ALL ON FUNCTION public\.flame_chick_catalog_drink_option_upsert/);
+  assert.match(drinkBranchMigration, /REVOKE ALL ON FUNCTION public\.flame_chick_catalog_product_branch_availability_upsert/);
+  assert.match(drinkBranchMigration, /BRANCH_AVAILABILITY_VARIANT_COUNT_INVALID/);
+  assert.match(drinkBranchMigration, /DRINK_OPTION_PRODUCT_VARIANT_REQUIRED/);
+  assert.match(drinkBranchMigration, /variant_price/);
+  assert.doesNotMatch(drinkBranchMigration, /CREATE TABLE public\./);
+  assert.doesNotMatch(drinkBranchMigration, /INSERT INTO public\.(products|product_variants|drink_options)\s*\(/);
+  assert.doesNotMatch(drinkBranchMigration, /service_role\s*;\s*GRANT/i);
+});
+
+test("branch command exposes sparse overrides and never exposes direct table grants", () => {
+  const start = drinkBranchMigration.indexOf("CREATE OR REPLACE FUNCTION app_private.flame_chick_catalog_product_branch_availability_upsert_internal");
+  const end = drinkBranchMigration.indexOf("ALTER FUNCTION app_private.flame_chick_catalog_product_branch_availability_upsert_internal", start);
+  assert.ok(start >= 0 && end > start);
+  const command = drinkBranchMigration.slice(start, end);
+  assert.match(command, /DELETE FROM public\.branch_product_availability/);
+  assert.match(command, /DELETE FROM public\.branch_variant_availability/);
+  assert.match(command, /BRANCH_AVAILABILITY_INACTIVE_BRANCH_MUST_RESET/);
+  assert.match(command, /BRANCH_PRODUCT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
+  assert.match(command, /BRANCH_VARIANT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
+  assert.match(command, /v_variant_count<>\(/);
+  assert.match(drinkBranchMigration, /has_table_privilege\('authenticated','public\.drink_options','SELECT'\)/);
 });
