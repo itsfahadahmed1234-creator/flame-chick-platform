@@ -13,6 +13,21 @@ const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
 
+test("primary catalog accepts the Menu navigation alias and normalizes it to Products", () => {
+  assert.equal(primary.normalizePrimaryCatalogSection("menu"), "products");
+  assert.equal(primary.normalizePrimaryCatalogSection("products"), "products");
+  assert.equal(primary.normalizePrimaryCatalogSection("categories"), "categories");
+  assert.equal(primary.normalizePrimaryCatalogSection("deals"), "deals");
+  assert.equal(primary.normalizePrimaryCatalogSection("modifiers"), "modifiers");
+  assert.equal(primary.normalizePrimaryCatalogSection("catalog-v3"), null);
+});
+
+test("primary catalog editors render in a centered accessible popup rather than inline below content", () => {
+  assert.match(source, /fcv3-editor-overlay/);
+  assert.match(source, /role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"/);
+  assert.match(source, /fcv3-editor-modal/);
+});
+
 test("primary catalog module is separate from the Catalog V3 Draft module", () => {
   assert.equal(typeof primary.createWorkspace, "function");
   assert.equal(primary.READ.subcategories, "catalog_subcategories_list");
