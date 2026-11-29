@@ -945,8 +945,18 @@ function wire(){
   $("dashboardMonth").onchange=()=>{S.dashboardMonth=$("dashboardMonth").value||S.dashboardMonth;loadDashboard().catch(()=>{});};
   $("rushRangeSwitch").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.rushRange=b.dataset.rush;$("rushRangeSwitch").querySelectorAll("button").forEach(x=>x.classList.toggle("selected",x===b));const m=$("rushMonth");m.hidden=S.rushRange!=="month";if(S.rushRange==="month")m.value=S.rushMonth;loadDashboard().catch(()=>{});});
   $("rushMonth").onchange=()=>{S.rushMonth=$("rushMonth").value||S.rushMonth;loadDashboard().catch(()=>{});};
- $("orderSearch").oninput=renderOrders;$("orderStatusFilter").onchange=renderOrders;$("productSearch").oninput=renderProducts;$("productCategoryFilter").onchange=renderProducts;$("productStateFilter").onchange=renderProducts;
- $("addProductButton").onclick=()=>editProduct(null);$("addCategoryButton").onclick=()=>editCategory(null);$("addSubcategoryButton").onclick=()=>editSubcategory(null);$("addDealButton").onclick=()=>editDeal(null);$("addAreaButton").onclick=()=>editArea(null);
+ const orderSearch=$("orderSearch");if(orderSearch)orderSearch.oninput=renderOrders;
+ const orderStatusFilter=$("orderStatusFilter");if(orderStatusFilter)orderStatusFilter.onchange=renderOrders;
+ // Legacy direct-REST catalog controls were removed from the main page. Keep optional bindings guarded
+ // so they cannot block Admin startup while the secure primary catalog module owns those screens.
+ const productSearch=$("productSearch");if(productSearch)productSearch.oninput=renderProducts;
+ const productCategoryFilter=$("productCategoryFilter");if(productCategoryFilter)productCategoryFilter.onchange=renderProducts;
+ const productStateFilter=$("productStateFilter");if(productStateFilter)productStateFilter.onchange=renderProducts;
+ const addProductButton=$("addProductButton");if(addProductButton)addProductButton.onclick=()=>editProduct(null);
+ const addCategoryButton=$("addCategoryButton");if(addCategoryButton)addCategoryButton.onclick=()=>editCategory(null);
+ const addSubcategoryButton=$("addSubcategoryButton");if(addSubcategoryButton)addSubcategoryButton.onclick=()=>editSubcategory(null);
+ const addDealButton=$("addDealButton");if(addDealButton)addDealButton.onclick=()=>editDeal(null);
+ $("addAreaButton").onclick=()=>editArea(null);
  $("saveDefaultDeliveryFeeButton").onclick=()=>saveDefaultDeliveryFee().catch(err=>toast(err.message,true));
  $("inviteStaffButton").onclick=()=>openStaffDialog();
  $("staffForm").onsubmit=e=>saveStaffForm(e);$("staffRoleSelect").onchange=syncStaffBranchControl;
