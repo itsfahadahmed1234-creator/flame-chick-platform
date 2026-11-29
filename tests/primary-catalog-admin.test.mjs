@@ -561,7 +561,7 @@ test("drink and branch SQL commands are Admin/Owner guarded, revisioned, idempot
   assert.match(drinkBranchMigration, /variant_price/);
   assert.doesNotMatch(drinkBranchMigration, /CREATE TABLE public\./);
   assert.doesNotMatch(drinkBranchMigration, /INSERT INTO public\.(products|product_variants|drink_options)\s*\(/);
-  assert.doesNotMatch(drinkBranchMigration, /service_role\s*;\s*GRANT/i);
+  assert.doesNotMatch(drinkBranchMigration, /GRANT\s+[^;]+\s+TO\s+(?:anon|service_role)/i);
 });
 
 test("branch command exposes sparse overrides and never exposes direct table grants", () => {
