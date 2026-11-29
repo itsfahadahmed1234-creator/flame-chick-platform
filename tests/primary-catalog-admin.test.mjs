@@ -9,6 +9,8 @@ const primary = require("../apps/flame-chick-admin/primary-catalog-admin.js");
 const source = readFileSync("apps/flame-chick-admin/primary-catalog-admin.js", "utf8");
 const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
 const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
+const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
+const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
@@ -26,6 +28,17 @@ test("primary catalog editors render in a centered accessible popup rather than 
   assert.match(source, /fcv3-editor-overlay/);
   assert.match(source, /role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"/);
   assert.match(source, /fcv3-editor-modal/);
+});
+
+test("all Admin popups use opaque backgrounds and bounded scrollable surfaces", () => {
+  assert.ok(catalogCss.includes("--surface:#ffffff"));
+  assert.ok(catalogCss.includes("z-index:10000"));
+  assert.ok(catalogCss.includes("width:min(960px"));
+  assert.ok(catalogCss.includes("background:#fff"));
+  assert.ok(adminCss.includes(".editor-dialog{border:0;border-radius:18px;padding:0;width:min(720px"));
+  assert.ok(adminCss.includes("background:#fff;color:var(--ink)"));
+  assert.ok(html.includes('<dialog id="editorDialog" class="editor-dialog">'));
+  assert.ok(html.includes('<dialog id="staffDialog" class="editor-dialog staff-dialog">'));
 });
 
 test("primary catalog module is separate from the Catalog V3 Draft module", () => {
