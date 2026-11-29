@@ -213,11 +213,11 @@
   --line:#e9e2dc;
   --accent:#d80008;
   --danger:#b42318;
-  position:relative;
-  isolation:isolate;
 }
 .fcv3-editor-overlay{
-  z-index:3000;
+  position:fixed;
+  inset:0;
+  z-index:10000;
   padding:16px;
   background:rgba(20,16,14,.68);
   backdrop-filter:blur(5px);
