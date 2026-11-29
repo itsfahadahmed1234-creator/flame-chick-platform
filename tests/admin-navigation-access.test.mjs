@@ -10,7 +10,7 @@ const bootstrap = adminSource.slice(bootstrapStart, bootstrapEnd);
 test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 Draft separate", () => {
   assert.ok(bootstrapStart >= 0 && bootstrapEnd > bootstrapStart);
   assert.match(bootstrap, /!\["admin","owner"\]\.includes\(context\.actor_role\)/);
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers","modifiers"\]\.includes\(button\.dataset\.page\);/);
+  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   assert.match(bootstrap, /nav\("dashboard"\)/);
   assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(adminSource, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
@@ -20,7 +20,7 @@ test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 
 test("orders, promotional website images and website settings remain gated", () => {
   assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   for (const page of ["orders", "media", "settings"]) {
-    assert.ok(!["dashboard", "staff", "catalog-v3", "delivery", "menu", "categories", "deals"].includes(page), page + " remains disabled");
+    assert.ok(!["dashboard", "staff", "catalog-v3", "delivery", "menu", "categories", "deals", "modifiers"].includes(page), page + " remains disabled");
   }
 });
 
