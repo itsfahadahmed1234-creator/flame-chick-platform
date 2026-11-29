@@ -212,3 +212,114 @@ test('print preview stays open while pending, closes on confirmation, and remain
   assert.match(status.textContent, /PRINT NOT CONFIRMED/);
   assert.equal(button.disabled, false);
 });
+
+
+function extractSyncFunction(startMarker, endMarker, text = source) {
+  const start = text.indexOf(startMarker);
+  assert.notEqual(start, -1, 'source marker must exist: ' + startMarker);
+  const end = text.indexOf(endMarker, start);
+  assert.notEqual(end, -1, 'end marker must exist: ' + endMarker);
+  return text.slice(start, end).trim();
+}
+
+test('Not Listed Area and Locality fields align their contents at the top of the same grid row', () => {
+  assert.match(source, /\.customer-mini #areaField,\.customer-mini #deliveryLocalityField\{align-content:start\}/);
+  assert.match(source, /\.customer-mini\{display:grid;grid-template-columns:1fr 1fr/);
+  assert.match(source, /id="areaField"/);
+  assert.match(source, /id="deliveryLocalityField"/);
+});
+
+test('Order History is moved out of the top navigation and remains available in System', () => {
+  const nav = source.match(/<nav class="top-nav"[\s\S]*?<\/nav>/);
+  assert.ok(nav, 'main navigation exists');
+  assert.doesNotMatch(nav[0], /History|navHistory/);
+  assert.match(source, /id="historyBtn"[^>]*>Order History<\/button>/);
+  assert.doesNotMatch(source, /\$\('navHistory'\)/);
+});
+
+test('category/subcategory navigation rerenders the menu without rebuilding the cart', () => {
+  const menuOnly = extractSyncFunction('function renderMenuOnly(){', '\nfunction render(){');
+  assert.match(menuOnly, /renderCategoryBar\(\);[\s\S]*renderSubcategoryBar\(\);[\s\S]*renderMenu\(\);/);
+  assert.doesNotMatch(menuOnly, /renderCart\(/);
+  const category = extractSyncFunction("bar.querySelectorAll('[data-category-id]')", '\n}\nfunction renderSubcategoryBar');
+  const subcategory = extractSyncFunction("bar.querySelectorAll('[data-subcategory-id]')", '\n}\nfunction posImageUrl');
+  assert.match(category, /renderMenuOnly\(\)/);
+  assert.match(subcategory, /renderMenuOnly\(\)/);
+  assert.doesNotMatch(category, /render\(\)/);
+  assert.doesNotMatch(subcategory, /render\(\)/);
+  assert.match(source, /const addedKey=lastAddedCartKey;\s*lastAddedCartKey='';/);
+});
+
+test('quantity edits animate the changed line once and removing a line clears the marker', () => {
+  const fn = extractSyncFunction('function changeQty(i,op){', '\n\nasync function loadTables');
+  const sandbox = { cart: [{ key: 'line-A', quantity: 1 }], lastAddedCartKey: '', renderCart() {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fn, sandbox);
+  sandbox.changeQty(0, '+');
+  assert.equal(sandbox.cart[0].quantity, 2);
+  assert.equal(sandbox.lastAddedCartKey, 'line-A');
+  sandbox.lastAddedCartKey = '';
+  sandbox.changeQty(0, '-');
+  assert.equal(sandbox.cart[0].quantity, 1);
+  assert.equal(sandbox.lastAddedCartKey, 'line-A');
+  sandbox.changeQty(0, 'x');
+  assert.equal(sandbox.cart.length, 0);
+  assert.equal(sandbox.lastAddedCartKey, '');
+});
+
+test('Free Delivery can waive only a known configured fee and retains its original amount', () => {
+  const fn = extractSyncFunction('function calculatePosDeliveryFee(', '\nfunction updateOrderFieldsByType');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(fn, sandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(100, false))), {
+    deliveryFee: 100, deliveryFeeWaived: false, deliveryFeeBeforeWaiver: null
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(100, true))), {
+    deliveryFee: 0, deliveryFeeWaived: true, deliveryFeeBeforeWaiver: 100
+  });
+  assert.equal(sandbox.calculatePosDeliveryFee(null, true).deliveryFee, null);
+  assert.equal(sandbox.calculatePosDeliveryFee(undefined, true).deliveryFeeWaived, false);
+  assert.match(source, /configuredDeliveryFee===null/);
+  assert.match(source, /id="freeDeliveryCheckbox"/);
+  assert.match(source, /deliveryFeeWaived=deliveryFeeWaived;order\.deliveryFeeBeforeWaiver=deliveryFeeBeforeWaiver/);
+});
+
+test('new pending Website orders are announced once; POS and advanced Website orders remain silent', () => {
+  const fn = extractSyncFunction('function collectNewWebsiteOrderNotifications(', '\nfunction consumeNewWebsiteOrderNotifications');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(fn, sandbox);
+  const first = sandbox.collectNewWebsiteOrderNotifications([
+    { OrderID: 'old-web', OrderSource: 'website', Status: 'Pending' },
+    { OrderID: 'pos-order', OrderSource: 'pos', Status: 'Pending' }
+  ], [], false);
+  assert.deepEqual(Array.from(first.newIds), []);
+  const second = sandbox.collectNewWebsiteOrderNotifications([
+    { OrderID: 'old-web', OrderSource: 'website', Status: 'Pending' },
+    { OrderID: 'new-web', OrderSource: 'website', Status: 'Pending' },
+    { OrderID: 'pos-new', OrderSource: 'pos', Status: 'Pending' },
+    { OrderID: 'accepted-web', OrderSource: 'website', Status: 'Accepted' }
+  ], Array.from(first.seenIds), true);
+  assert.deepEqual(Array.from(second.newIds), ['new-web']);
+  const repeated = sandbox.collectNewWebsiteOrderNotifications([
+    { OrderID: 'new-web', OrderSource: 'website', Status: 'Pending' }
+  ], Array.from(second.seenIds), true);
+  assert.deepEqual(Array.from(repeated.newIds), []);
+});
+
+test('online order sound is configurable in System and delayed until browser audio unlocks', () => {
+  assert.match(source, /id="onlineOrderSoundEnabled"/);
+  assert.match(source, /id="onlineOrderSoundTestBtn"/);
+  assert.match(source, /pendingWebsiteOrderSoundCount/);
+  assert.match(source, /flushPendingWebsiteOrderSound/);
+  assert.match(source, /consumeNewWebsiteOrderNotifications\(\[\.\.\.freshOrders\.values\(\)\]\)/);
+  assert.match(source, /POS_ORDER_SOUND_PREF_KEY/);
+});
+
+test('unified POS sync includes Free Delivery for listed and Not Listed selections', () => {
+  assert.match(syncV3Source, /selection_type: 'not_listed'[\s\S]{0,240}free_delivery: identity\.deliveryFeeWaived === true/);
+  assert.match(syncV3Source, /instructions: String\(identity\.deliveryInstructions \|\| ''\)\.trim\(\),\s*free_delivery: identity\.deliveryFeeWaived === true/);
+  assert.match(syncV3Source, /raw\.delivery_fee_waived===true/);
+  assert.match(syncV3Source, /raw\.delivery_fee_before_waiver/);
+});
