@@ -163,3 +163,9 @@ test("Admin boot does not require removed legacy catalog form controls", () => {
     assert.match(wire, new RegExp("const " + id + "=\\$\\(\"" + id + "\"\\);if\\(" + id + "\\)"));
   }
 });
+
+test("changing primary catalog sections preserves an open unsaved editor", () => {
+  assert.match(source, /if\(page===s\.page\)return false/);
+  assert.match(source, /if\(s\.editor\)throw Error\('Save or close the current catalog editor before switching sections/);
+  assert.match(app, /const changed=S\.primaryCatalogWorkspace\.showPage\(root,page\);\s*if\(changed\)await S\.primaryCatalogWorkspace\.refresh\(\)/);
+});
