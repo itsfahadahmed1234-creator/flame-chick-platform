@@ -1131,7 +1131,7 @@
         const variantRows=(branch.variants||[]).map(variant=>{
           const canEnable=product.is_active===true&&product.is_available===true&&variant.is_active===true&&variant.is_available===true;
           return '<tr data-branch-variant="'+esc(variant.id)+'"><td>'+esc(variant.size_label)+'</td><td>'+esc(cash(variant.price))+'</td>'+
-            '<td>'+branchSelect('variant_available',variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
+            '<td>'+branchSelect('variant_available',inactive?null:variant.override,canEnable,controlsDisabled)+'<small>'+(variant.effective_available?'Available at this branch':'Not currently sellable')+'</small></td></tr>';
         }).join('');
         const includeControl=inactive
           ?(hasOverride?'<label class="fcv3-check"><input type="checkbox" data-branch-include checked disabled> Reset inactive branch overrides</label>':'<small>No overrides to reset for this inactive branch.</small>')
@@ -1139,7 +1139,7 @@
         return '<article class="fcv3-category-card" data-branch-row data-branch-id="'+esc(branch.id)+'" data-branch-active="'+(branch.is_active?'true':'false')+'" data-branch-reset="'+(inactive&&hasOverride?'true':'false')+'">'+
           '<div><strong>'+esc(branch.name)+'</strong><small>'+esc(branch.branch_code)+' · '+(branch.is_active?'Active branch':'Inactive branch')+'</small></div>'+
           includeControl+
-          '<label>Whole product '+branchSelect('product_available',branch.product_override,product.is_active===true&&product.is_available===true,controlsDisabled)+'</label>'+
+          '<label>Whole product '+branchSelect('product_available',inactive?null:branch.product_override,product.is_active===true&&product.is_available===true,controlsDisabled)+'</label>'+
           (variantRows?'<div class="fcv3-table-wrap"><table><thead><tr><th>Variant</th><th>Global price</th><th>Branch availability</th></tr></thead><tbody>'+variantRows+'</tbody></table></div>':'<small>No variants are currently linked to this product.</small>')+
           (inactive&&hasOverride?'<small>Inactive branch overrides are cleared automatically when you save.</small>':'')+
           '</article>';
