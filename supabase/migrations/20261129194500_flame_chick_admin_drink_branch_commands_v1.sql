@@ -757,7 +757,6 @@ BEGIN
       IF v_variant_override IS TRUE AND (
         NOT v_product.is_active OR NOT v_product.is_available
         OR NOT v_variant.is_active OR NOT v_variant.is_available
-        OR v_product_override IS FALSE
       ) THEN
         RAISE EXCEPTION 'BRANCH_VARIANT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL' USING ERRCODE='23514';
       END IF;
