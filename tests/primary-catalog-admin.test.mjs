@@ -553,6 +553,12 @@ test("branch availability preserves sparse inheritance and cannot reactivate glo
       { product_variant_id: product.variants[1].id, is_available: null }
     ] }
   ]), /cannot reactivate a globally inactive or unavailable variant/i);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
+    { ...branches[0], product_available: false, variants: [
+      { product_variant_id: variantId, is_available: true },
+      { product_variant_id: product.variants[1].id, is_available: null }
+    ] }
+  ]), /cannot be available while the whole product is unavailable/i);
 });
 
 test("drink and branch editors remain in the primary Admin catalog and avoid generic table access", () => {
@@ -598,6 +604,7 @@ test("branch command exposes sparse overrides and never exposes direct table gra
   assert.match(command, /BRANCH_AVAILABILITY_INACTIVE_BRANCH_MUST_RESET/);
   assert.match(command, /BRANCH_PRODUCT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
   assert.match(command, /BRANCH_VARIANT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
+  assert.match(command, /OR v_product_override IS FALSE/);
   assert.match(command, /v_variant_count<>\(/);
   assert.match(drinkBranchMigration, /has_table_privilege\('authenticated','public\.drink_options','SELECT'\)/);
 });
