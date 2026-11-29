@@ -499,22 +499,42 @@
       render();
     }
     async function refresh(){
-      if(!el)return;s.loading=true;s.error=null;render();
+      if(!el)return;
+      s.loading=true;s.error=null;render();
       try{
+        const wantsProducts=s.page==='products'||s.page==='deals';
+        const wantsDeals=s.page==='deals';
         const [cats,subs,prods,cols,schedules]=await Promise.all([
-          readPage(READ.categories,{limit:100}),readPage(READ.subcategories,{limit:100}),readPage(READ.products,{limit:50}),readPage(READ.collections,{limit:50}),readPage(READ.schedules,{limit:50})
+          readPage(READ.categories,{limit:100}),
+          readPage(READ.subcategories,{limit:100}),
+          wantsProducts?readPage(READ.products,{limit:50}):Promise.resolve(null),
+          wantsDeals?readPage(READ.collections,{limit:50}):Promise.resolve(null),
+          wantsDeals?readPage(READ.schedules,{limit:50}):Promise.resolve(null)
         ]);
         const baseRevision=cats.draft_revision;
-        if([subs,prods,cols,schedules].some(x=>x.draft_revision!==baseRevision))throw Error('The draft changed while the catalog was loading. Refresh to load one consistent revision.');
-        const collections=cols.items;
-        const lists=await Promise.all(collections.map(c=>readPage(READ.deals,{collection_id:c.id,limit:50})));
-        if(lists.some(x=>x.draft_revision!==baseRevision))throw Error('The draft changed while deal lists were loading. Refresh to load one consistent revision.');
-        s.categories=cats.items;s.subcategories=subs.items;s.products=prods.items;s.collections=collections;s.schedules=schedules.items;
-        s.pages={categories:{hasMore:cats.has_more===true,cursor:cats.next_cursor||null},subcategories:{hasMore:subs.has_more===true,cursor:subs.next_cursor||null},
-          products:{hasMore:prods.has_more===true,cursor:prods.next_cursor||null},
-          collections:{hasMore:cols.has_more===true,cursor:cols.next_cursor||null},deals:{}};
-        s.deals=lists.flatMap(x=>x.items);
-        lists.forEach((x,index)=>{s.pages.deals[collections[index].id]={hasMore:x.has_more===true,cursor:x.next_cursor||null};});
+        const related=[subs,prods,cols,schedules].filter(Boolean);
+        if(related.some(x=>x.draft_revision!==baseRevision))
+          throw Error('The draft changed while the catalog was loading. Refresh to load one consistent revision.');
+        s.categories=cats.items;s.subcategories=subs.items;
+        s.products=prods?prods.items:[];
+        s.collections=cols?cols.items:[];
+        s.schedules=schedules?schedules.items:[];
+        s.deals=[];
+        s.pages={
+          categories:{hasMore:cats.has_more===true,cursor:cats.next_cursor||null},
+          subcategories:{hasMore:subs.has_more===true,cursor:subs.next_cursor||null},
+          products:{hasMore:prods?prods.has_more===true:false,cursor:prods?prods.next_cursor||null:null},
+          collections:{hasMore:cols?cols.has_more===true:false,cursor:cols?cols.next_cursor||null:null},
+          deals:{}
+        };
+        if(wantsDeals){
+          const collections=cols.items;
+          const lists=await Promise.all(collections.map(c=>readPage(READ.deals,{collection_id:c.id,limit:50})));
+          if(lists.some(x=>x.draft_revision!==baseRevision))
+            throw Error('The draft changed while deal lists were loading. Refresh to load one consistent revision.');
+          s.deals=lists.flatMap(x=>x.items);
+          lists.forEach((x,index)=>{s.pages.deals[collections[index].id]={hasMore:x.has_more===true,cursor:x.next_cursor||null};});
+        }
         s.revision=baseRevision;
       }catch(e){s.error=e.message||'Unable to load catalog draft.';}
       finally{s.loading=false;render();}
