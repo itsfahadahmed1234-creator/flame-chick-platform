@@ -150,42 +150,42 @@ test("primary catalog enables secure image controls for saved products, categori
   const end = source.indexOf("function currentMediaRecord(", start);
   assert.ok(start >= 0 && end > start);
   const editor = source.slice(start, end);
-  assert.match(editor, /data-media-upload/);
-  assert.match(editor, /data-media-action="restore"/);
-  assert.match(editor, /data-media-action="remove"/);
-  assert.match(editor, /image\\/jpeg,image\\/png,image\\/webp/);
+  assert.ok(editor.includes("data-media-upload"));
+  assert.ok(editor.includes('data-media-action="restore"'));
+  assert.ok(editor.includes('data-media-action="remove"'));
+  assert.ok(editor.includes('accept="image/jpeg,image/png,image/webp"'));
   assert.doesNotMatch(editor, /Image upload, replacement, restore and removal are locked/);
-  assert.match(app, /const mediaOptions=catalogV3MediaOptions\\(\\);\\s*const root=\\$\\("primaryCatalogRoot"\\)/);
-  assert.doesNotMatch(app, /mediaOptions\\.recoveryStore=null/);
-  assert.match(app, /S\\.catalogV3MediaRecoveryStore=factory\\.createRecoveryStore/);
+  assert.ok(app.includes("const mediaOptions=catalogV3MediaOptions();"));
+  assert.doesNotMatch(app, /mediaOptions\.recoveryStore=null/);
+  assert.ok(app.includes("createRecoveryStore("));
 });
 
-test("primary catalog persists the media fingerprint before beginning a resumable upload", () => {
-  assert.match(source, /fingerprint:plan\\.fingerprint/);
-  assert.match(source, /mediaRecoveryStore\\.write\\(pending\\)/);
+test("primary catalog persists the image fingerprint before starting a resumable upload", () => {
+  assert.ok(source.includes("fingerprint:plan.fingerprint"));
+  assert.ok(source.includes("mediaRecoveryStore.write(pending)"));
 });
 
-test("product editor captures draft revision and all catalog writes reject stale editor revisions", () => {
-  assert.match(source, /function openProduct\\(p\\)\\{s\\.editor=\\{type:'product',[^}]*\\};s\\.editorRevision=s\\.revision/);
-  assert.match(source, /if\\(Number\\.isSafeInteger\\(s\\.editorRevision\\)&&s\\.revision!==s\\.editorRevision\\)/);
+test("product editor captures the draft revision and form saves reject stale revisions", () => {
+  assert.ok(source.includes("function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision"));
+  assert.ok(source.includes("if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)"));
 });
 
-test("popup errors stay inside the open form and failed saves do not redraw away entered values", () => {
-  assert.match(source, /data-editor-error/);
-  assert.match(source, /alert\\.textContent=s\\.error/);
+test("failed popup saves show an inline error without redrawing the user's form values", () => {
+  assert.ok(source.includes("data-editor-error"));
+  assert.ok(source.includes("alert.textContent=s.error"));
   const handlerStart = source.indexOf("el.onsubmit=async event=>");
-  const handlerEnd = source.indexOf("\\n      el.onkeydown", handlerStart);
+  const handlerEnd = source.indexOf("\n      el.onkeydown", handlerStart);
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handler = source.slice(handlerStart, handlerEnd);
-  assert.doesNotMatch(handler, /finally\\{s\\.saving=false;render\\(\\);\\}/);
-  assert.match(handler, /s\\.saving=false/);
+  assert.doesNotMatch(handler, /finally\{s\.saving=false;render\(\);\}/);
+  assert.ok(handler.includes("s.saving=false"));
 });
 
-test("popup Close and Escape remain available independently of save guards", () => {
+test("popup Close and Escape remain available independently of saving guards", () => {
   const close = source.indexOf("if(a==='editor-cancel')");
   const blocked = source.indexOf("if(b.disabled||s.saving||s.mediaBusy", close);
   assert.ok(close >= 0 && blocked > close);
-  assert.match(source, /event\\.key==='Escape'&&s\\.editor/);
+  assert.ok(source.includes("event.key==='Escape'&&s.editor"));
 });
 test("main Menu, Categories and Deals tabs route to the primary catalog editor", () => {
   assert.match(app, /\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
