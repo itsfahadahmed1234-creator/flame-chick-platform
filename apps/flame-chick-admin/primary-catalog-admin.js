@@ -60,7 +60,9 @@
     }
     const sort=Number(form.sort_order??0);
     if(!Number.isSafeInteger(sort)||sort<0||sort>2147483647)throw Error('Display order must be a non-negative whole number.');
-    return {...(form.id?{id:text(form.id,64,'Drink option ID',true)}:{}),product_variant_id:productVariantId,
+    const optionId=form.id?text(form.id,64,'Drink option ID',true):null;
+    if(optionId&&!UUID_RE.test(optionId))throw Error('Drink option ID is invalid.');
+    return {...(optionId?{id:optionId}:{}),product_variant_id:productVariantId,
       display_name:displayName,display_name_ur:text(form.display_name_ur,80,'Urdu drink size name',false),
       volume_key:volumeKey,volume_ml:volumeMl,is_active:form.is_active===true,sort_order:sort};
   }
