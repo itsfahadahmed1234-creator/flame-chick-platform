@@ -25,37 +25,28 @@
 
 # CURRENT CONTINUATION — RIDER HEARTBEAT / THREE-MINUTE OFFER WINDOW (2026-11-29)
 
-**Feature work and mocked CI are complete; production rollout is NOT complete.**
+<badge>DEPLOYED TO PRODUCTION</badge>
+
+**Production rollout completed 2026-11-29.** The detailed handoff is `docs/handoffs/2026-11-29-rider-heartbeat-offer-window.md`.
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
-- Feature branch: `feature/rider-heartbeat-offer-window-2026-11-29`
-- Base: `release/pos-rider-delivery-optimization-2026-11-28`
-- Current handoff: `docs/handoffs/2026-11-29-rider-heartbeat-offer-window.md`
-- CI run `46285363565`: **success**. Node source-contract regression and mocked Deno Delivery API Auth/presence/sync tests passed.
-- Draft PR [#12](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/12) targets the release branch. GitHub reports it mergeable; it remains draft because the SQL behavioral fixture has not yet been executed against a disposable database.
-- Latest handoff commit: `4567fe12585e5c40adc3fd7d3aa8a2cd296d93a1`.
+- Release branch: `release/pos-rider-delivery-optimization-2026-11-28`
+- Feature PR #12 merged at `88af1e021f0b719e23ed08f540c637accecb25e0`.
+- Production-only Rider PR [#13](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/13) merged directly to `cloudflare/rider-production` at `38a955ccb0c1009e5b203ed2c859963b4b85672d`; only the 120s → 300s Rider background sync timer was changed on that branch.
+- Supabase migration `20261129165532_flame_chick_rider_heartbeat_offer_window_v1` applied and verified in Production.
+- Rider sync interval: **2 minutes → 5 minutes**. Realtime stays primary; 30-second disconnected fallback is unchanged.
+- Server-side Rider stale-presence gates: **4 minutes → 10 minutes**.
+- Database-authoritative Rider offer expiry: **1 minute → 3 minutes** across creation, acceptance expiry, reassignment and bounded expiry sweep.
+- Cloudflare Pages project `flamechickrider`, production branch `cloudflare/rider-production`: deployment **`23f407e0-409d-4d9a-bb1f-264e773be04a`** succeeded, all stages complete. Production URL: `https://flamechickrider.pages.dev`.
+- Regression workflow after SQL correction: [run 46286748985](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46286748985) — **success**.
+- Estimated scheduled sync component for one Rider panel continuously active 24h: **720 → 288 calls/day** (432 fewer, 60%). This is an estimate, not a measured total; startup/resume, Realtime-triggered refreshes, actions and fallback calls remain additional.
+- Delivery API runtime code/version was not changed or redeployed. The offer/freshness behavior is enforced by the verified database RPCs.
+- No production test orders, payments, customer records, synthetic traffic, or Rider/staff data modifications were created. A pre-existing `new` dine-in order dated Nov 27 was observed; there were zero active delivery tasks/offers during the read-only operational check.
+- Supabase Free plan unchanged. No Supabase branch was created. Do not use Supabase Logs Explorer, log queries, or Log Ingestion.
 
-## Changes staged on the isolated feature branch
+## Verification limitation
 
-1. Rider combined authenticated heartbeat/sync: **120 seconds → 300 seconds (5 minutes)**.
-2. Both Rider stale-presence gates (offer acceptance and POS staff assignment): **4 minutes → 10 minutes**, retaining server-side eligibility checks and a five-minute grace over the new heartbeat.
-3. Authoritative database offer expiry: **60 seconds → 3 minutes**. The private Rider response function, staff Delivery command function (creation and reassignment checks), and bounded expiry sweep/audit reasons are all updated together.
-4. Rider countdown continues to use database `expires_at`; client countdown is presentation only.
-5. Supabase Realtime remains the primary update transport; the existing 30-second fallback is unchanged.
-6. Combined sync still returns presence + the signed-in Rider's own branch-scoped jobs/offers. No broad table access or RLS changes.
-
-## Estimate
-
-One continuously signed-in Rider's scheduled combined sync goes from 720/day to 288/day (432 fewer, 60%). This excludes startup/resume, Realtime-triggered reads, actions and fallback traffic; it is not a measured total. A longer offer expiry does not itself add Edge Function invocations.
-
-## Safety / rollout gate
-
-- No Production test orders, synthetic traffic, customer data changes, Supabase migrations, Edge Function deployments, or Rider portal deployment occurred.
-- The SQL behavioral fixture now asserts a three-minute stored offer window but **was not executed** because there is no disposable PostgreSQL/Supabase database available. CI success covers source contracts and mocked API behavior only, not real PostgreSQL function execution.
-- The SQL migration replaces existing function definitions transactionally while preserving SECURITY DEFINER, postgres ownership, empty search_path, service_role-only public grants and private helper restrictions. It must still be rehearsed with `supabase/tests/flame_chick_delivery_commands_v1.sql` against a disposable database before Production application.
-- Do not treat the user's note that no Production orders are active as permission to use real Production orders for acceptance tests.
-- No merge/deployment has been performed. Supabase Free plan remains unchanged. Do not access Supabase Logs Explorer, the prohibited log query, or Log Ingestion.
-- The Rider/Delivery change remains separate from the concurrently diverged `supabase-edge-optimization-2026-11-28` branch and separate Website/Admin ownership. Do not rebase/merge either branch without a fresh combined-source review.
+The SQL behavioral fixture `supabase/tests/flame_chick_delivery_commands_v1.sql` was not executed against a disposable database because none was available and no paid database branch was created. The production migration did execute its internal function-definition and privilege assertions; post-migration read-only checks verified the actual function bodies, ownership, SECURITY DEFINER/search_path and grants. No production order was used as a test.
 
 ---
 
