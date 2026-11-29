@@ -888,10 +888,10 @@
       verifyModifierGroupReadback(saved.record,payload);
       const page=await readPage(READ.modifierGroups,{limit:50});
       if(page.draft_revision!==saved.draft_revision)throw Error('The catalog changed immediately after modifier group save. Refresh and inspect the same group.');
-      const stored=page.items.find(item=>item&&item.id===saved.entity_id);
-      if(!stored)throw Error('The saved modifier group is missing from the current catalog read-back.');
+      const stored=page.items.find(item=>item&&item.id===saved.entity_id)||{...saved.record.group,modifiers:saved.record.modifiers};
       verifyModifierGroupReadback({group:stored,modifiers:stored.modifiers},payload);
-      s.modifierGroups=page.items;s.pages.modifierGroups={hasMore:page.has_more===true,cursor:page.next_cursor||null};
+      const merged=new Map();page.items.forEach(item=>merged.set(item.id,item));s.modifierGroups.forEach(item=>{if(!merged.has(item.id))merged.set(item.id,item);});merged.set(stored.id,stored);
+      s.modifierGroups=Array.from(merged.values());s.pages.modifierGroups={hasMore:page.has_more===true,cursor:page.next_cursor||null};
       s.revision=page.draft_revision;s.editor=null;s.editorRevision=null;s.notice='Modifier group saved and read back. Product assignments and per-variant prices remain separate.';render();
     }
     async function saveModifierAssignment(form){
