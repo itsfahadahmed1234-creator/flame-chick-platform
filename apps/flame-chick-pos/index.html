@@ -610,6 +610,43 @@ html,body{background:var(--bg);overflow:hidden}
 .button-spinner{display:inline-block;width:17px;height:17px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:posButtonSpin .7s linear infinite}
 @keyframes posButtonSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.button-spinner{animation-duration:1.5s}}
+
+/* Phase 10 — compact Online Orders connection lights and toolbar */
+.orders-page{padding-top:10px}
+.orders-header{align-items:center;gap:8px;margin-bottom:6px}
+.orders-header h2{line-height:1.15}
+.orders-header p{font-size:11px;margin-top:2px}
+.orders-tools{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto;flex:0 0 auto}
+.inbox-live{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:0 5px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:10px;font-weight:800;white-space:nowrap}
+.inbox-live .mini-dot{width:8px;height:8px;min-width:8px;border-radius:50%;background:#98a2b3;box-shadow:0 0 0 3px rgba(152,162,179,.13)}
+.inbox-live[data-state="connected"] .mini-dot{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.14)}
+.inbox-live[data-state="refreshing"] .mini-dot,.inbox-live[data-state="fallback"] .mini-dot{background:#eab308;box-shadow:0 0 0 3px rgba(234,179,8,.16)}
+.inbox-live[data-state="offline"] .mini-dot,.inbox-live[data-state="error"] .mini-dot{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.14)}
+.inbox-live[data-state="signed-out"] .mini-dot,.inbox-live[data-state="unknown"] .mini-dot{background:#98a2b3}
+.inbox-refresh-btn{width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:10px;display:grid;place-items:center;line-height:1;color:var(--text)}
+.inbox-refresh-btn .refresh-glyph{display:block;font-size:22px;font-weight:500;line-height:1;transform-origin:center}
+.inbox-refresh-btn.is-refreshing .refresh-glyph{animation:posInboxRefreshSpin .8s linear infinite}
+.inbox-refresh-btn:disabled{opacity:.72;cursor:wait}
+@keyframes posInboxRefreshSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.inbox-refresh-btn.is-refreshing .refresh-glyph{animation:none}.inbox-live[data-state="refreshing"] .mini-dot{animation:none}}
+@media(min-width:901px){
+  .orders-header{min-height:32px;margin-bottom:5px}
+  .kanban{min-height:calc(100dvh - 132px)}
+  .kanban-col{height:calc(100dvh - 132px);max-height:calc(100dvh - 132px)}
+}
+@media(min-width:1500px){
+  .orders-page{padding-top:10px}
+  .orders-header{margin-bottom:5px}
+  .kanban{min-height:calc(100dvh - 140px)}
+  .kanban-col{height:calc(100dvh - 140px);max-height:calc(100dvh - 140px)}
+}
+@media(max-width:600px){
+  .orders-page{padding-top:8px}
+  .orders-header{margin-bottom:7px}
+  .orders-tools{gap:4px}
+  .inbox-live{padding:0 3px;min-height:28px}
+  .inbox-refresh-btn{width:30px;height:30px;min-width:30px;min-height:30px}
+}
 </style>
 
 <style>
@@ -1374,7 +1411,7 @@ html,body{background:var(--bg);overflow:hidden}
     </div>
   </div>
 </aside></div></section>
-<section id="ordersPage" class="page orders-page"><div class="orders-header"><div><h2>Online Orders</h2><p id="ordersMeta">Delivery orders only · Website and POS</p></div><div class="orders-tools"><span class="inbox-live"><span class="mini-dot"></span><span id="inboxLiveText">Live</span></span><button class="btn" id="refreshInboxBtn" type="button">Refresh</button></div></div><div id="kanban" class="kanban"></div></section>
+<section id="ordersPage" class="page orders-page"><div class="orders-header"><div><h2>Online Orders</h2><p id="ordersMeta">Delivery orders only · Website and POS</p></div><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div></div><div id="kanban" class="kanban"></div></section>
 <section id="historyPage" class="page history-page">
   <div class="history-modal history-workspace">
     <div class="history-head"><div><h3>Order History</h3><p>POS sales and website orders in one searchable history.</p></div><button class="btn history-back-btn" id="historyBackBtn" type="button">Back to POS</button></div>
@@ -1581,7 +1618,7 @@ async function flameChickStaffSignIn(event){
   }catch(e){if(error)error.textContent=e.message||'Sign in failed.';showStaffLoginGate(e.message||'Sign in failed.');}
   finally{if(btn){btn.disabled=false;btn.textContent='Sign in';}}
 }
-function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;inboxOrders.clear();$('inboxLiveText').textContent='Staff sign-in required';renderKanban();showStaffLoginGate();showToast('Signed out');}
+function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;inboxOrders.clear();setOnlineInboxStatus('signed-out','Sign in','Staff session signed out.');renderKanban();showStaffLoginGate();showToast('Signed out');}
 async function flameChickOrderRequest(method,query,body){
   if(!flameChickStaffSession?.access_token)throw new Error('Please sign in with your Flame Chick staff account.');
   const url=API_URL+(method==='GET'?'?'+new URLSearchParams(query||{}).toString():'');
@@ -1631,7 +1668,7 @@ function scheduleFlameChickRealtimeRefresh(scope='all'){
 }
 function startFlameChickRealtimeFallback(){
   flameChickRealtimeState='polling';
-  if($('inboxLiveText'))$('inboxLiveText').textContent='Connected · automatic refresh fallback';
+  setOnlineInboxStatus('fallback','Fallback','Realtime is unavailable. The board is using automatic refresh fallback.');
   if(flameChickRealtimeRefreshTimer)clearInterval(flameChickRealtimeRefreshTimer);
   flameChickRealtimeRefreshTimer=setInterval(()=>{
     if(navigator.onLine&&flameChickStaffSession?.access_token)scheduleFlameChickRealtimeRefresh();
@@ -1666,7 +1703,7 @@ async function startFlameChickRealtime(){
     channel.subscribe(status=>{
       if(status==='SUBSCRIBED'){
         flameChickRealtimeState='connected';
-        if($('inboxLiveText'))$('inboxLiveText').textContent='Realtime connected';
+        setOnlineInboxStatus('connected','Live','Realtime connected · event-driven updates, with a 2-minute safety refresh.');
         if(flameChickRealtimeRefreshTimer)clearInterval(flameChickRealtimeRefreshTimer);
         // Reconcile immediately on first subscription/reconnection, then use a
         // slower safety refresh to recover any event missed during disconnect.
@@ -1888,6 +1925,32 @@ function flameChickPaymentDisplay(order){
 
 let recoveryInFlight=new Set();
 const $=id=>document.getElementById(id);
+function setOnlineInboxStatus(state,label,title){
+  const root=$('inboxLiveStatus'),text=$('inboxLiveText');
+  if(!root||!text)return;
+  const allowed=['connected','refreshing','fallback','offline','error','signed-out','unknown'];
+  const next=allowed.includes(state)?state:'unknown';
+  root.dataset.state=next;
+  root.title=title||label||'Online Orders connection status';
+  text.textContent=label||'Status';
+  root.setAttribute('aria-label',title||label||'Online Orders connection status');
+}
+function setOnlineInboxConnectionStatus(){
+  if(!navigator.onLine){setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders.');return;}
+  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Sign in to receive online orders.');return;}
+  if(flameChickRealtimeState==='connected'){setOnlineInboxStatus('connected','Live','Realtime connected · event-driven updates, with a 2-minute safety refresh.');return;}
+  if(flameChickRealtimeState==='polling'){setOnlineInboxStatus('fallback','Fallback','Realtime is unavailable. The board is using automatic refresh fallback.');return;}
+  setOnlineInboxStatus('unknown','Connecting','Connecting to the online order feed.');
+}
+function setInboxRefreshBusy(busy){
+  const button=$('refreshInboxBtn');
+  if(!button)return;
+  const active=busy===true;
+  button.classList.toggle('is-refreshing',active);
+  button.disabled=active;
+  button.setAttribute('aria-busy',String(active));
+}
+
 const money=n=>(Number(n)||0).toLocaleString('en-PK',{maximumFractionDigits:0});
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function showToast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.classList.remove('show'),2200)}
@@ -1907,12 +1970,34 @@ function setOnlineOrderSoundEnabled(enabled){
 function playOnlineOrderSoundNow(count=1){
   const ctx=onlineOrderAudioContext;
   if(!ctx||ctx.state!=='running')return false;
+  // A bright, rising three-note chime: recognisable as a new arrival,
+  // longer and warmer than the previous two-pitch alert.
+  const melody=[
+    {frequency:659.25,duration:0.38},
+    {frequency:783.99,duration:0.43},
+    {frequency:1046.50,duration:0.70}
+  ];
   const repetitions=Math.max(1,Math.min(10,Math.trunc(Number(count)||1)));
   for(let i=0;i<repetitions;i++){
-    const start=ctx.currentTime+i*0.34,oscillator=ctx.createOscillator(),gain=ctx.createGain();
-    oscillator.type='sine';oscillator.frequency.setValueAtTime(880,start);oscillator.frequency.setValueAtTime(660,start+0.13);
-    gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.13,start+0.018);gain.gain.setValueAtTime(0.13,start+0.105);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.29);
-    oscillator.connect(gain);gain.connect(ctx.destination);oscillator.start(start);oscillator.stop(start+0.30);
+    const phraseStart=ctx.currentTime+i*1.58;
+    melody.forEach((note,index)=>{
+      const start=phraseStart+index*0.23;
+      const oscillator=ctx.createOscillator(),overtone=ctx.createOscillator();
+      const gain=ctx.createGain(),overtoneGain=ctx.createGain();
+      oscillator.type='sine';oscillator.frequency.setValueAtTime(note.frequency,start);
+      overtone.type='sine';overtone.frequency.setValueAtTime(note.frequency*2,start);
+      gain.gain.setValueAtTime(0.0001,start);
+      gain.gain.linearRampToValueAtTime(0.13,start+0.022);
+      gain.gain.setValueAtTime(0.085,start+0.095);
+      gain.gain.exponentialRampToValueAtTime(0.0001,start+note.duration);
+      overtoneGain.gain.setValueAtTime(0.0001,start);
+      overtoneGain.gain.linearRampToValueAtTime(index===2?0.032:0.024,start+0.02);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001,start+note.duration*0.72);
+      oscillator.connect(gain);gain.connect(ctx.destination);
+      overtone.connect(overtoneGain);overtoneGain.connect(ctx.destination);
+      oscillator.start(start);oscillator.stop(start+note.duration+0.025);
+      overtone.start(start);overtone.stop(start+note.duration*0.72+0.025);
+    });
   }
   return true;
 }
@@ -2222,11 +2307,12 @@ async function fetchWebsiteOrders(cursor,limit=100){
 
 async function loadInitialOnlineInbox(){
   if(!FLAME_CHICK_ORDER_API_READY)return;
-  if(!flameChickStaffSession?.access_token){$('inboxLiveText').textContent='Staff sign-in required';$('ordersMeta').textContent='Sign in with your Flame Chick staff account to see incoming orders.';inboxOrders.clear();deliveryTasksByOrder.clear();dispatchRiders=[];renderKanban();return;}
+  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Staff sign-in required to receive orders.');$('ordersMeta').textContent='Sign in with your Flame Chick staff account to see incoming orders.';inboxOrders.clear();deliveryTasksByOrder.clear();dispatchRiders=[];renderKanban();return;}
   if(inboxInitialLoadPromise)return inboxInitialLoadPromise;
   inboxInitialLoadPromise=(async()=>{
     try{
-      $('inboxLiveText').textContent='Refreshing…';
+      setOnlineInboxStatus('refreshing','Refreshing','Refreshing incoming online orders and delivery dispatch.');
+      setInboxRefreshBusy(true);
       const res=await fetchWebsiteOrders('',100);
       const freshOrders=new Map(res.orders.map(order=>[String(order.OrderID),order]));
       // A Realtime/manual refresh must not erase an in-flight optimistic status.
@@ -2241,10 +2327,10 @@ async function loadInitialOnlineInbox(){
       inboxOrders.clear();
       for(const [orderId,order] of freshOrders)inboxOrders.set(orderId,order);
       try{await loadDeliveryDispatch();}catch(dispatchError){console.warn('Flame Chick dispatch board refresh failed',dispatchError);}
-      inboxLastSyncAt=Date.now();renderKanban();$('inboxLiveText').textContent=flameChickRealtimeState==='connected'?'Realtime active · event-driven updates':'Connected · manual refresh available';
-    }catch(e){$('inboxLiveText').textContent='Connection problem';console.error('Flame Chick order board failed',e);renderKanban();throw e;}
+      inboxLastSyncAt=Date.now();renderKanban();setOnlineInboxConnectionStatus();
+    }catch(e){setOnlineInboxStatus('error','Connection issue','Could not refresh online orders. Use the refresh control to retry.');console.error('Flame Chick order board failed',e);renderKanban();throw e;}
   })();
-  try{return await inboxInitialLoadPromise;}finally{inboxInitialLoadPromise=null;}
+  try{return await inboxInitialLoadPromise;}finally{inboxInitialLoadPromise=null;setInboxRefreshBusy(false);}
 }
 
 function inboxStatusClass(status){const s=String(status||'').toLowerCase(); if(s==='pending')return'pending'; if(s==='accepted')return'accepted'; if(s==='preparing')return'preparing'; if(s==='ready')return'ready'; if(s==='out for delivery')return'out'; if(['delivered','completed'].includes(s))return'done'; return''}
@@ -2370,7 +2456,7 @@ async function updateOnlineOrderStatus(orderId,status){
   order.UpdatedAt=mutation.optimisticUpdatedAt;
   inboxOrders.set(key,order);
   const live=$('inboxLiveText');
-  if(live)live.textContent='Saving order status…';
+  if(live)setOnlineInboxStatus('refreshing','Saving','Saving this order status to Production.');
   renderKanban();
 
   try{
@@ -2388,7 +2474,7 @@ async function updateOnlineOrderStatus(orderId,status){
       inboxOrders.set(key,liveOrder);
       renderKanban();
       if(live&&flameChickStaffSession?.access_token){
-        $('inboxLiveText').textContent=flameChickRealtimeState==='connected'?'Realtime active · event-driven updates':'Connected · manual refresh available';
+        setOnlineInboxConnectionStatus();
       }
       showToast((liveOrder.OrderNumber||key)+' → '+liveOrder.Status);
     }
@@ -2415,7 +2501,7 @@ async function updateOnlineOrderStatus(orderId,status){
         renderKanban();
       }
       if(live&&flameChickStaffSession?.access_token){
-        $('inboxLiveText').textContent=flameChickRealtimeState==='connected'?'Realtime active · event-driven updates':'Connected · manual refresh available';
+        setOnlineInboxConnectionStatus();
       }
       const actual=String(currentOrder.Status||previousStatus);
       showToast(serverCommittedTarget
@@ -2761,7 +2847,7 @@ function setupCashierControls(){
   $('selectTableBtn').onclick=()=>renderTablesModal();
   $('manageTablesBtn').onclick=()=>{closeModal('tablesModal');manageTables()};
   $('payCloseBtn').onclick=()=>guardedOrderAction('payCloseBtn',takePaymentAndCloseTable);
-  $('refreshInboxBtn').onclick=()=>loadInitialOnlineInbox();
+  $('refreshInboxBtn').onclick=()=>loadInitialOnlineInbox().catch(error=>showToast(error?.message||'Could not refresh online orders.'));
   $('staffLoginBtn').onclick=()=>{if(flameChickStaffSession?.access_token)flameChickStaffSignOut();else showStaffLoginGate()};
   $('staffSignInSubmit').onclick=flameChickStaffSignIn;
   $('staffLoginForm')?.addEventListener('submit',flameChickStaffSignIn);
@@ -3115,7 +3201,7 @@ async function init(){
   });
   window.addEventListener('offline',()=>{
     updateNetworkStatus(); updateSystemPanel();
-    $('inboxLiveText').textContent='Offline';
+    setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders.');
     $('ordersMeta').textContent='Offline — showing last known website orders';
   });
 
