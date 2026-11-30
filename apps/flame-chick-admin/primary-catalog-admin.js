@@ -42,39 +42,6 @@
       is_active:form.is_active!==false,is_available:form.is_available!==false,variants:rows};
   }
   const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  function normalizeDrinkOptionDraft(form,products,existingItem=null){
-    if(!isObj(form))throw Error('Drink option form data is invalid.');
-    const productVariantId=text(form.product_variant_id,64,'Linked product variant',true);
-    if(!UUID_RE.test(productVariantId))throw Error('Choose a valid linked product variant.');
-    const variants=(Array.isArray(products)?products:[]).flatMap(product=>(product&&Array.isArray(product.variants)?product.variants:[]));
-    const unchangedExistingLink=!!(form.id&&isObj(existingItem)&&existingItem.id===form.id&&existingItem.product_variant_id===productVariantId);
-    if(!unchangedExistingLink&&!variants.some(variant=>variant&&variant.id===productVariantId))throw Error('The selected variant is not in the loaded product catalog. Load more products and select it again.');
-    const displayName=text(form.display_name,80,'Drink size name',true);
-    const volumeKey=String(form.volume_key||'').trim().toUpperCase();
-    if(!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(volumeKey))throw Error('Volume key must use 1–32 letters, digits, hyphens or underscores and start with a letter or digit.');
-    const rawMl=String(form.volume_ml==null?'':form.volume_ml).trim();
-    let volumeMl=null;
-    if(rawMl!==''){
-      volumeMl=Number(rawMl);
-      if(!Number.isSafeInteger(volumeMl)||volumeMl<1||volumeMl>2147483647)throw Error('Volume in millilitres must be a positive whole number.');
-    }
-    const sort=Number(form.sort_order??0);
-    if(!Number.isSafeInteger(sort)||sort<0||sort>2147483647)throw Error('Display order must be a non-negative whole number.');
-    const optionId=form.id?text(form.id,64,'Drink option ID',true):null;
-    if(optionId&&!UUID_RE.test(optionId))throw Error('Drink option ID is invalid.');
-    return {...(optionId?{id:optionId}:{}),product_variant_id:productVariantId,
-      display_name:displayName,display_name_ur:text(form.display_name_ur,80,'Urdu drink size name',false),
-      volume_key:volumeKey,volume_ml:volumeMl,is_active:form.is_active===true,sort_order:sort};
-  }
-  function verifyDrinkOptionReadback(record,expected){
-    if(!isObj(record)||!record.id||record.product_variant_id!==expected.product_variant_id||
-      record.display_name!==expected.display_name||record.display_name_ur!==(expected.display_name_ur??null)||
-      record.volume_key!==expected.volume_key||
-      (expected.volume_ml==null?record.volume_ml!=null:Number(record.volume_ml)!==expected.volume_ml)||
-      record.is_active!==expected.is_active||Number(record.sort_order)!==expected.sort_order)
-      throw Error('Drink option save read-back did not match the submitted size metadata.');
-    return true;
-  }
   function normalizeBranchAvailabilityDraft(productId,product,branches){
     if(!UUID_RE.test(String(productId||''))||!isObj(product)||product.id!==productId||!Array.isArray(branches)||branches.length<1||branches.length>100)
       throw Error('Branch availability context is invalid. Refresh the selected product before saving.');
@@ -302,6 +269,26 @@
     if(!product||!variant||!Array.isArray(product.variants))return false;
     if(!product.variants.some(row=>row&&row.id===variant.id))return false;
     return variant.product_id==null||variant.product_id===product.id;
+  }
+  function sameFixedDealComponents(currentGroups,submittedGroups){
+    if(!Array.isArray(currentGroups)||!Array.isArray(submittedGroups)||currentGroups.length!==submittedGroups.length)return false;
+    return currentGroups.every((current,index)=>{
+      const submitted=submittedGroups[index];
+      if(!submitted||current.group_id!==submitted.group_id||
+        current.display_name!==submitted.display_name||
+        Number(current.quantity)!==Number(submitted.quantity)||
+        (current.allow_repeat_option===true)!==(submitted.allow_repeat_option===true)||
+        (current.max_units_per_option==null?null:Number(current.max_units_per_option))!==
+          (submitted.max_units_per_option==null?null:Number(submitted.max_units_per_option)))return false;
+      const a=Array.isArray(current.options)?current.options:[];
+      const b=Array.isArray(submitted.options)?submitted.options:[];
+      if(a.length!==b.length)return false;
+      return a.every((option,optionIndex)=>{
+        const candidate=b[optionIndex];
+        return !!candidate&&option.product_variant_id===candidate.product_variant_id&&
+          (option.product_id==null||candidate.product_id===option.product_id);
+      });
+    });
   }
   function optionQuantityCap(group){return group.allow_repeat_option===true?Number(group.max_units_per_option??group.max_units??group.min_units??1):1;}
   function buildIncludedMappings(detail){
@@ -823,7 +810,7 @@
         '<div class="fcv3-variant-grid">'+
         '<label>Variant key<input data-field="size_key" maxlength="32" required value="'+esc(v.size_key)+'"></label>'+
         '<label>Label<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label)+'"></label>'+
-        '<label>Type<select data-field="variant_kind">'+['standard','portion','flavour','pack','volume'].map(k=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+k+'</option>').join('')+'</select></label>'+
+        '<label>Type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
         '<label>Price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="'+(v.is_standalone_sellable===false?'Optional (deal-only)':'Required')+'"></label>'+
         '<label>Pack quantity<input data-field="pack_quantity" type="number" min="1" step="1" value="'+esc(v.pack_quantity)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
         '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
@@ -841,7 +828,7 @@
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="2000" rows="2">'+esc(p&&p.description_en)+'</textarea></label>'+
         '<label class="fcv3-wide">Urdu description<textarea name="description_ur" maxlength="2000" rows="2">'+esc(p&&p.description_ur)+'</textarea></label></div>'+
         '<div class="fcv3-checks">'+checkbox('featured','Featured',!!(p&&p.featured))+checkbox('is_active','Active',p?p.is_active!==false:true)+checkbox('is_available','Available',p?p.is_available!==false:true)+'</div>'+mediaEditor('products',p)+
-        '<div class="fcv3-subhead"><div><h4>Variants</h4><p>Standalone prices are required; deal-only variant prices may be NULL.</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add variant</button></div>'+
+        '<div class="fcv3-subhead"><div><h4>Sizes & variants</h4><p>For beverages, add each bottle size here (for example Regular, 1 L or 1.5 L) and set its sale price on that exact variant. The Website and POS use these variant prices; there is no separate Drinks & Volumes catalogue.</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add variant</button></div>'+
         '<div class="fcv3-variants">'+variantRows(p)+'</div><div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save product</button></div></form>';
     }
     function subcategoryForm(subcategory){
@@ -1163,19 +1150,6 @@
       }
     }
     async function saveBranchAvailability(form){
-      const fd=new FormData(form);
-      const payload=normalizeDrinkOptionDraft({
-        id:fd.get('id')||undefined,product_variant_id:fd.get('product_variant_id'),
-        display_name:fd.get('display_name'),display_name_ur:fd.get('display_name_ur'),
-        volume_key:fd.get('volume_key'),volume_ml:fd.get('volume_ml'),
-        is_active:fd.has('is_active'),sort_order:Number(fd.get('sort_order')||0)
-      },s.products,s.editor&&s.editor.item||null);
-      const saved=await write(WRITE.drinkOption,payload);
-      if(!saved.entity_id||!isObj(saved.record))throw Error('Drink size save response is incomplete. Refresh the drink list and inspect the same item before retrying.');
-      verifyDrinkOptionReadback(saved.record,payload);
-      s.editor=null;s.editorRevision=null;s.notice='Drink size saved and verified. Its sale price remains on the linked product variant.';await refresh();
-    }
-    async function saveBranchAvailability(form){
       const raw=readBranchAvailabilityRows(form).filter(branch=>branch.include);
       if(!raw.length)throw Error('Select at least one active branch to update, or reset an inactive branch with existing overrides.');
       const variantRows=(s.branchData.branches[0]&&s.branchData.branches[0].variants)||[];
@@ -1380,7 +1354,8 @@
       const assignmentBefore=(latest.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
       const scheduleDetailBefore=assignmentBefore?await read(READ.scheduleDetail,{schedule_set_id:assignmentBefore.schedule_set_id}):null;
       const currentDraft=buildFixedDealEditDraft(latest,s.schedules,scheduleDetailBefore,dealId);
-      const groups=buildFixedComponentGroups(s.components,latest.component_groups);
+      const unchangedComponents=sameFixedDealComponents(currentDraft.components,s.components);
+      const unchangedSchedule=currentDraft.dealDraft.flame_hour===(form.flame_hour===true);
       const base=amount(form.base_price,'Deal base price',true);
       const title=text(form.title,160,'Deal title',true);
       const desc=text(form.description_en,3000,'Description',false);
@@ -1388,6 +1363,24 @@
       const isAvailable=form.is_available===true;
       const shouldBeActive=form.is_active===true;
       const variant=latest.variants[0].variant;
+      if(unchangedComponents&&unchangedSchedule){
+        await write(WRITE.deal,{
+          id:dealId,title,description_en:desc,sort_order:sortOrder,is_active:shouldBeActive,is_available:isAvailable,
+          variants:[{id:variant.id,variant_key:variant.variant_key,label_en:title,
+            label_ur:variant.label_ur??null,pricing_mode:'FIXED_BUNDLE',base_price:base,
+            sort_order:variant.sort_order,is_active:shouldBeActive}]
+        });
+        const verified=await read(READ.dealDetail,{deal_id:dealId});
+        verifyFixedDealDetail(verified,{
+          basePrice:base,sortOrder,components:currentDraft.components,flameHour:currentDraft.dealDraft.flame_hour,
+          dealId,title,scheduleId:currentDraft.dealDraft.scheduleId,active:shouldBeActive,isAvailable
+        });
+        s.partial=null;s.editor=null;s.editorRevision=null;
+        s.notice='Deal details saved and verified. Existing included products, quantities and schedule were preserved.';
+        await refresh();
+        return;
+      }
+      const groups=buildFixedComponentGroups(s.components,latest.component_groups);
       let stage='deactivate';
       try{
         await write(WRITE.deal,{
@@ -1641,5 +1634,5 @@
     }
     return {mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');el=element;s.page=section;request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
   }
-  return {READ,WRITE,normalizePrimaryCatalogSection,normalizeProductDraft,isVariantLinkedToProduct,normalizeBranchAvailabilityDraft,verifyBranchAvailabilityReadback,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,isApprovedFlameHourSchedule,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
+  return {READ,WRITE,normalizePrimaryCatalogSection,normalizeProductDraft,isVariantLinkedToProduct,normalizeBranchAvailabilityDraft,verifyBranchAvailabilityReadback,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,sameFixedDealComponents,isApprovedFlameHourSchedule,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
 });
