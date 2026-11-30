@@ -1478,7 +1478,7 @@
         const existing=s.dealDraft&&s.dealDraft.id?s.dealDraft:null;
         const submittedDealId=String(fd.get('deal_id')||''),formDealId=String(form.dataset.dealId||'');
         if(submittedDealId!==formDealId||submittedDealId!==(existing?existing.id:''))throw Error('The deal identity in this form no longer matches the selected deal. Reopen the intended deal; no changes were made.');
-        s.components=readComponentGroups(form);
+        s.components=readComponentGroups(form,{validate:!existing});
         s.dealDraft={
           ...(existing?existing:{}),title:fd.get('title'),description_en:fd.get('description_en'),
           base_price:fd.get('base_price'),sort_order:Number(fd.get('sort_order')||0),flame_hour:fd.has('flame_hour'),
