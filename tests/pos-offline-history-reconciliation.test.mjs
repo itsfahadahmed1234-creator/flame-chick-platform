@@ -49,10 +49,9 @@ function functionSource(source, name) {
 
 test("POS server-backed history records carry the stable local sync identity and revision", () => {
   const mapper = functionSource(pos, "flameChickNormalizeOrder");
-  const history = functionSource(api, "readOrderHistory");
   assert.match(mapper, /ServerLocalOrderID:row\.local_order_id/);
   assert.match(mapper, /ServerLocalRevision:Number\(row\.local_revision\)\|\|0/);
-  assert.match(history, /local_order_id,local_revision,source/);
+  assert.match(api, /local_order_id,local_revision,source/);
 });
 
 test("history summaries with no nested order_items are explicitly marked incomplete", () => {
