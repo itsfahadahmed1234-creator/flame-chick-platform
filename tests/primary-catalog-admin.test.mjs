@@ -636,3 +636,116 @@ test("branch command exposes sparse overrides and never exposes direct table gra
   }
   assert.doesNotMatch(drinkBranchMigration, /has_table_privilege\('service_role','public\./);
 });
+
+
+test("single standalone variant is presented as one parent product; adding choices exposes labeled variants", () => {
+  assert.match(source, /rows\.length===1&&rows\[0\]\.is_standalone_sellable!==false/);
+  assert.match(source, /Customers see the product name and this price/);
+  assert.match(source, /Customer-facing option name/);
+  assert.match(source, /data-action="variant-add"/);
+  assert.match(source, /if\(current\.length<=1\)throw Error\('A product needs one default sale option/);
+  assert.doesNotMatch(source, /Option key \(internal\)/);
+});
+
+test("deal schedule editor supports custom weekly windows, one-off periods and date bounds", () => {
+  assert.match(source, /When can customers order this deal\?/);
+  assert.match(source, /data-action="schedule-window-add"/);
+  assert.match(source, /data-action="schedule-oneoff-add"/);
+  assert.match(source, /name="schedule_enabled"/);
+  assert.match(source, /Asia\/Karachi/);
+  assert.match(catalogCss, /\.fcv3-schedule-builder/);
+  assert.match(catalogCss, /@media\(max-width:760px\)/);
+  assert.match(catalogCss, /@media\(max-width:520px\)/);
+  assert.doesNotMatch(source, /Flame Hour daily 3–5 PM|ensureFlameHourSchedule|form\.flame_hour/);
+});
+
+test("weekly deal schedule can use selected weekdays, custom hours and multiple daily periods", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [1, 2, 3, 4, 5], local_start: "16:30", local_end: "20:15", is_all_day: false },
+    { days: [1, 3, 5], local_start: "21:00", local_end: "22:30", is_all_day: false }
+  ], [], []);
+  assert.equal(normalized.windows.length, 8);
+  assert.equal(normalized.windows.filter(row => row.weekday_iso === 1).length, 2);
+  assert.equal(normalized.windows[0].window_kind, "WEEKLY");
+  assert.equal(normalized.windows[0].local_start, "16:30:00");
+  assert.equal(normalized.windows[0].local_end, "20:15:00");
+  assert.equal(normalized.windows[0].effective_from, null);
+});
+
+test("weekly deal schedule supports all-day periods and optional date limits", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [6, 7], is_all_day: true, effective_from: "2026-12-01", effective_to: "2027-01-31" }
+  ], [], []);
+  assert.equal(normalized.windows.length, 2);
+  assert.ok(normalized.windows.every(row => row.is_all_day === true && row.local_start === null && row.local_end === null));
+  assert.equal(normalized.windows[0].effective_from, "2026-12-01");
+  assert.equal(normalized.windows[0].effective_to, "2027-01-31");
+});
+
+test("one-time deal schedule keeps Pakistan local time and an explicit UTC offset", () => {
+  const normalized = primary.normalizeDealScheduleDraft([], [
+    { starts_at: "2026-12-01T17:30", ends_at: "2026-12-01T20:00" }
+  ], []);
+  assert.equal(normalized.windows.length, 1);
+  assert.equal(normalized.windows[0].window_kind, "ONE_OFF");
+  assert.equal(normalized.windows[0].starts_at, "2026-12-01T17:30:00+05:00");
+  assert.equal(normalized.windows[0].ends_at, "2026-12-01T20:00:00+05:00");
+});
+
+test("deal schedule normalization rejects empty schedules, bad dates, invalid hours and overlapping periods", () => {
+  assert.throws(() => primary.normalizeDealScheduleDraft([], [], []), /at least one weekly or one-time/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "17:00", local_end: "17:00" }
+  ], [], []), /valid start and end time/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00", effective_from: "2026-02-30" }
+  ], [], []), /date limits must be valid/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00" },
+    { days: [1], local_start: "17:00", local_end: "19:00" }
+  ], [], []), /periods overlap on Monday/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([], [
+    { starts_at: "2026-12-01T17:00", ends_at: "2026-12-01T20:00" },
+    { starts_at: "2026-12-01T19:00", ends_at: "2026-12-01T21:00" }
+  ], []), /one-time availability periods cannot overlap/i);
+});
+
+test("weekly windows with non-overlapping effective date ranges may reuse the same weekday hours", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00", effective_to: "2026-12-31" },
+    { days: [1], local_start: "17:00", local_end: "20:00", effective_from: "2027-01-01" }
+  ], [], []);
+  assert.equal(normalized.windows.length, 2);
+});
+
+test("schedule comparison treats equivalent UTC offsets as the same one-time period", () => {
+  assert.equal(primary.sameDealSchedule([
+    { window_kind: "ONE_OFF", starts_at: "2026-12-01T12:30:00.000Z", ends_at: "2026-12-01T15:00:00.000Z" }
+  ], [
+    { window_kind: "ONE_OFF", starts_at: "2026-12-01T17:30:00+05:00", ends_at: "2026-12-01T20:00:00+05:00" }
+  ], true, true), true);
+});
+
+test("schedule read-back verifies the exact schedule identity and every persisted window", () => {
+  const expected = {
+    id,
+    windows: [{ window_kind: "WEEKLY", weekday_iso: 1, local_start: "16:30:00", local_end: "20:15:00", is_all_day: false }]
+  };
+  assert.equal(primary.verifyScheduleReadback({
+    schedule_set: { id, timezone: "Asia/Karachi" },
+    windows: [{ id: variantId, ...expected.windows[0] }]
+  }, expected), true);
+  assert.throws(() => primary.verifyScheduleReadback({
+    schedule_set: { id: variantId, timezone: "Asia/Karachi" },
+    windows: [{ id: variantId, ...expected.windows[0] }]
+  }, expected), /read back completely/i);
+});
+
+test("editing custom deal times clones a schedule and reassigns only the edited deal", () => {
+  assert.match(source, /async function persistDealSchedule\(dealId,dealForm,scheduleDraft,currentSchedule\)/);
+  assert.match(source, /await write\(WRITE\.schedule/);
+  assert.match(source, /await write\(WRITE\.assignment/);
+  assert.match(source, /priorAssignment\?\{id:priorAssignment\}:\{\}/);
+  assert.match(source, /Changes are saved to a separate schedule for this deal/);
+  assert.doesNotMatch(source, /ensureFlameHourSchedule/);
+});
