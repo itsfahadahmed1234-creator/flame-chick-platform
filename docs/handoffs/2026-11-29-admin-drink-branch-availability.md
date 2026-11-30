@@ -1,7 +1,7 @@
 # Flame Chick Admin — Drink Options & Branch Availability Continuation
 
-**Checkpoint date:** 2026-11-29  
-**Status:** Source implementation and focused contract checks complete on an isolated branch; database and authenticated browser acceptance pending.  
+**Checkpoint date:** 2026-11-30  
+**Status:** Production SQL migration applied and permission metadata verified; source implementation remains isolated; authenticated Admin browser acceptance pending.  
 **Primary editor:** The main Admin Catalog Editor. This work is not part of Catalog V3 Draft.
 
 ## 1. Branch and source boundary
@@ -44,7 +44,7 @@ Added finite routes in `supabase/functions/flame-chick-staff-admin/catalog-actio
 - `catalog_product_branch_availability_read` → `flame_chick_catalog_product_branch_availability_read`
 - `catalog_product_branch_availability_upsert` → `flame_chick_catalog_product_branch_availability_upsert`
 
-The new SQL source is `supabase/migrations/20261129194500_flame_chick_admin_drink_branch_commands_v1.sql`. It adds read/write functions only; no new catalog tables or menu/product/variant seed records. Mutations reuse the existing catalog actor, revision lock, request idempotency and audit-finisher pattern. The actor helper resolves only an active restaurant-wide Admin or Owner. Public wrappers and internal commands are restricted to the authenticated user flow; the functions reject `anon` and `service_role` execution. Browser code receives no service-role key and has no direct table CRUD route.
+The canonical SQL source is `supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql`, aligned with the recorded Supabase migration version. It adds read/write functions only; no new catalog tables or menu/product/variant seed records. Mutations reuse the existing catalog actor, revision lock, request idempotency and audit-finisher pattern. The actor helper resolves only an active restaurant-wide Admin or Owner. Public wrappers and internal commands are restricted to the authenticated user flow; the functions reject `anon` and `service_role` execution. Browser code receives no service-role key and has no direct table CRUD route.
 
 ## 3. Permission compatibility finding
 
@@ -63,15 +63,17 @@ The migration deliberately preserves those existing `service_role` table privile
 - The checks covered route allow-listing, payload mapping, volume metadata validation, existing-link preservation, sparse branch overrides, global availability gates, full variant coverage, explicit branch reset selection, SQL security/audit/revision markers, no direct browser table CRUD, no product/variant seed and primary navigation routing.
 - This was **not** the project’s normal Node test runner or a GitHub Actions/CI run. No claim of CI green is made for this branch.
 
-## 5. Acceptance not yet performed — do not infer it passed
+## 5. Production migration and remaining acceptance
 
-- The SQL migration has **not** been applied to any database.
-- No PostgreSQL parser/integration run or database transaction/rollback test has been completed.
-- No live authenticated Admin browser workflow was exercised for creating/editing drink metadata, changing branch overrides, stale revisions, or failure recovery.
-- No live catalog rows were created or modified, no menu was imported or published, and no Storage objects were uploaded/deleted.
-- No Production DML, migration, function invocation, Edge Function deployment, Pages deployment or merge occurred.
+- The user explicitly authorized applying the migration so they can test. Supabase apply_migration returned success against Production project adkrxfnawdiljhjaavnj.
+- Supabase recorded version 20261130032937, name flame_chick_admin_drink_branch_commands_v1. The repository migration file has been renamed to the matching versioned path above so repository history and remote migration history stay aligned.
+- The migration's preflight and post-definition verification blocks completed successfully. It committed its transaction. Post-apply catalog metadata queries confirmed the eight expected public/private function signatures and permission boundaries.
+- No catalog row was created, updated, deleted or seeded; none of the new write RPCs was invoked. No order/history row or Storage object was touched.
+- Security advisor output included project-wide RLS-enabled/no-policy INFO findings and the existing leaked-password-protection warning; performance advisor output included project-wide unindexed-FK and unused-index INFO findings. The new drink-options supporting index appears unused immediately after creation; it has not been removed.
+- No live authenticated Admin browser workflow has been exercised for creating/editing drink metadata, changing branch overrides, stale revisions or failure recovery. The frontend and Staff Admin routing changes remain on the isolated work branch and have not been deployed. Therefore the Production migration alone does not expose the new UI workflows yet.
+- No Edge Function deployment, Pages deployment, merge, menu import or publication occurred.
 
-The user has previously stated that no disposable database is available. **Do not use Production as the substitute acceptance database.** Keep this migration unapplied until a genuinely isolated test environment and the relevant release approval exist.
+The only connected Supabase project was Production and no development branches were available. The user expressly requested this migration be applied for their test; do not make test catalog writes on Production without a separate explicit test-data authorization. Prefer a genuinely isolated database for further mutation and rollback acceptance.
 
 ## 6. Absolute project restrictions
 
@@ -84,7 +86,8 @@ The user has previously stated that no disposable database is available. **Do no
 
 ## 7. Next safe checkpoint
 
-1. Review this branch and the SQL migration as source.
-2. When an approved isolated PostgreSQL environment is actually available, apply the migration there and run migration preflight/verification, command tests, concurrency/revision/idempotency checks and rollback tests.
-3. Run signed-in Admin browser acceptance for both new editor workflows using isolated test records only.
-4. Only after those pass, present a separate release plan. Do not promote, deploy or publish automatically.
+1. Keep the source branch isolated and compare the frontend/Staff Admin command implementation with the now-applied Production database signatures.
+2. Before exposing UI in Production, separately review and approve the Edge Function deployment and Admin Pages deployment.
+3. Conduct signed-in browser acceptance after those deployments, beginning with read-only drink and branch availability views.
+4. For write tests, use a genuinely isolated database or obtain separate explicit authorization for carefully identified reversible Production test records; do not create test catalog rows silently.
+5. Do not merge, deploy, publish or perform broader live menu changes automatically.
