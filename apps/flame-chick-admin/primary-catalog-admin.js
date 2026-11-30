@@ -1042,6 +1042,17 @@
         '<div class="fcv3-choice-list">'+componentChoiceForm(group.options[0]||{},group)+'</div>'+
         '<button type="button" class="fcv3-button fcv3-danger" data-action="component-remove">Remove component group</button></article>';
     }
+    function validateFixedDealComponentChoices(groups){
+      if(!Array.isArray(groups)||groups.length<1||groups.length>40)throw Error('A fixed deal needs between 1 and 40 component groups.');
+      groups.forEach(group=>{
+        if(!Number.isSafeInteger(group.quantity)||group.quantity<1||group.quantity>100)throw Error((group.display_name||'A component group')+' needs a valid fixed quantity.');
+        if(!Array.isArray(group.options)||group.options.length!==1)throw Error((group.display_name||'A component group')+' must contain exactly one fixed product variant.');
+        const option=group.options[0],product=option&&s.products.find(p=>p.id===option.product_id),variant=product&&product.variants.find(v=>v.id===option.product_variant_id);
+        if(!product||product.is_active!==true||!variant||variant.is_active!==true||!isVariantLinkedToProduct(product,variant))
+          throw Error((group.display_name||'A component group')+' must use an active product and one of that product’s active variants.');
+      });
+      return true;
+    }
     function readComponentGroups(form,options={}){
       const validate=options.validate!==false;
       const groups=Array.from(form.querySelectorAll('[data-component-group]')).map(group=>{
@@ -1052,12 +1063,7 @@
           quantity,allow_repeat_option:quantity>1,max_units_per_option:quantity>1?quantity:null,
           options:row?[{product_id:row.querySelector('[data-field="product_id"]').value,product_variant_id:row.querySelector('[data-field="product_variant_id"]').value}]:[]};
       });
-      if(!validate)return groups;
-      groups.forEach(group=>{
-        if(!Number.isSafeInteger(group.quantity)||group.quantity<1||group.quantity>100)throw Error(group.display_name+' needs a valid fixed quantity.');
-        const option=group.options[0],product=option&&s.products.find(p=>p.id===option.product_id),variant=product&&product.variants.find(v=>v.id===option.product_variant_id);
-        if(!product||product.is_active!==true||!variant||variant.is_active!==true||!isVariantLinkedToProduct(product,variant))throw Error(group.display_name+' must use an active product and its active variant.');
-      });
+      if(validate)validateFixedDealComponentChoices(groups);
       return groups;
     }
     function dealForm(){
@@ -1356,6 +1362,7 @@
       const currentDraft=buildFixedDealEditDraft(latest,s.schedules,scheduleDetailBefore,dealId);
       const unchangedComponents=sameFixedDealComponents(currentDraft.components,s.components);
       const unchangedSchedule=currentDraft.dealDraft.flame_hour===(form.flame_hour===true);
+      if(!unchangedComponents)validateFixedDealComponentChoices(s.components);
       const base=amount(form.base_price,'Deal base price',true);
       const title=text(form.title,160,'Deal title',true);
       const desc=text(form.description_en,3000,'Description',false);
