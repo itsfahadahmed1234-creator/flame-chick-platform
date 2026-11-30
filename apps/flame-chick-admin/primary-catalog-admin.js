@@ -419,6 +419,15 @@
     const remove_window_ids=existingWindows.filter(window=>window&&window.id&&!reused.has(window.id)).map(window=>window.id);
     return {windows,remove_window_ids};
   }
+  function verifyScheduleReadback(detail,expected){
+    if(!isObj(detail)||!isObj(detail.schedule_set)||!Array.isArray(detail.windows)||
+       detail.schedule_set.id!==expected.id||detail.schedule_set.timezone!=='Asia/Karachi'||
+       detail.windows.length!==expected.windows.length)
+      throw Error('The saved schedule identity or window count did not match the editor.');
+    if(!sameDealSchedule(detail.windows,expected.windows,true,true))
+      throw Error('The saved schedule windows did not match the editor.');
+    return true;
+  }
   function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
     if(enabled!==currentEnabled)return false;
     if(!enabled)return true;
