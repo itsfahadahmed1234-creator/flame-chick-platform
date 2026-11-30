@@ -1869,7 +1869,7 @@ function flameChickNormalizeOrder(row){
     return {itemName:name+variant+(mods.length?' — '+mods.join(', '):''),quantity:Number(it.quantity)||1,price:Number(it.unit_price_snapshot)||0,lineTotal:Number(it.line_total)||0,description:[...mods,...comps].join(', '),contents:[...mods,...comps]};
   });
   const statusMap={new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready','out_for_delivery':'Out for Delivery',delivered:'Delivered',collected:'Collected',served:'Served',completed:'Completed',rejected:'Rejected',cancelled:'Cancelled'};
-  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.created_at||row.placed_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,DeliveryFeeWaived:row.delivery_fee_waived===true,DeliveryFeeBeforeWaiver:row.delivery_fee_before_waiver===null||row.delivery_fee_before_waiver===undefined?null:Number(row.delivery_fee_before_waiver)||0,Total:Number(row.total)||0,items,itemsReady:true,raw:row};
+  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.created_at||row.placed_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',ServerLocalOrderID:row.local_order_id||'',ServerLocalRevision:Number(row.local_revision)||0,TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,DeliveryFeeWaived:row.delivery_fee_waived===true,DeliveryFeeBeforeWaiver:row.delivery_fee_before_waiver===null||row.delivery_fee_before_waiver===undefined?null:Number(row.delivery_fee_before_waiver)||0,Total:Number(row.total)||0,items,itemsReady:Array.isArray(row.order_items),raw:row};
 }
 function flameChickPaymentDisplay(order){
   const status=String(order?.PaymentStatus??order?.paymentStatus??"unpaid").toLowerCase();
@@ -5284,11 +5284,15 @@ function normalizeHistoryOrder(o){
   const source=historyOrderSource(o);
   const localOrderId=String(o.localOrderId??o.LocalOrderID??'').trim();
   const serverOrderId=String(o.serverOrderId??o.OrderID??o.orderId??'').trim();
+  const syncOrderId=String(o.syncOrderId??o.SyncOrderID??o.serverLocalOrderId??o.ServerLocalOrderID??'').trim();
+  const serverLocalOrderId=String(o.serverLocalOrderId??o.ServerLocalOrderID??o.local_order_id??syncOrderId??'').trim();
+  const serverLocalRevision=Number(o.serverLocalRevision??o.ServerLocalRevision??o.local_revision)||0;
+  const localRevision=Number(o.localRevision??o.LocalRevision)||0;
   const createdAt=o.createdAt??o.DateTime??o.CreatedAt??o.Timestamp??'';
   const total=Number(o.total??o.Total)||0;
   const fulfillmentType=o.fulfillmentType??o.FulfillmentType??'Takeaway';
   const localPayment=o.paymentMethod??o.PaymentMethod??'';
-  return {...o,localOrderId,serverOrderId,createdAt,updatedAt:o.updatedAt??o.UpdatedAt??createdAt,total,
+  return {...o,localOrderId,serverOrderId,syncOrderId:syncOrderId||serverLocalOrderId,serverLocalOrderId,serverLocalRevision,localRevision,createdAt,updatedAt:o.updatedAt??o.UpdatedAt??createdAt,total,
     subtotal:Number(o.subtotal??o.Subtotal)||0,deliveryFee:Number(o.deliveryFee??o.DeliveryFee)||0,
     deliveryFeeWaived:(o.deliveryFeeWaived??o.DeliveryFeeWaived??o.delivery_fee_waived)===true,
     deliveryFeeBeforeWaiver:Number(o.deliveryFeeBeforeWaiver??o.DeliveryFeeBeforeWaiver??o.delivery_fee_before_waiver)||0,
@@ -5326,7 +5330,7 @@ function historySearchMatches(order,query){
   if(!query)return true;
   const q=String(query).trim().toLowerCase();
   if(!q)return true;
-  const values=[order.serverOrderId,order.localOrderId,order.customerName,order.phone,order.address,order.area,
+  const values=[order.serverOrderId,order.localOrderId,order.syncOrderId,order.serverLocalOrderId,order.customerName,order.phone,order.address,order.area,
     order.tableNumber,order.fulfillmentType,order.paymentMethod,order.proposedPaymentMethod,order.status,order.orderSource];
   return values.map(v=>String(v??'').toLowerCase()).join(' | ').includes(q);
 }
@@ -5338,10 +5342,17 @@ function historyItemText(order){
 function historySyncState(order){
   const sync=String(order.syncStatus||order.SyncStatus||'').toLowerCase();
   if(order.orderSource==='Website')return {cls:'synced',text:'Cloud'};
+  const serverOrderId=String(order.serverOrderId||order.OrderID||'').trim();
+  const localRevision=Number(order.localRevision||order.LocalRevision)||0;
+  const serverRevision=Number(order.serverLocalRevision||order.ServerLocalRevision)||0;
+  const serverHasCurrentRevision=!!serverOrderId&&serverRevision>0&&localRevision>0&&localRevision<=serverRevision;
+  if(serverHasCurrentRevision|| (serverOrderId&&!sync&&!localRevision))return {cls:'synced',text:'Synced'};
   if(sync==='synced')return {cls:'synced',text:'Synced'};
   if(sync==='failed')return {cls:'failed',text:'Sync failed'};
+  if(sync==='needs_review')return {cls:'failed',text:'Needs review'};
   if(sync==='syncing')return {cls:'syncing',text:'Syncing'};
-  if(order.localOrderId)return {cls:'pending',text:'Waiting to sync'};
+  if(serverOrderId)return {cls:'pending',text:'Server saved · local update pending'};
+  if(order.localOrderId||order.syncOrderId)return {cls:'pending',text:'Waiting to sync'};
   return {cls:'synced',text:'Cloud'};
 }
 function historyStatusText(order){return String(order.status||'—').trim()||'—';}
@@ -5446,23 +5457,28 @@ function mergeHistoryRows(serverRows,localRowsForSource){
         serverRows.forEach(o=>{
           const sid=normKey(o.serverOrderId);
           const lid=normKey(o.localOrderId);
-          if(!sid && !lid)return;
-          const canonical=sid||lid;
+          const syncId=normKey(o.syncOrderId||o.serverLocalOrderId);
+          if(!sid && !lid && !syncId)return;
+          const canonical=sid||lid||syncId;
           putRecord(canonical,o);
-          addAlias(sid,o); addAlias(lid,o);
+          addAlias(sid,o); addAlias(lid,o); addAlias(syncId,o);
           serverCandidates.push(o);
         });
 
         const usedServers=new Set();
         localRowsForSource.forEach(local=>{
           const lid=normKey(local.localOrderId), sid=normKey(local.serverOrderId);
-          const exact=alias.get(sid)||alias.get(lid);
+          const syncId=normKey(local.syncOrderId||local.serverLocalOrderId);
+          const exact=alias.get(sid)||alias.get(syncId)||alias.get(lid);
           if(exact){
             const serverId=normKey(exact.serverOrderId);
             usedServers.add(serverId);
-            const merged={...exact,...local,serverOrderId:serverId||sid,localOrderId:lid||exact.localOrderId,items:(Array.isArray(local.items)&&local.items.length)?local.items:exact.items};
-            putRecord(serverId||lid,merged);
-            addAlias(serverId,merged); addAlias(lid,merged);
+            const merged={...exact,...local,serverOrderId:serverId||sid,localOrderId:lid||exact.localOrderId,
+              syncOrderId:syncId||exact.syncOrderId,serverLocalOrderId:exact.serverLocalOrderId||exact.localOrderId||syncId,
+              serverLocalRevision:Number(exact.serverLocalRevision)||Number(local.serverLocalRevision)||0,
+              items:(Array.isArray(local.items)&&local.items.length)?local.items:exact.items};
+            putRecord(serverId||lid||syncId,merged);
+            addAlias(serverId,merged); addAlias(lid,merged); addAlias(syncId,merged); addAlias(merged.serverLocalOrderId,merged);
             return;
           }
 
@@ -5480,9 +5496,12 @@ function mergeHistoryRows(serverRows,localRowsForSource){
             if(best){
               const csid=normKey(best.serverOrderId);
               usedServers.add(csid);
-              const merged={...best,...local,orderSource:'POS',serverOrderId:csid,localOrderId:lid,items:(Array.isArray(local.items)&&local.items.length)?local.items:best.items};
+              const merged={...best,...local,orderSource:'POS',serverOrderId:csid,localOrderId:lid,
+                syncOrderId:syncId||best.syncOrderId,serverLocalOrderId:best.serverLocalOrderId||best.localOrderId||syncId,
+                serverLocalRevision:Number(best.serverLocalRevision)||0,
+                items:(Array.isArray(local.items)&&local.items.length)?local.items:best.items};
               putRecord(csid,merged);
-              addAlias(csid,merged); addAlias(lid,merged);
+              addAlias(csid,merged); addAlias(lid,merged); addAlias(syncId,merged); addAlias(merged.serverLocalOrderId,merged);
               return;
             }
           }
@@ -5494,6 +5513,42 @@ function mergeHistoryRows(serverRows,localRowsForSource){
       }
 
 function sortRebuildHistory(tab){rebuildHistoryTab(tab);renderHistoryRows(historyServerRows[tab]||[]);}
+async function reconcileLocalHistoryOrders(serverRows){
+  if(!db||!Array.isArray(serverRows)||!serverRows.length||!historyLocalRows.length)return 0;
+  let reconciled=0;
+  for(const server of serverRows){
+    if(server?.orderSource!=='POS')continue;
+    const syncId=String(server.serverLocalOrderId||server.syncOrderId||server.localOrderId||'').trim();
+    const serverId=String(server.serverOrderId||'').trim();
+    const serverRevision=Number(server.serverLocalRevision)||0;
+    if(!syncId||!serverId||!serverRevision)continue;
+    const local=historyLocalRows.find(row=>row.orderSource==='POS'&&String(row.syncOrderId||row.serverLocalOrderId||'')===syncId);
+    if(!local)continue;
+    const localRevision=Number(local.localRevision)||1;
+    if(localRevision>serverRevision||local.pendingPayment)continue;
+    const latest=await get(STORES.orders,local.localOrderId);
+    if(!latest||latest.pendingPayment||String(latest.syncOrderId||'')!==syncId||
+       Number(latest.localRevision||1)>serverRevision)continue;
+    latest.serverOrderId=serverId;
+    latest.serverOrderNumber=server.orderNumber||server.OrderNumber||latest.serverOrderNumber||'';
+    latest.serverLocalOrderId=syncId;
+    latest.serverLocalRevision=serverRevision;
+    latest.serverStatus=server.status||server.Status||latest.serverStatus||'';
+    latest.syncStatus='synced';
+    latest.syncAttempts=0;
+    latest.lastSyncError='';
+    latest.nextSyncAt=0;
+    latest.syncedAt=latest.syncedAt||server.updatedAt||server.createdAt||new Date().toISOString();
+    latest.checkoutPending=false;
+    await put(STORES.orders,latest);
+    await del(STORES.queue,latest.localOrderId);
+    const index=historyLocalRows.findIndex(row=>String(row.localOrderId)===String(latest.localOrderId));
+    if(index>=0)historyLocalRows[index]=normalizeHistoryOrder(latest);
+    reconciled++;
+  }
+  return reconciled;
+}
+
 async function loadHistoryTab(tab,reset){
   if(historyLoading)return;
   if(reset){
@@ -5507,6 +5562,7 @@ async function loadHistoryTab(tab,reset){
     if(navigator.onLine){
       const page=await fetchServerHistory(tab,historyPagination[tab].cursor);
       historyRemoteRows[tab]=page.rows;
+      if(tab==='pos'||tab==='all'||tab==='cancelled')await reconcileLocalHistoryOrders(page.rows);
       historyPagination[tab]={cursor:page.nextCursor,hasMore:page.hasMore,loaded:true};
     }else historyPagination[tab]={cursor:null,hasMore:false,loaded:true};
     rebuildHistoryTab(tab);
@@ -5539,6 +5595,7 @@ async function loadMoreHistory(){
         if(key)combined.set(key,row);
       }
       historyRemoteRows[tab]=[...combined.values()];
+      if(tab==='pos'||tab==='all'||tab==='cancelled')await reconcileLocalHistoryOrders(result.rows);
       historyPagination[tab]={cursor:result.nextCursor,hasMore:result.hasMore,loaded:true};
     }
     rebuildHistoryTab(tab);
