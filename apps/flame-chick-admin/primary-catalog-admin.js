@@ -322,6 +322,86 @@
     if(options.filter(item=>item.is_active).length!==activeCount)throw Error('Every active component choice must have exactly one INCLUDED mapping.');
     return {deal_variant_id:variant.id,options};
   }
+  const WEEKDAY_LABELS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  function karachiDateTimeInput(value){
+    if(!value)return '';
+    const date=new Date(value);
+    if(!Number.isFinite(date.getTime()))return '';
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date);
+    const map=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+    return map.year+'-'+map.month+'-'+map.day+'T'+map.hour+':'+map.minute;
+  }
+  function groupDealScheduleWindows(windows){
+    if(!Array.isArray(windows)||windows.length>100)throw Error('The saved deal schedule contains an unsupported number of windows.');
+    const weekly=new Map(),oneOff=[];
+    windows.forEach(window=>{
+      if(window.window_kind==='WEEKLY'){
+        const key=[window.local_start||'',window.local_end||'',window.is_all_day===true?'1':'0',window.effective_from||'',window.effective_to||''].join('|');
+        if(!weekly.has(key))weekly.set(key,{days:[],window_ids:{},local_start:window.local_start?String(window.local_start).slice(0,5):'',local_end:window.local_end?String(window.local_end).slice(0,5):'',is_all_day:window.is_all_day===true,effective_from:window.effective_from||'',effective_to:window.effective_to||''});
+        const group=weekly.get(key),day=Number(window.weekday_iso);
+        if(!Number.isInteger(day)||day<1||day>7)throw Error('The saved schedule contains an invalid weekday.');
+        group.days.push(day);if(window.id)group.window_ids[String(day)]=window.id;
+      }else if(window.window_kind==='ONE_OFF'){
+        oneOff.push({id:window.id||null,starts_at:karachiDateTimeInput(window.starts_at),ends_at:karachiDateTimeInput(window.ends_at)});
+      }else throw Error('The saved schedule contains an unsupported window type.');
+    });
+    return {weekly_windows:Array.from(weekly.values()).map(row=>({...row,days:Array.from(new Set(row.days)).sort((a,b)=>a-b)})),one_off_windows:oneOff};
+  }
+  function normalizeDealScheduleDraft(weeklyGroups,oneOffGroups,existingWindows=[]){
+    if(!Array.isArray(weeklyGroups)||!Array.isArray(oneOffGroups)||!Array.isArray(existingWindows))throw Error('Deal schedule form is invalid.');
+    if(weeklyGroups.length+oneOffGroups.length>100)throw Error('A deal schedule can contain at most 100 time windows.');
+    const windows=[],reused=new Set();
+    weeklyGroups.forEach((group,index)=>{
+      if(!isObj(group))throw Error('Weekly time window '+(index+1)+' is invalid.');
+      const days=Array.from(new Set((Array.isArray(group.days)?group.days:[]).map(Number)));
+      if(!days.length||days.some(day=>!Number.isInteger(day)||day<1||day>7))throw Error('Choose at least one valid day for weekly time window '+(index+1)+'.');
+      const allDay=group.is_all_day===true;
+      const from=text(group.effective_from,10,'Start date',false),to=text(group.effective_to,10,'End date',false);
+      const isDate=value=>!value||/^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+      if(!isDate(from)||!isDate(to)||(from&&to&&from>to))throw Error('Time-window date limits must be valid dates, and the end date cannot be earlier than the start date.');
+      let start=null,end=null;
+      if(!allDay){
+        const startRaw=String(group.local_start||''),endRaw=String(group.local_end||'');
+        if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startRaw)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endRaw)||startRaw>=endRaw)
+          throw Error('Enter a valid start and end time. Each period must finish later on the same day; split overnight periods into two windows.');
+        start=startRaw+':00';end=endRaw+':00';
+      }
+      const idMap=isObj(group.window_ids)?group.window_ids:{};
+      days.sort((a,b)=>a-b).forEach(day=>{
+        const id=idMap[String(day)]||null;
+        if(id){if(!UUID_RE.test(id)||reused.has(id))throw Error('A schedule window ID is invalid or duplicated.');reused.add(id);}
+        windows.push({...id?{id}:{},window_kind:'WEEKLY',weekday_iso:day,local_start:start,local_end:end,is_all_day:allDay,
+          starts_at:null,ends_at:null,effective_from:from,effective_to:to});
+      });
+    });
+    oneOffGroups.forEach((group,index)=>{
+      if(!isObj(group))throw Error('One-time window '+(index+1)+' is invalid.');
+      const from=String(group.starts_at||''),to=String(group.ends_at||'');
+      if(!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(to))
+        throw Error('Enter both a start date/time and an end date/time for each one-time window.');
+      const starts=from+':00+05:00',ends=to+':00+05:00';
+      if(Date.parse(starts)>=Date.parse(ends))throw Error('A one-time window must end after it starts.');
+      const id=group.id||null;
+      if(id){if(!UUID_RE.test(id)||reused.has(id))throw Error('A one-time schedule window ID is invalid or duplicated.');reused.add(id);}
+      windows.push({...id?{id}:{},window_kind:'ONE_OFF',weekday_iso:null,local_start:null,local_end:null,is_all_day:false,
+        starts_at:starts,ends_at:ends,effective_from:null,effective_to:null});
+    });
+    if(!windows.length)throw Error('Add at least one weekly or one-time availability window, or switch scheduling off.');
+    if(windows.length>100)throw Error('A deal schedule can contain at most 100 actual day/time windows.');
+    const remove_window_ids=existingWindows.filter(window=>window&&window.id&&!reused.has(window.id)).map(window=>window.id);
+    return {windows,remove_window_ids};
+  }
+  function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
+    if(enabled!==currentEnabled)return false;
+    if(!enabled)return true;
+    const simplify=rows=>(Array.isArray(rows)?rows:[]).map(window=>({
+      window_kind:window.window_kind,weekday_iso:window.weekday_iso==null?null:Number(window.weekday_iso),
+      local_start:window.local_start||null,local_end:window.local_end||null,is_all_day:window.is_all_day===true,
+      starts_at:window.starts_at||null,ends_at:window.ends_at||null,
+      effective_from:window.effective_from||null,effective_to:window.effective_to||null
+    })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return JSON.stringify(simplify(currentWindows))===JSON.stringify(simplify(submittedWindows));
+  }
   function buildFixedDealEditDraft(detail,schedules=[],scheduleDetail=null,expectedDealId=null,expectedTitle=null){
     if(!isObj(detail)||!isObj(detail.deal)||!Array.isArray(detail.component_groups)||!Array.isArray(detail.variants)||detail.variants.length!==1)throw Error('The saved deal is not a supported single-variant fixed bundle.');
     if(expectedDealId)assertDealIdentity(detail,expectedDealId,expectedTitle);
@@ -349,22 +429,17 @@
     const activeAssignments=(detail.schedule_assignments||[]).filter(item=>item.is_active===true);
     if(activeAssignments.length>1||activeAssignments.some(item=>item.branch_id!==null))throw Error('This deal has multiple or branch-specific schedules. The current editor will not overwrite them.');
     const assignment=activeAssignments[0]||null;
+    let scheduleDraft={enabled:false,id:null,name:deal.title+' availability',timezone:'Asia/Karachi',windows:[],one_off_windows:[],existingWindows:[]};
     if(assignment){
       const schedule=schedules.find(item=>item.id===assignment.schedule_set_id);
-      if(!schedule||schedule.name!=='Flame Hour daily'||schedule.timezone!=='Asia/Karachi')throw Error('This deal uses a schedule other than the supported Flame Hour daily schedule.');
-      if(!isObj(scheduleDetail)||!isObj(scheduleDetail.schedule_set)||scheduleDetail.schedule_set.id!==schedule.id||!Array.isArray(scheduleDetail.windows)||scheduleDetail.windows.length!==7||
-         !scheduleDetail.windows.every((w,index)=>w.window_kind==='WEEKLY'&&Number(w.weekday_iso)===index+1&&w.local_start==='15:00:00'&&w.local_end==='17:00:00'&&!w.is_all_day))throw Error('The Flame Hour schedule does not match the approved daily 3 PM–5 PM definition.');
+      if(!schedule||!isObj(scheduleDetail)||!isObj(scheduleDetail.schedule_set)||
+         scheduleDetail.schedule_set.id!==schedule.id||scheduleDetail.schedule_set.timezone!=='Asia/Karachi'||
+         !Array.isArray(scheduleDetail.windows))throw Error('This deal uses an unsupported or incomplete schedule. Refresh and inspect its schedule before editing.');
+      const grouped=groupDealScheduleWindows(scheduleDetail.windows);
+      scheduleDraft={enabled:true,id:schedule.id,assignmentId:assignment.id,name:schedule.name,timezone:schedule.timezone,
+        weekly_windows:grouped.weekly_windows,one_off_windows:grouped.one_off_windows,existingWindows:scheduleDetail.windows};
     }
-    return {dealDraft:{id:deal.id,collection_id:deal.collection_id,title:deal.title,description_en:deal.description_en||'',base_price:String(variant.base_price),sort_order:Number(deal.sort_order)||0,is_active:deal.is_active===true,is_available:deal.is_available!==false,flame_hour:!!assignment,scheduleId:assignment?assignment.schedule_set_id:null},components};
-  }
-  function isApprovedFlameHourSchedule(item,detail){
-    if(!isObj(item)||item.name!=='Flame Hour daily'||item.is_active!==true||item.timezone!=='Asia/Karachi'||
-       !isObj(detail)||!isObj(detail.schedule_set)||detail.schedule_set.id!==item.id||
-       detail.schedule_set.name!=='Flame Hour daily'||detail.schedule_set.timezone!=='Asia/Karachi'||
-       !Array.isArray(detail.windows)||detail.windows.length!==7)return false;
-    return detail.windows.every((window,index)=>window&&window.window_kind==='WEEKLY'&&
-      Number(window.weekday_iso)===index+1&&window.local_start==='15:00:00'&&
-      window.local_end==='17:00:00'&&window.is_all_day===false);
+    return {dealDraft:{id:deal.id,collection_id:deal.collection_id,title:deal.title,description_en:deal.description_en||'',base_price:String(variant.base_price),sort_order:Number(deal.sort_order)||0,is_active:deal.is_active===true,is_available:deal.is_available!==false,scheduleId:assignment?assignment.schedule_set_id:null,schedule:scheduleDraft},components};
   }
   function moneyMatches(actual, expected) {
     const a = Number(actual), b = Number(expected);
@@ -408,8 +483,9 @@
         throw Error('A saved deal component choice mapping is not active, included and within its repeat limit.');
     }
     const assignments=(detail.schedule_assignments||[]).filter(item=>item.is_active===true&&item.branch_id===null);
-    if(expected.flameHour===true){if(!assignments.some(item=>item.schedule_set_id===expected.scheduleId))throw Error('The Flame Hour daily schedule assignment could not be verified.');}
-    else if(assignments.length)throw Error('An unexpected active global schedule assignment remains on this deal.');
+    if(expected.scheduleId){
+      if(assignments.length!==1||assignments[0].schedule_set_id!==expected.scheduleId)throw Error('The deal availability schedule assignment could not be verified.');
+    }else if(assignments.length)throw Error('An unexpected active global schedule assignment remains on this deal.');
     return true;
   }
   const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -804,21 +880,39 @@
     }
         function categoryLabel(id){return s.categories.find(c=>c.id===id)?.name_en||'Unknown category';}
     function variantRows(product){
-      const rows=product&&Array.isArray(product.variants)?product.variants:[{size_key:'REGULAR',size_label:'Regular',price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
+      const rows=product&&Array.isArray(product.variants)&&product.variants.length
+        ?product.variants:[{size_key:'REGULAR',size_label:'Regular',price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
+      if(rows.length===1){
+        const v=rows[0];
+        return '<article class="fcv3-variant-row fcv3-default-variant-row" data-variant-row>'+
+          (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
+          '<input type="hidden" data-field="size_key" value="'+esc(v.size_key||'REGULAR')+'">'+
+          '<div class="fcv3-single-price"><label>Product price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="Enter the selling price" required></label>'+
+          '<p>Customers see the product name and this price. The internal default variant stays hidden until you add another customer choice.</p></div>'+
+          '<details class="fcv3-advanced-variant"><summary>Advanced default option settings</summary><div class="fcv3-variant-grid">'+
+          '<label>Default option label<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label||'Regular')+'"></label>'+
+          '<label>Option type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+          '<label>Pack quantity<input data-field="pack_quantity" type="number" min="1" step="1" value="'+esc(v.pack_quantity)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
+          '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label></div>'+
+          '<div class="fcv3-checks">'+checkbox('standalone','Can be sold by itself',v.is_standalone_sellable!==false)+
+          checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+'</div></details></article>';
+      }
       return rows.map(v=>'<article class="fcv3-variant-row" data-variant-row>'+
         (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
         '<div class="fcv3-variant-grid">'+
-        '<label>Variant key<input data-field="size_key" maxlength="32" required value="'+esc(v.size_key)+'"></label>'+
-        '<label>Label<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label)+'"></label>'+
-        '<label>Type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+        '<label>Option key (internal)<input data-field="size_key" maxlength="32" required value="'+esc(v.size_key)+'"></label>'+
+        '<label>Customer-facing option name<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label)+'" placeholder="e.g. Regular, Large"></label>'+
+        '<label>Option type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
         '<label>Price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="'+(v.is_standalone_sellable===false?'Optional (deal-only)':'Required')+'"></label>'+
         '<label>Pack quantity<input data-field="pack_quantity" type="number" min="1" step="1" value="'+esc(v.pack_quantity)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
         '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
         '</div><div class="fcv3-checks">'+checkbox('standalone','Standalone menu item',v.is_standalone_sellable!==false)+
         checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+
-        '<button type="button" class="fcv3-button fcv3-danger" data-action="variant-remove">Remove</button></div></article>').join('');
+        '<button type="button" class="fcv3-button fcv3-danger" data-action="variant-remove">Remove option</button></div></article>').join('');
     }
     function productForm(p){
+      const variantCount=p&&Array.isArray(p.variants)&&p.variants.length?p.variants.length:1;
+      const hasChoices=variantCount>1;
       return '<form class="fcv3-editor" data-form="product">'+(p&&p.id?'<input type="hidden" name="id" value="'+esc(p.id)+'">':'')+
         '<div class="fcv3-form-grid"><label>Menu category<select name="category_id" data-field="category_id" required><option value="">Select category</option>'+
         s.categories.filter(c=>c.category_kind==='menu').map(c=>'<option value="'+esc(c.id)+'"'+(p&&p.category_id===c.id?' selected':'')+'>'+esc(c.name_en)+'</option>').join('')+
@@ -828,8 +922,9 @@
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="2000" rows="2">'+esc(p&&p.description_en)+'</textarea></label>'+
         '<label class="fcv3-wide">Urdu description<textarea name="description_ur" maxlength="2000" rows="2">'+esc(p&&p.description_ur)+'</textarea></label></div>'+
         '<div class="fcv3-checks">'+checkbox('featured','Featured',!!(p&&p.featured))+checkbox('is_active','Active',p?p.is_active!==false:true)+checkbox('is_available','Available',p?p.is_available!==false:true)+'</div>'+mediaEditor('products',p)+
-        '<div class="fcv3-subhead"><div><h4>Sizes & variants</h4><p>For beverages, add each bottle size here (for example Regular, 1 L or 1.5 L) and set its sale price on that exact variant. The Website and POS use these variant prices; there is no separate Drinks & Volumes catalogue.</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add variant</button></div>'+
-        '<div class="fcv3-variants">'+variantRows(p)+'</div><div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save product</button></div></form>';
+        '<div class="fcv3-subhead"><div><h4>Price & customer choices</h4><p class="fcv3-variant-intro" data-variant-intro>'+(hasChoices?'Customers choose one of these options. Each has its own price and availability.':'This is one complete product. Customers see its name and price; the default option is kept behind the scenes.')+'</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add customer choice</button></div>'+
+        '<div class="fcv3-variants">'+variantRows(p)+'</div>'+
+        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save product</button></div></form>';
     }
     function subcategoryForm(subcategory){
       const editing=!!(subcategory&&subcategory.id);
@@ -1066,18 +1161,50 @@
       if(validate)validateFixedDealComponentChoices(groups);
       return groups;
     }
+    function scheduleWeeklyRow(row={}){
+      const days=Array.isArray(row.days)?row.days:[];
+      const idMap=JSON.stringify(row.window_ids||{});
+      return '<article class="fcv3-schedule-row" data-schedule-window><input type="hidden" data-field="schedule_window_ids" value="'+esc(idMap)+'">'+
+        '<div class="fcv3-schedule-row-head"><strong>Repeating weekly</strong><button type="button" class="fcv3-button fcv3-danger" data-action="schedule-window-remove">Remove period</button></div>'+
+        '<div class="fcv3-day-picker" aria-label="Days this period applies to">'+WEEKDAY_LABELS.map((day,index)=>'<label><input type="checkbox" data-schedule-day value="'+(index+1)+'"'+(days.includes(index+1)?' checked':'')+'><span>'+day.slice(0,3)+'</span></label>').join('')+'</div>'+
+        '<div class="fcv3-schedule-time-grid"><label>From<input type="time" data-field="local_start" value="'+esc(row.local_start)+'" '+(row.is_all_day?'disabled':'')+'></label>'+
+        '<label>Until<input type="time" data-field="local_end" value="'+esc(row.local_end)+'" '+(row.is_all_day?'disabled':'')+'></label>'+
+        '<label class="fcv3-schedule-all-day"><input type="checkbox" data-field="is_all_day"'+(row.is_all_day?' checked':'')+'> Available all day</label></div>'+
+        '<div class="fcv3-schedule-date-grid"><label>Start date (optional)<input type="date" data-field="effective_from" value="'+esc(row.effective_from)+'"></label>'+
+        '<label>End date (optional)<input type="date" data-field="effective_to" value="'+esc(row.effective_to)+'"></label></div>'+
+        '<small>Leave both dates blank to repeat every week. Add another period for a second time on the same day.</small></article>';
+    }
+    function scheduleOneOffRow(row={}){
+      return '<article class="fcv3-schedule-row" data-schedule-oneoff><input type="hidden" data-field="schedule_window_id" value="'+esc(row.id)+'">'+
+        '<div class="fcv3-schedule-row-head"><strong>One-time availability</strong><button type="button" class="fcv3-button fcv3-danger" data-action="schedule-oneoff-remove">Remove period</button></div>'+
+        '<div class="fcv3-schedule-time-grid"><label>Starts (Pakistan time)<input type="datetime-local" data-field="starts_at" value="'+esc(row.starts_at)+'"></label>'+
+        '<label>Ends (Pakistan time)<input type="datetime-local" data-field="ends_at" value="'+esc(row.ends_at)+'"></label></div>'+
+        '<small>Use this for a single special date instead of a repeating weekly schedule.</small></article>';
+    }
     function dealForm(){
       const editing=!!(s.dealDraft&&s.dealDraft.id),dealId=editing?s.dealDraft.id:'';
+      const schedule=s.dealDraft&&s.dealDraft.schedule?s.dealDraft.schedule:{enabled:false,weekly_windows:[],one_off_windows:[]};
+      const weekly=Array.isArray(schedule.weekly_windows)?schedule.weekly_windows:[];
+      const oneOff=Array.isArray(schedule.one_off_windows)?schedule.one_off_windows:[];
       return '<form class="fcv3-editor" data-form="deal" data-deal-id="'+esc(dealId)+'">'+
         (editing?'<input type="hidden" name="deal_id" value="'+esc(dealId)+'"><div class="fcv3-warning"><strong>Editing: '+esc(s.dealDraft.title)+'</strong><small>Confirm this exact deal before saving. Deal ID: '+esc(dealId)+'</small></div>':'')+
-        '<div class="fcv3-warning">Fixed-price bundle. Every component is one exact product variant with a fixed quantity. All components are INCLUDED at zero surcharge; customers cannot choose substitutions.</div>'+
+        '<div class="fcv3-guidance"><strong>How this deal works</strong><p>This is a fixed-price bundle. You choose the exact included products, variants and quantities. Customers cannot replace included items unless a separate choice feature is added later.</p></div>'+
         '<div class="fcv3-form-grid"><label>Deal title<input name="title" maxlength="160" required value="'+esc(s.dealDraft&&s.dealDraft.title)+'"></label>'+
         '<label>Deal price (PKR)<input name="base_price" type="number" min="0" step="0.01" required value="'+esc(s.dealDraft&&s.dealDraft.base_price)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="3000" rows="2">'+esc(s.dealDraft&&s.dealDraft.description_en)+'</textarea></label>'+
         '<label>Display order<input name="sort_order" type="number" min="0" step="1" value="'+esc(s.dealDraft?s.dealDraft.sort_order??0:s.deals.length+1)+'"></label>'+
-        '<label class="fcv3-check"><input type="checkbox" name="flame_hour"'+(s.dealDraft&&s.dealDraft.flame_hour?' checked':'')+'> Flame Hour daily 3–5 PM (Asia/Karachi)</label>'+
-        (editing?'<label class="fcv3-check"><input type="checkbox" name="deal_active"'+(s.dealDraft.is_active?' checked':'')+'> Active (clear to archive)</label><label class="fcv3-check"><input type="checkbox" name="deal_available"'+(s.dealDraft.is_available?' checked':'')+'> Available to order</label><p class="fcv3-wide">The deal is temporarily disabled while its fixed contents are updated and verified; its selected active/archive state is applied last.</p>':'')+'</div>'+(editing?mediaEditor('deals',s.dealRecord):'')+
-        '<div class="fcv3-subhead"><div><h4>Component groups</h4><p>Set each group quantity and one exact included product variant.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add component group</button></div>'+
+        (editing?'<label class="fcv3-check"><input type="checkbox" name="deal_active"'+(s.dealDraft.is_active?' checked':'')+'> Active (clear to archive)</label><label class="fcv3-check"><input type="checkbox" name="deal_available"'+(s.dealDraft.is_available?' checked':'')+'> Available to order</label>':'')+'</div>'+
+        '<section class="fcv3-schedule-builder"><div class="fcv3-schedule-heading"><div><h4>When can customers order this deal?</h4><p>Set your own days and hours. All times use Pakistan time (Asia/Karachi).</p></div></div>'+
+        '<label class="fcv3-schedule-enable"><input type="checkbox" name="schedule_enabled"'+(schedule.enabled?' checked':'')+'> Limit this deal to selected times</label>'+
+        '<div class="fcv3-schedule-content" data-schedule-content'+(schedule.enabled?'':' hidden')+'>'+
+        '<div class="fcv3-guidance"><strong>Weekly schedule</strong><p>Select the days and times this deal repeats. Add more than one period when you want separate service windows.</p></div>'+
+        '<div class="fcv3-schedule-windows" data-schedule-windows>'+weekly.map(scheduleWeeklyRow).join('')+'</div>'+
+        '<div class="fcv3-schedule-actions"><button type="button" class="fcv3-button" data-action="schedule-window-add">+ Add weekly period</button><button type="button" class="fcv3-button" data-action="schedule-oneoff-add">+ Add one-time period</button></div>'+
+        '<div class="fcv3-schedule-oneoffs" data-schedule-oneoffs>'+oneOff.map(scheduleOneOffRow).join('')+'</div>'+
+        (schedule.id?'<p class="fcv3-schedule-note">This deal currently uses "'+esc(schedule.name)+'". Changes are saved to a separate schedule for this deal, so another deal using the current hours is not changed.</p>':'<p class="fcv3-schedule-note">Leave scheduling off to make the deal available all day, subject to its active and availability settings.</p>')+
+        '</div></section>'+
+        (editing?mediaEditor('deals',s.dealRecord):'')+
+        '<div class="fcv3-subhead"><div><h4>Included items</h4><p>Choose the exact product variant and quantity included in the deal price.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add included item</button></div>'+
         '<div class="fcv3-components">'+s.components.map(componentForm).join('')+'</div>'+
         '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">'+(editing?'Save '+esc(s.dealDraft.title)+' changes':'Create fixed deal')+'</button></div></form>';
     }
@@ -1440,6 +1567,35 @@
         s.partial={id:dealId,variantId:variant.id,editStage:stage};
         throw new Error((error&&error.message||'Deal edit failed.')+' The deal may remain inactive at stage "'+stage+'". Inspect this exact deal before retrying; do not create a replacement.');
       }
+    }
+    function readDealSchedule(form,dealDraft){
+      const enabled=form.querySelector('[name="schedule_enabled"]')?.checked===true;
+      if(!enabled)return {enabled:false,id:dealDraft&&dealDraft.scheduleId||null,windows:[],remove_window_ids:[]};
+      const weeklyGroups=Array.from(form.querySelectorAll('[data-schedule-window]')).map(row=>({
+        days:Array.from(row.querySelectorAll('[data-schedule-day]:checked')).map(input=>Number(input.value)),
+        local_start:row.querySelector('[data-field="local_start"]').value,
+        local_end:row.querySelector('[data-field="local_end"]').value,
+        is_all_day:row.querySelector('[data-field="is_all_day"]').checked,
+        effective_from:row.querySelector('[data-field="effective_from"]').value,
+        effective_to:row.querySelector('[data-field="effective_to"]').value,
+        window_ids:(()=>{try{return JSON.parse(row.querySelector('[data-field="schedule_window_ids"]').value||'{}');}catch(_){throw Error('A saved schedule window could not be read.');}})()
+      }));
+      const oneOffGroups=Array.from(form.querySelectorAll('[data-schedule-oneoff]')).map(row=>({
+        id:row.querySelector('[data-field="schedule_window_id"]').value||null,
+        starts_at:row.querySelector('[data-field="starts_at"]').value,
+        ends_at:row.querySelector('[data-field="ends_at"]').value
+      }));
+      const existing=dealDraft&&dealDraft.schedule&&Array.isArray(dealDraft.schedule.existingWindows)?dealDraft.schedule.existingWindows:[];
+      const normalized=normalizeDealScheduleDraft(weeklyGroups,oneOffGroups,existing);
+      return {enabled:true,id:dealDraft&&dealDraft.scheduleId||null,
+        name:(dealDraft&&dealDraft.schedule&&dealDraft.schedule.name)||((form.querySelector('[name="title"]').value.trim()||'Deal')+' availability'),
+        timezone:'Asia/Karachi',windows:normalized.windows,remove_window_ids:normalized.remove_window_ids};
+    }
+    function verifyScheduleReadback(detail,expected){
+      if(!isObj(detail)||!isObj(detail.schedule_set)||!Array.isArray(detail.windows)||
+         detail.schedule_set.id!==expected.id||detail.schedule_set.timezone!=='Asia/Karachi'||
+         detail.windows.length!==expected.windows.length)throw Error('The saved deal schedule could not be read back completely.');
+      return sameDealSchedule(detail.windows,expected.windows,true,true);
     }
     function readVariantRows(form){
       return Array.from(form.querySelectorAll('[data-variant-row]')).map(row=>({
