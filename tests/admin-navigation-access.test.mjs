@@ -70,8 +70,9 @@ test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner boo
   const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
   assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
-  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+  assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
+  assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
 });
 
 test("navigation refuses to switch away from an open unsaved catalog editor", () => {
