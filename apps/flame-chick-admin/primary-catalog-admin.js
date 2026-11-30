@@ -1427,26 +1427,30 @@
       if(!col||col.is_active!==true)throw Error('Active Deals collection could not be verified.');
       return col;
     }
-    async function ensureFlameHourSchedule(){
-      const matches=s.schedules.filter(item=>item.name==='Flame Hour daily');
-      if(matches.length>1)throw Error('Multiple Flame Hour daily schedules exist. Resolve the duplicates before attaching this deal.');
-      if(matches.length===1){
-        const item=matches[0];
-        const detail=await read(READ.scheduleDetail,{schedule_set_id:item.id});
-        if(!isApprovedFlameHourSchedule(item,detail))
-          throw Error('An existing Flame Hour daily schedule has different settings. It will not be replaced or duplicated.');
-        return item.id;
+    async function persistDealSchedule(dealId,dealForm,scheduleDraft,currentSchedule){
+      const priorAssignment=currentSchedule&&currentSchedule.assignmentId?currentSchedule.assignmentId:null;
+      const priorScheduleId=currentSchedule&&currentSchedule.id?currentSchedule.id:null;
+      if(!scheduleDraft.enabled){
+        if(priorAssignment)await write(WRITE.assignment,{id:priorAssignment,deal_id:dealId,branch_id:null,schedule_set_id:priorScheduleId,is_active:false});
+        return null;
       }
-      const windows=Array.from({length:7},(_,i)=>({window_kind:'WEEKLY',weekday_iso:i+1,local_start:'15:00:00',local_end:'17:00:00',is_all_day:false,starts_at:null,ends_at:null,effective_from:null,effective_to:null}));
-      const created=await write(WRITE.schedule,{name:'Flame Hour daily',timezone:'Asia/Karachi',is_active:true,windows});
-      await refresh();
-      const found=s.schedules.find(x=>x.id===created.entity_id);
-      if(!found||found.is_active!==true)throw Error('Flame Hour schedule saved but could not be verified.');
-      const detail=await read(READ.scheduleDetail,{schedule_set_id:found.id});
-      if(!isApprovedFlameHourSchedule(found,detail))throw Error('New Flame Hour schedule failed exact read-back verification.');
-      return found.id;
+      const windows=scheduleDraft.windows.map(window=>({
+        ...(window.id?{id:window.id}:{}),window_kind:window.window_kind,weekday_iso:window.weekday_iso,
+        local_start:window.local_start,local_end:window.local_end,is_all_day:window.is_all_day,
+        starts_at:window.starts_at,ends_at:window.ends_at,effective_from:window.effective_from,effective_to:window.effective_to
+      }));
+      const saved=await write(WRITE.schedule,{
+        name:text((dealForm.title||'Deal')+' availability',120,'Schedule name',true),
+        timezone:'Asia/Karachi',is_active:true,windows,remove_window_ids:scheduleDraft.remove_window_ids||[]
+      });
+      const scheduleId=saved&&saved.entity_id;
+      if(!UUID_RE.test(String(scheduleId||'')))throw Error('The new deal schedule ID was not returned. Inspect the draft before retrying.');
+      const detail=await read(READ.scheduleDetail,{schedule_set_id:scheduleId});
+      if(!verifyScheduleReadback(detail,{id:scheduleId,windows}))throw Error('The custom schedule did not match its database read-back.');
+      await write(WRITE.assignment,{...(priorAssignment?{id:priorAssignment}:{}),deal_id:dealId,branch_id:null,schedule_set_id:scheduleId,is_active:true});
+      return scheduleId;
     }
-    async function createDeal(form){
+    async function createDeal(form,scheduleDraft){    async function createDeal(form){
       const title=text(form.title,160,'Deal title',true),desc=text(form.description_en,3000,'Description',false),base=amount(form.base_price,'Deal base price',true);
       const sortOrder=Number(form.sort_order);if(!Number.isSafeInteger(sortOrder)||sortOrder<0)throw Error('Deal display order must be a non-negative whole number.');
       const groups=buildFixedComponentGroups(s.components);
@@ -1464,19 +1468,18 @@
         const mapped=buildIncludedMappings(detail);
         if(mapped.deal_variant_id!==dealVariantId)throw Error('Deal variant identity changed during component setup.');
         await write(WRITE.mappings,{deal_id:dealId,deal_variant_id:dealVariantId,options:mapped.options});
-        let scheduleId=null;
-        if(form.flame_hour){scheduleId=await ensureFlameHourSchedule();await write(WRITE.assignment,{deal_id:dealId,branch_id:null,schedule_set_id:scheduleId,is_active:true});}
+        const scheduleId=scheduleDraft&&scheduleDraft.enabled?await persistDealSchedule(dealId,form,scheduleDraft,null):null;
         const beforeActivation=await read(READ.dealDetail,{deal_id:dealId});
-        verifyFixedDealDetail(beforeActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:false});
+        verifyFixedDealDetail(beforeActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,scheduleId,active:false});
         await write(WRITE.deal,{id:dealId,title,description_en:desc,is_active:true,is_available:true,
           variants:[{id:dealVariantId,variant_key:'BUNDLE',label_en:title,label_ur:null,pricing_mode:'FIXED_BUNDLE',base_price:base,sort_order:1,is_active:true}]});
         const afterActivation=await read(READ.dealDetail,{deal_id:dealId});
         s.dealRecord=afterActivation.deal;
-        verifyFixedDealDetail(afterActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,scheduleId,active:true});
+        verifyFixedDealDetail(afterActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,scheduleId,active:true});
         s.partial=null;s.editor=null;s.notice='Fixed deal saved and read-back verified. Components are locked and use INCLUDED pricing.';await refresh();
       }catch(error){if(dealId)s.partial={id:dealId,variantId:dealVariantId};throw error;}
     }
-    async function editDeal(form,submittedDealId){
+    async function editDeal(form,submittedDealId,submittedSchedule){
       const dealId=s.dealDraft&&s.dealDraft.id;
       if(!dealId)throw Error('The deal ID is missing. Reopen the deal before saving.');
       if(submittedDealId!==dealId)throw Error('The submitted deal ID does not match the deal currently open in the editor. No changes were made.');
@@ -1488,7 +1491,10 @@
       const scheduleDetailBefore=assignmentBefore?await read(READ.scheduleDetail,{schedule_set_id:assignmentBefore.schedule_set_id}):null;
       const currentDraft=buildFixedDealEditDraft(latest,s.schedules,scheduleDetailBefore,dealId);
       const unchangedComponents=sameFixedDealComponents(currentDraft.components,s.components);
-      const unchangedSchedule=currentDraft.dealDraft.flame_hour===(form.flame_hour===true);
+      const currentSchedule=currentDraft.dealDraft.schedule;
+      const currentScheduleWindows=currentSchedule.enabled
+        ?normalizeDealScheduleDraft(currentSchedule.weekly_windows,currentSchedule.one_off_windows,currentSchedule.existingWindows).windows:[];
+      const unchangedSchedule=sameDealSchedule(currentScheduleWindows,submittedSchedule.windows,submittedSchedule.enabled,currentSchedule.enabled);
       if(!unchangedComponents)validateFixedDealComponentChoices(s.components);
       const base=amount(form.base_price,'Deal base price',true);
       const title=text(form.title,160,'Deal title',true);
@@ -1506,7 +1512,7 @@
         });
         const verified=await read(READ.dealDetail,{deal_id:dealId});
         verifyFixedDealDetail(verified,{
-          basePrice:base,sortOrder,components:currentDraft.components,flameHour:currentDraft.dealDraft.flame_hour,
+          basePrice:base,sortOrder,components:currentDraft.components,
           dealId,title,scheduleId:currentDraft.dealDraft.scheduleId,active:shouldBeActive,isAvailable
         });
         s.partial=null;s.editor=null;s.editorRevision=null;
@@ -1514,7 +1520,7 @@
         await refresh();
         return;
       }
-      const groups=buildFixedComponentGroups(s.components,latest.component_groups);
+      const groups=unchangedComponents?null:buildFixedComponentGroups(s.components,latest.component_groups);
       let stage='deactivate';
       try{
         await write(WRITE.deal,{
@@ -1523,29 +1529,21 @@
             label_ur:variant.label_ur??null,pricing_mode:'FIXED_BUNDLE',base_price:base,
             sort_order:variant.sort_order,is_active:false}]
         });
-        stage='components';
-        await write(WRITE.components,{deal_id:dealId,groups:groups.groups});
-        stage='mappings';
-        const afterComponents=await read(READ.dealDetail,{deal_id:dealId});
-        const mapped=buildIncludedMappings(afterComponents);
-        await write(WRITE.mappings,{deal_id:dealId,deal_variant_id:variant.id,options:mapped.options});
-        stage='schedule';
-        const oldAssignment=(latest.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
-        if(form.flame_hour===true){
-          if(!oldAssignment){
-            const scheduleId=await ensureFlameHourSchedule();
-            await write(WRITE.assignment,{deal_id:dealId,branch_id:null,schedule_set_id:scheduleId,is_active:true});
-          }
-        }else if(oldAssignment){
-          await write(WRITE.assignment,{id:oldAssignment.id,deal_id:dealId,branch_id:null,
-            schedule_set_id:oldAssignment.schedule_set_id,is_active:false});
+        if(!unchangedComponents){
+          stage='components';
+          await write(WRITE.components,{deal_id:dealId,groups:groups.groups});
+          stage='mappings';
+          const afterComponents=await read(READ.dealDetail,{deal_id:dealId});
+          const mapped=buildIncludedMappings(afterComponents);
+          await write(WRITE.mappings,{deal_id:dealId,deal_variant_id:variant.id,options:mapped.options});
         }
+        stage='schedule';
+        const scheduleId=unchangedSchedule?currentSchedule.id:await persistDealSchedule(dealId,{...form,title},submittedSchedule,currentSchedule);
         stage='pre-activation verification';
         const beforeActivation=await read(READ.dealDetail,{deal_id:dealId});
-        const activeSchedule=(beforeActivation.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         verifyFixedDealDetail(beforeActivation,{
-          basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,
-          dealId,title,scheduleId:activeSchedule?activeSchedule.schedule_set_id:null,active:false,isAvailable
+          basePrice:base,sortOrder,components:unchangedComponents?currentDraft.components:s.components,
+          dealId,title,scheduleId,active:false,isAvailable
         });
         stage='restore activation state';
         await write(WRITE.deal,{
@@ -1555,10 +1553,9 @@
             sort_order:variant.sort_order,is_active:shouldBeActive}]
         });
         const finalDetail=await read(READ.dealDetail,{deal_id:dealId});
-        const finalSchedule=(finalDetail.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         verifyFixedDealDetail(finalDetail,{
-          basePrice:base,sortOrder,components:s.components,flameHour:form.flame_hour===true,
-          dealId,title,scheduleId:finalSchedule?finalSchedule.schedule_set_id:null,active:shouldBeActive,isAvailable
+          basePrice:base,sortOrder,components:unchangedComponents?currentDraft.components:s.components,
+          dealId,title,scheduleId,active:shouldBeActive,isAvailable
         });
         s.partial=null;s.editor=null;s.editorRevision=null;
         s.notice='Fixed deal changes saved, read back and verified. Removed components are inactive; all active components remain INCLUDED with zero surcharge.';
