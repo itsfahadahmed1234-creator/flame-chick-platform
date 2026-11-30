@@ -491,7 +491,8 @@ test("beverage volume and size are represented as product variants with variant-
 test("deal variant linkage uses membership in the selected product rather than a redundant nested product_id field", () => {
   const product = { id, variants: [{ id: variantId, is_active: true }] };
   assert.equal(primary.isVariantLinkedToProduct(product, product.variants[0]), true);
-  assert.equal(primary.isVariantLinkedToProduct(product, { id: variantId, product_id: id }), false);
+  assert.equal(primary.isVariantLinkedToProduct(product, { id: variantId, product_id: "33333333-3333-4333-8333-333333333333" }), false);
+  assert.equal(primary.isVariantLinkedToProduct(product, { id: "44444444-4444-4444-8444-444444444444" }), false);
   assert.equal(primary.isVariantLinkedToProduct({ id, variants: [] }, { id: variantId }), false);
 });
 
@@ -580,21 +581,20 @@ test("branch availability preserves sparse inheritance and cannot reactivate glo
   ]), /cannot be available while the whole product is unavailable/i);
 });
 
-test("drink and branch editors remain in the primary Admin catalog and avoid generic table access", () => {
-  assert.equal(primary.READ.drinkOptions, "catalog_drink_options_list");
+test("drinks use product variants while branch availability stays in the secure primary catalog", () => {
+  assert.equal(primary.READ.drinkOptions, undefined);
+  assert.equal(primary.WRITE.drinkOption, undefined);
   assert.equal(primary.READ.productBranchAvailability, "catalog_product_branch_availability_read");
-  assert.equal(primary.WRITE.drinkOption, "catalog_drink_option_upsert");
   assert.equal(primary.WRITE.productBranchAvailability, "catalog_product_branch_availability_upsert");
-  assert.match(source, /function drinkOptionForm\(/);
+  assert.doesNotMatch(source, /function drinkOptionForm\(|normalizeDrinkOptionDraft|saveDrinkOption/);
   assert.match(source, /function productBranchAvailabilityForm\(/);
   assert.match(source, /data-action="product-branches"/);
-  assert.match(source, /Prices remain on product variants/);
+  assert.match(source, /Volume \/ drink size/);
+  assert.match(source, /For beverages, add each bottle size here/);
   assert.match(source, /Use global default/);
   assert.match(source, /Include this branch in the save/);
   assert.match(source, /Reset inactive branch overrides/);
   assert.match(source, /include:!!row\.querySelector\('\[data-branch-include\]'\)\?\.checked/);
-  assert.match(source, /product_name_en/);
-  assert.match(source, /variant_price/);
   assert.doesNotMatch(source, /\bdb\s*\(/);
 });
 
