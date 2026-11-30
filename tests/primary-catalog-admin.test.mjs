@@ -399,7 +399,8 @@ test("modifier actions map to the existing finite authenticated RPC command allo
 
 test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
   assert.match(app, /modifiers:"Extras, toppings & sauces"/);
-  assert.match(app, /if\(\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
+  assert.match(app, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
   assert.match(source, /page==='modifiers'/);
   assert.match(source, /function normalizePrimaryCatalogSection\(page\)/);
