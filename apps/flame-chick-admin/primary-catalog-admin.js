@@ -353,12 +353,12 @@
     if(weeklyGroups.length+oneOffGroups.length>100)throw Error('A deal schedule can contain at most 100 time-window groups.');
     const validDate=value=>{
       if(!value)return true;
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
       const parsed=new Date(value+'T00:00:00Z');
       return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
     };
     const validLocalDateTime=value=>{
-      if(!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(value))return false;
+      if(!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(value))return false;
       return validDate(value.slice(0,10));
     };
     const windows=[],reused=new Set();
@@ -374,8 +374,8 @@
       let start=null,end=null;
       if(!allDay){
         const startRaw=String(group.local_start||''),endRaw=String(group.local_end||'');
-        if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startRaw)||
-           !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endRaw)||startRaw>=endRaw)
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startRaw)||
+           !/^([01]\d|2[0-3]):[0-5]\d$/.test(endRaw)||startRaw>=endRaw)
           throw Error('Enter a valid start and end time. Each period must finish later on the same day; split overnight periods into two windows.');
         start=startRaw+':00';end=endRaw+':00';
       }
@@ -419,7 +419,7 @@
     const remove_window_ids=existingWindows.filter(window=>window&&window.id&&!reused.has(window.id)).map(window=>window.id);
     return {windows,remove_window_ids};
   }
-  function sameDealSchedule(  function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
+  function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
     if(enabled!==currentEnabled)return false;
     if(!enabled)return true;
     const simplify=rows=>(Array.isArray(rows)?rows:[]).map(window=>({
@@ -911,7 +911,7 @@
     function variantRows(product){
       const rows=product&&Array.isArray(product.variants)&&product.variants.length
         ?product.variants:[{size_key:'REGULAR',size_label:'Regular',price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
-      if(rows.length===1){
+      if(rows.length===1&&rows[0].is_standalone_sellable!==false){
         const v=rows[0];
         return '<article class="fcv3-variant-row fcv3-default-variant-row" data-variant-row>'+
           (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
@@ -929,7 +929,7 @@
       return rows.map(v=>'<article class="fcv3-variant-row" data-variant-row>'+
         (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
         '<div class="fcv3-variant-grid">'+
-        '<label>Option key (internal)<input data-field="size_key" maxlength="32" required value="'+esc(v.size_key)+'"></label>'+
+        '<input type="hidden" data-field="size_key" value="'+esc(v.size_key)+'">'+
         '<label>Customer-facing option name<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label)+'" placeholder="e.g. Regular, Large"></label>'+
         '<label>Option type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
         '<label>Price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="'+(v.is_standalone_sellable===false?'Optional (deal-only)':'Required')+'"></label>'+
@@ -1469,7 +1469,7 @@
         starts_at:window.starts_at,ends_at:window.ends_at,effective_from:window.effective_from,effective_to:window.effective_to
       }));
       const saved=await write(WRITE.schedule,{
-        name:text((dealForm.title||'Deal')+' availability',120,'Schedule name',true),
+        name:text((String(dealForm.title||'Deal').slice(0,108)+' availability'),120,'Schedule name',true),
         timezone:'Asia/Karachi',is_active:true,windows,remove_window_ids:[]
       });
       const scheduleId=saved&&saved.entity_id;
