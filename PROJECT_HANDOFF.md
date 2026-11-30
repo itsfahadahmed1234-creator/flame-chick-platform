@@ -1,3 +1,21 @@
+# CURRENT CHECKPOINT — 2026-11-30 — ADMIN PANEL SYSTEM ALIGNMENT
+
+The Primary Admin Catalog Editor has a focused repair/reorganization preview deployed from `work/admin-panel-system-alignment`.
+
+- Latest UI preview: `https://00c5728b.flamechickadmin.pages.dev` (Cloudflare Pages deployment `00c5728b-65bb-42fe-ba71-a4027e9936fd`; all five deployment stages succeeded).
+- Staff Admin Edge Function is active at version 16 with `verify_jwt=true`; exact preview CORS origin `https://00c5728b.flamechickadmin.pages.dev` is pinned, no wildcard.
+- Focused test harness: 55 Admin/catalog/navigation/API tests passed; not a GitHub Actions or normal Node CI run.
+- Repairs: Branches modal undefined variable and loading recovery; navigation guard before sidebar/page changes; exact product-to-variant deal validation; title-only deal edit fast path that preserves included components/schedule; variant-based beverage sizes; grouped Admin navigation; draft-vs-live publication warning.
+- Production Admin URL and production source branch are unchanged. No merge, production Pages deployment, Website/POS/Rider changes, catalog writes, menu publication or Storage changes.
+- Current live draft remains separate from the last published customer catalog. Do not publish just to test images.
+- Preview shares the Production Supabase database. Read-only inspection is safe; do not create dummy catalog records or save experimental availability/deal values.
+- GST remains deferred; Free plan only.
+- Absolute logging restriction unchanged: no Logs Explorer, query_logs, log-query APIs, Log Ingestion, drains or telemetry.
+
+Detailed scope, tests and remaining browser acceptance are documented in `docs/handoffs/2026-11-30-admin-panel-system-alignment.md`. This checkpoint supplements the preceding migration and catalog handoffs; it does not authorize merge, production release or publication.
+
+---
+
 # CURRENT EXECUTION CHECKPOINT — 2026-11-30 — DRINK OPTIONS & BRANCH AVAILABILITY (PRODUCTION DB MIGRATION APPLIED)
 
 The drink-option metadata and product/variant branch-availability SQL migration has now been applied to Flame Chick Production (project adkrxfnawdiljhjaavnj, Mumbai, Free plan), under the user's explicit instruction to apply it so they can test.
