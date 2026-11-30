@@ -22,7 +22,7 @@ test("primary catalog accepts the Menu navigation alias and normalizes it to Pro
   assert.equal(primary.normalizePrimaryCatalogSection("categories"), "categories");
   assert.equal(primary.normalizePrimaryCatalogSection("deals"), "deals");
   assert.equal(primary.normalizePrimaryCatalogSection("modifiers"), "modifiers");
-  assert.equal(primary.normalizePrimaryCatalogSection("drinks"), "drinks");
+  assert.equal(primary.normalizePrimaryCatalogSection("drinks"), null);
   assert.equal(primary.normalizePrimaryCatalogSection("catalog-v3"), null);
 });
 
@@ -202,11 +202,12 @@ test("popup Close and Escape remain available independently of saving guards", (
   assert.ok(close >= 0 && blocked > close);
   assert.ok(source.includes("event.key==='Escape'&&s.editor"));
 });
-test("Menu, Categories, Deals, Modifiers and Drinks tabs route to the primary catalog editor", () => {
-  assert.match(app, /\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(app, /const pageId=\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\?"menu":p/);
-  assert.match(app, /drinks:"Drinks & volumes"/);
-  assert.match(html, /data-page="drinks"[^>]*>.*Drinks & volumes/);
+test("Menu, Categories, Deals and Modifiers route through the primary editor; Catalog V3 stays separate", () => {
+  assert.match(app, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
+  assert.match(app, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
+  assert.doesNotMatch(app, /drinks:"Drinks & volumes"|data-page="drinks"/);
+  assert.doesNotMatch(html, /data-page="drinks"|Drinks & volumes/);
   assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(app, /openPrimaryCatalog\(page\)/);
 });
@@ -230,10 +231,11 @@ test("Admin boot does not require removed legacy catalog form controls", () => {
   }
 });
 
-test("changing primary catalog sections preserves an open unsaved editor after normalizing the section", () => {
-  assert.match(source, /const section=normalizePrimaryCatalogSection\(page\)/);
+test("open catalog editors prevent navigation before the active Admin page changes", () => {
+  assert.match(source, /canSwitch:\(page\)=>!s\.editor\|\|normalizePrimaryCatalogSection\(page\)===s\.page/);
   assert.match(source, /if\(section===s\.page\)return false/);
-  assert.match(source, /if\(s\.editor\)throw Error\('Save or close the current catalog editor before switching sections/);
+  assert.match(app, /if\(S\.primaryCatalogMounted&&S\.primaryCatalogWorkspace&&!S\.primaryCatalogWorkspace\.canSwitch\(p\)\)/);
+  assert.ok(app.indexOf("!S.primaryCatalogWorkspace.canSwitch(p)") < app.indexOf('document.querySelectorAll(".nav-item").forEach'));
   assert.match(app, /const changed=S\.primaryCatalogWorkspace\.showPage\(root,page\);\s*if\(changed\)await S\.primaryCatalogWorkspace\.refresh\(\)/);
 });
 test("modifier group definitions preserve Flame Chick selection and option pricing rules", () => {
@@ -460,51 +462,69 @@ test("opening another item and paging cannot replace an unsaved editor", () => {
   assert.match(source, /Save or close the open modifier editor before changing products/);
 });
 
-test("drink option metadata normalizes to an exact linked variant without inventing a separate price", () => {
-  const product = { id, variants: [{ id: variantId, size_label: "1.5 L", price: 220 }] };
-  const draft = primary.normalizeDrinkOptionDraft({
-    product_variant_id: variantId, display_name: "  1.5 L  ", display_name_ur: "",
-    volume_key: " 1_5l ", volume_ml: "1500", is_active: true, sort_order: 2
-  }, [product]);
-  assert.deepEqual(draft, {
-    product_variant_id: variantId, display_name: "1.5 L", display_name_ur: null,
-    volume_key: "1_5L", volume_ml: 1500, is_active: true, sort_order: 2
+test("beverage volume and size are represented as product variants with variant-level prices", () => {
+  const draft = primary.normalizeProductDraft({
+    category_id: id,
+    name_en: "Cold Drink",
+    name_ur: "",
+    description_en: "",
+    description_ur: "",
+    sort_order: 1,
+    featured: false,
+    is_active: true,
+    is_available: true,
+    variants: [
+      { size_key: "REGULAR", size_label: "Regular", variant_kind: "volume", price: "120", is_standalone_sellable: true, is_active: true, is_available: true },
+      { size_key: "1_5L", size_label: "1.5 L", variant_kind: "volume", price: "250", is_standalone_sellable: true, is_active: true, is_available: true }
+    ]
   });
-  assert.equal("price" in draft, false);
-  assert.equal(primary.verifyDrinkOptionReadback({
-    id: "33333333-3333-4333-8333-333333333333", ...draft
-  }, draft), true);
-  assert.throws(() => primary.normalizeDrinkOptionDraft({
-    product_variant_id: variantId, display_name: "Size", volume_key: "bad key",
-    is_active: true, sort_order: 0
-  }, [product]), /volume key/i);
-  assert.throws(() => primary.normalizeDrinkOptionDraft({
-    product_variant_id: variantId, display_name: "Size", volume_key: "SIZE",
-    volume_ml: "1500.5", is_active: true, sort_order: 0
-  }, [product]), /positive whole number/i);
-  assert.throws(() => primary.normalizeDrinkOptionDraft({
-    product_variant_id: "44444444-4444-4444-8444-444444444444", display_name: "Size",
-    volume_key: "SIZE", is_active: true, sort_order: 0
-  }, [product]), /not in the loaded product catalog/i);
-  const existing = {
-    id: "44444444-4444-4444-8444-444444444444",
-    product_variant_id: "55555555-5555-4555-8555-555555555555"
-  };
-  const unchanged = primary.normalizeDrinkOptionDraft({
-    id: existing.id, product_variant_id: existing.product_variant_id,
-    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
-    is_active: true, sort_order: 2
-  }, [], existing);
-  assert.equal(unchanged.product_variant_id, existing.product_variant_id);
-  assert.throws(() => primary.normalizeDrinkOptionDraft({
-    id: existing.id, product_variant_id: variantId,
-    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
-    is_active: true, sort_order: 2
-  }, [], existing), /not in the loaded product catalog/i);
-  assert.throws(() => primary.normalizeDrinkOptionDraft({
-    id: "bad-id", product_variant_id: variantId, display_name: "1.5 L",
-    volume_key: "1_5L", is_active: true, sort_order: 2
-  }, [product]), /Drink option ID is invalid/i);
+  assert.equal(draft.variants.length, 2);
+  assert.equal(draft.variants[0].variant_kind, "volume");
+  assert.equal(draft.variants[0].price, 120);
+  assert.equal(draft.variants[1].size_label, "1.5 L");
+  assert.equal(draft.variants[1].price, 250);
+  assert.equal("volume_ml" in draft.variants[1], false);
+  assert.doesNotMatch(source, /function drinkOptionForm\(|data-page="drinks"|normalizeDrinkOptionDraft/);
+  assert.match(source, /Volume \/ drink size/);
+});
+
+test("deal variant linkage uses membership in the selected product rather than a redundant nested product_id field", () => {
+  const product = { id, variants: [{ id: variantId, is_active: true }] };
+  assert.equal(primary.isVariantLinkedToProduct(product, product.variants[0]), true);
+  assert.equal(primary.isVariantLinkedToProduct(product, { id: variantId, product_id: id }), false);
+  assert.equal(primary.isVariantLinkedToProduct({ id, variants: [] }, { id: variantId }), false);
+});
+
+test("title-only deal edits preserve all included groups, quantities and exact variants", () => {
+  const current = [
+    { group_id: "group-a", display_name: "The Injector", quantity: 1, allow_repeat_option: false, max_units_per_option: null,
+      options: [{ product_id: id, product_variant_id: variantId, option_id: "option-a" }] },
+    { group_id: "group-b", display_name: "Cold Drink", quantity: 1, allow_repeat_option: false, max_units_per_option: null,
+      options: [{ product_id: id, product_variant_id: "33333333-3333-4333-8333-333333333333", option_id: "option-b" }] }
+  ];
+  const submitted = current.map(group => ({
+    group_id: group.group_id, display_name: group.display_name, quantity: group.quantity,
+    allow_repeat_option: group.allow_repeat_option, max_units_per_option: group.max_units_per_option,
+    options: group.options.map(({ product_id, product_variant_id }) => ({ product_id, product_variant_id }))
+  }));
+  assert.equal(primary.sameFixedDealComponents(current, submitted), true);
+  assert.equal(primary.sameFixedDealComponents(current, submitted.slice(0, 1)), false);
+  const renamed = submitted.map(group => ({ ...group }));
+  renamed[0] = { ...renamed[0], display_name: "Renamed item" };
+  assert.equal(primary.sameFixedDealComponents(current, renamed), false);
+  const changedVariant = submitted.map(group => ({ ...group, options: group.options.map(x => ({ ...x })) }));
+  changedVariant[0].options[0].product_variant_id = "44444444-4444-4444-8444-444444444444";
+  assert.equal(primary.sameFixedDealComponents(current, changedVariant), false);
+});
+
+test("branch editor renders with guarded controls and recoverable loading state", () => {
+  assert.match(source, /const controlsDisabled=true/);
+  assert.match(source, /data-branch-include/);
+  assert.match(source, /const row=event\.target\.closest\('\[data-branch-row\]'\),disabled=!event\.target\.checked\|\|row\.dataset\.branchActive!=='true'/);
+  assert.doesNotMatch(source, /!included/);
+  assert.match(source, /finally\{\s*s\.branchLoadingProductId=null;\s*render\(\);\s*\}/);
+  assert.match(source, /async function saveBranchAvailability\(form\)/);
+  assert.doesNotMatch(source, /normalizeDrinkOptionDraft|saveDrinkOption/);
 });
 
 test("branch availability preserves sparse inheritance and cannot reactivate global items", () => {
