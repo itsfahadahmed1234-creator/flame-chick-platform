@@ -8,7 +8,7 @@ Focused Rider/Delivery change based on the live release branch. No Website, Admi
 - Base: `release/pos-rider-delivery-optimization-2026-11-28`
 - Feature branch: `feature/rider-heartbeat-offer-window-2026-11-29`
 - Latest CI commit: `5e2f89d9dc257a30545ad6d64e9f9d2abcf69789`
-- Draft pull request: [#12](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/12), target `release/pos-rider-delivery-optimization-2026-11-28`; GitHub reports it mergeable. It remains draft pending database-fixture rehearsal.
+- Pull request [#12](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/12) was merged into `release/pos-rider-delivery-optimization-2026-11-28` at `88af1e021f0b719e23ed08f540c637accecb25e0`; the production rollout is recorded below.
 - CI: [run 46285363565](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46285363565) — success; Node source contracts and mocked Deno Delivery API test both passed.
 
 ## Implemented on the feature branch
