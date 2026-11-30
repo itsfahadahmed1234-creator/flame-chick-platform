@@ -43,20 +43,24 @@
         <img src="assets/flame-chick-mark.svg" alt="">
         <span><b>Flame Chick</b><small>ADMIN PANEL</small></span>
       </a>
-      <div class="nav-label">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="nav-item" data-page="dashboard" disabled title="Awaiting its secure production API"><span class="nav-icon">◫</span>Dashboard</button>
-        <button class="nav-item" data-page="orders" disabled title="Awaiting its secure production API"><span class="nav-icon">▣</span>Orders</button>
-        <button class="nav-item" data-page="menu" disabled title="Awaiting its secure production API"><span class="nav-icon">▤</span>Menu & products</button>
-        <button class="nav-item" data-page="categories" disabled title="Awaiting its secure production API"><span class="nav-icon">▦</span>Categories</button>
-        <button class="nav-item" data-page="deals" disabled title="Awaiting its secure production API"><span class="nav-icon">✳</span>Deals & offers</button>
-        <button class="nav-item" data-page="modifiers" disabled title="Awaiting its secure production API"><span class="nav-icon">✚</span>Extras, toppings & sauces</button>
-        <button class="nav-item" data-page="drinks" disabled title="Available to verified Admin and Owner accounts"><span class="nav-icon">◉</span>Drinks & volumes</button>
+        <div class="nav-label">OVERVIEW</div>
+        <button class="nav-item" data-page="dashboard"><span class="nav-icon">◫</span>Dashboard</button>
+
+        <div class="nav-label">MENU MANAGEMENT</div>
+        <button class="nav-item" data-page="menu"><span class="nav-icon">▤</span>Menu & products</button>
+        <button class="nav-item" data-page="categories"><span class="nav-icon">▦</span>Categories</button>
+        <button class="nav-item" data-page="modifiers"><span class="nav-icon">✚</span>Extras, toppings & sauces</button>
+        <button class="nav-item" data-page="deals"><span class="nav-icon">✳</span>Deals & offers</button>
+
+        <div class="nav-label">OPERATIONS</div>
         <button class="nav-item" data-page="delivery"><span class="nav-icon">⌁</span>Delivery areas</button>
+
+        <div class="nav-label">TEAM</div>
         <button class="nav-item active" data-page="staff"><span class="nav-icon">♙</span>Staff & riders</button>
-        <button class="nav-item" data-page="catalog-v3" disabled title="Available to verified Admin and Owner accounts"><span class="nav-icon">▦</span>Catalog V3 draft</button>
-        <button class="nav-item" data-page="media" disabled title="Awaiting its secure production API"><span class="nav-icon">▧</span>Website images</button>
-        <button class="nav-item" data-page="settings" disabled title="Awaiting its secure production API"><span class="nav-icon">⚙</span>Website settings</button>
+
+        <div class="nav-label">ADVANCED</div>
+        <button class="nav-item" data-page="catalog-v3" title="Separate advanced catalog draft workspace"><span class="nav-icon">▦</span>Catalog V3 draft</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="backend-state"><span class="state-dot"></span><div><b>Verifying staff access</b><small>Supabase Auth · Staff Admin API</small></div></div>
