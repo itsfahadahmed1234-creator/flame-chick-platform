@@ -742,7 +742,7 @@ async function readOrderHistory(branchId:string,limit:number,filters:{source?:st
   const pageSize=Math.max(1,Math.min(Math.trunc(limit)||15,15));
   const query=new URLSearchParams();
   // Summary only: no item/modifier/component/task nesting on a History list request.
-  query.set("select","id,branch_id,order_number,local_order_id,source,fulfillment_type,status,customer_name,customer_phone,delivery_address,delivery_area_name_snapshot,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,delivery_fee_waived,delivery_fee_before_waiver,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,placed_at,created_at,updated_at");
+  query.set("select","id,branch_id,order_number,local_order_id,local_revision,source,fulfillment_type,status,customer_name,customer_phone,delivery_address,delivery_area_name_snapshot,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,delivery_fee_waived,delivery_fee_before_waiver,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,placed_at,created_at,updated_at");
   query.set("branch_id","eq."+branchId);
   if(filters.source){
     if(!["pos","website"].includes(filters.source))return {ok:false as const,status:400,body:{ok:false,error:{code:"HISTORY_SOURCE_INVALID",message:"Choose POS, Website or All orders."}}};
