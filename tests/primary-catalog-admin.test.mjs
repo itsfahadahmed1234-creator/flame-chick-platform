@@ -215,6 +215,7 @@ test("Menu, Categories, Deals and Modifiers route through the primary editor; Ca
 test("primary editor contains no direct PostgREST table CRUD or publication actions", () => {
   assert.doesNotMatch(source, /\bdb\s*\(/);
   assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
+  assert.match(source, /not automatically live/);
   assert.match(source, /request\(action,payload,true\)/);
   assert.match(app, /expected_revision:S\.catalogV3Revision/);
   assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
