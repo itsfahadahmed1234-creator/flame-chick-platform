@@ -1311,7 +1311,7 @@
         const image=mediaClient&&p.image_current_path?mediaClient.publicUrl(p.image_current_path):null;
         return '<tr><td><div class="fcv3-product-cell">'+(image?'<img src="'+esc(image)+'" alt="" loading="lazy">':'<span class="fcv3-thumb">✦</span>')+'<div><strong>'+esc(p.name_en)+'</strong><small>'+esc(p.name_ur||'')+'</small><small>'+esc(p.description_en||'')+'</small></div></div></td>'+
           '<td>'+esc(categoryLabel(p.category_id))+(p.subcategory_id?'<small>'+esc(s.subcategories.find(x=>x.id===p.subcategory_id)?.name_en||'')+'</small>':'')+'</td>'+
-          '<td>'+(standalone.length?esc(standalone.map(v=>cash(v.price)+' ('+v.size_label+')').join(', ')):'—')+(dealOnly.length?'<small>'+dealOnly.length+' deal-only variant(s)</small>':'')+'</td>'+
+          '<td>'+(standalone.length?esc(standalone.length===1?cash(standalone[0].price):standalone.map(v=>v.size_label+' · '+cash(v.price)).join(' / ')):'—')+(dealOnly.length?'<small>'+dealOnly.length+' deal-only variant(s)</small>':'')+'</td>'+
           '<td>'+(p.is_active?(p.is_available?'Active':'Unavailable'):'Archived')+'</td><td><div class="fcv3-card-actions"><button class="fcv3-button" data-action="product-edit" data-id="'+esc(p.id)+'">Edit</button><button class="fcv3-button" data-action="product-branches" data-id="'+esc(p.id)+'"'+(s.branchLoadingProductId===p.id?' disabled':'')+'>Branches</button></div></td></tr>';
       }).join('');
       const categoryRows=menuCategories.map(c=>{
@@ -1683,8 +1683,32 @@
            else if(a==='product-add')openProduct(null);
           else if(a==='product-edit')openProduct(s.products.find(p=>p.id===b.dataset.id));
           else if(a==='deal-add')openDeal();
-          else if(a==='variant-add'){if(!s.editor.product)s.editor.product={variants:[]};s.editor.product.variants=s.editor.product.variants||[];s.editor.product.variants.push({size_key:'OPTION_'+(s.editor.product.variants.length+1),size_label:'Option '+(s.editor.product.variants.length+1),price:'',variant_kind:'standard',is_standalone_sellable:true,is_active:true,is_available:true});render();}
-          else if(a==='variant-remove'){b.closest('[data-variant-row]')?.remove();}
+          else if(a==='variant-add'){
+             const form=el.querySelector('form[data-form="product"]');
+             if(!form)throw Error('Open a product before adding a customer choice.');
+             const current=readVariantRows(form),used=new Set(current.map(row=>row.size_key));
+             let next=1;while(used.has('OPTION_'+next))next++;
+             if(!s.editor.product)s.editor.product={};
+             s.editor.product.variants=[...current,{size_key:'OPTION_'+next,size_label:'Option '+(current.length+1),price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
+             render();
+           }
+           else if(a==='variant-remove'){
+             const form=el.querySelector('form[data-form="product"]'),current=readVariantRows(form),row=b.closest('[data-variant-row]');
+             const index=Array.from(form.querySelectorAll('[data-variant-row]')).indexOf(row);
+             if(index<0)throw Error('The selected option could not be found.');
+             if(current.length<=1)throw Error('A product needs one default sale option. Rename it or archive the product instead.');
+             current.splice(index,1);s.editor.product=s.editor.product||{};s.editor.product.variants=current;render();
+           }
+           else if(a==='schedule-window-add'){
+             const target=el.querySelector('[data-schedule-windows]');if(!target)throw Error('Open a deal before adding a weekly period.');
+             target.insertAdjacentHTML('beforeend',scheduleWeeklyRow({days:[],local_start:'',local_end:'',is_all_day:false,effective_from:'',effective_to:''}));
+           }
+           else if(a==='schedule-oneoff-add'){
+             const target=el.querySelector('[data-schedule-oneoffs]');if(!target)throw Error('Open a deal before adding a one-time period.');
+             target.insertAdjacentHTML('beforeend',scheduleOneOffRow({}));
+           }
+           else if(a==='schedule-window-remove'){b.closest('[data-schedule-window]')?.remove();}
+           else if(a==='schedule-oneoff-remove'){b.closest('[data-schedule-oneoff]')?.remove();}
           else if(a==='component-add'){
              const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
              s.components.push({display_name:'',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]});render();
@@ -1755,6 +1779,8 @@
         }
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
+        if(event.target.matches('[name="schedule_enabled"]')){const content=el.querySelector('[data-schedule-content]');if(content)content.hidden=!event.target.checked;}
+        if(event.target.matches('[data-field="is_all_day"]')){const row=event.target.closest('[data-schedule-window]');row.querySelector('[data-field="local_start"]').disabled=event.target.checked;row.querySelector('[data-field="local_end"]').disabled=event.target.checked;}
       };
       el.oninput=event=>{
         if(event.target.closest('form[data-form]')&&s.error){
