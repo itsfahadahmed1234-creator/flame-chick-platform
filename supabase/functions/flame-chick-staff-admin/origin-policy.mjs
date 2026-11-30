@@ -26,7 +26,8 @@ export const PREVIEW_STAFF_ADMIN_ORIGINS = Object.freeze([
   "https://flame-chick-admin-production-git-work-product-0d7cc4-fahad-7455.vercel.app",
   "https://578c1225.flamechickadmin.pages.dev",
   "https://3cfbca27.flamechickadmin.pages.dev",
-  "https://00c5728b.flamechickadmin.pages.dev"
+  "https://00c5728b.flamechickadmin.pages.dev",
+  "https://work-admin-product-variant-d.flamechickadmin.pages.dev"
 ]);
 
 /**
