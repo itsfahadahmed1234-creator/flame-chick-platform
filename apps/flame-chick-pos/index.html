@@ -1286,6 +1286,69 @@ html,body{background:var(--bg);overflow:hidden}
 .order-sound-controls input{width:16px;min-height:16px;accent-color:var(--brand)}
 </style>
 
+<style id="pos-online-orders-toolbar-layout">
+/* Keep the existing global navigation dimensions intact. Only compact the
+   Online Orders page controls and let the kanban begin directly underneath. */
+.orders-page{padding-top:6px!important}
+.orders-page .orders-toolbar-row{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  width:100%;
+  min-height:30px;
+  height:30px;
+  margin:0 0 5px;
+  padding:0 2px;
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+}
+.orders-page .orders-tools{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:6px;
+  margin-left:auto;
+}
+.orders-meta-live-region{
+  position:absolute!important;
+  width:1px!important;
+  height:1px!important;
+  padding:0!important;
+  margin:-1px!important;
+  overflow:hidden!important;
+  clip:rect(0,0,0,0)!important;
+  white-space:nowrap!important;
+  border:0!important;
+}
+@media(min-width:901px) and (max-width:1499px){
+  .orders-page .kanban{min-height:calc(100dvh - 110px)}
+  .orders-page .kanban-col{
+    height:calc(100dvh - 110px);
+    max-height:calc(100dvh - 110px);
+  }
+}
+@media(min-width:1500px){
+  .orders-page{padding:6px clamp(18px,1.15vw,30px) 22px!important}
+  .orders-page .kanban{min-height:calc(100dvh - 112px)}
+  .orders-page .kanban-col{
+    height:calc(100dvh - 112px);
+    max-height:calc(100dvh - 112px);
+  }
+}
+@media(max-width:900px){
+  .orders-page{padding-top:4px!important}
+  .orders-page .orders-toolbar-row{
+    min-height:28px;
+    height:28px;
+    margin-bottom:6px;
+  }
+}
+@media(max-width:600px){
+  .orders-page .orders-toolbar-row{padding-right:1px}
+}
+</style>
 </head>
 <body>
 <div class="app">
@@ -1411,7 +1474,7 @@ html,body{background:var(--bg);overflow:hidden}
     </div>
   </div>
 </aside></div></section>
-<section id="ordersPage" class="page orders-page"><div class="orders-header"><div><h2>Online Orders</h2><p id="ordersMeta">Delivery orders only · Website and POS</p></div><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div></div><div id="kanban" class="kanban"></div></section>
+<section id="ordersPage" class="page orders-page"><div class="orders-toolbar-row" role="group" aria-label="Online order connection controls"><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div><span id="ordersMeta" class="orders-meta-live-region" aria-live="polite">Delivery orders only · Website and POS</span></div><div id="kanban" class="kanban"></div></section>
 <section id="historyPage" class="page history-page">
   <div class="history-modal history-workspace">
     <div class="history-head"><div><h3>Order History</h3><p>POS sales and website orders in one searchable history.</p></div><button class="btn history-back-btn" id="historyBackBtn" type="button">Back to POS</button></div>

@@ -89,23 +89,32 @@ test('arrival chime stays silent unless the audio context is running', () => {
   assert.equal(ctx.oscillators.length, 0);
 });
 
-test('Online Orders uses a compact top-right status light and icon refresh control', () => {
-  assert.match(source, /id="inboxLiveStatus" data-state="unknown"/);
-  assert.match(source, /id="refreshInboxBtn"[^>]*aria-label="Refresh online orders"/);
-  assert.match(source, /class="refresh-glyph" aria-hidden="true">↻/);
-  assert.match(source, /\.inbox-live\[data-state="connected"\] \.mini-dot\{background:#16a34a/);
-  assert.match(source, /\.inbox-live\[data-state="refreshing"\].*background:#eab308/);
-  assert.match(source, /\.inbox-live\[data-state="offline"\].*background:#dc2626/);
-  assert.match(source, /\.orders-tools\{display:flex;align-items:center;justify-content:flex-end/);
-  assert.doesNotMatch(source, /Realtime active · event-driven updates/);
-  assert.doesNotMatch(source, /Connected · manual refresh available/);
+test('Online Orders removes the boxed title strip and places status controls in a right-aligned toolbar', () => {
+  const section = source.slice(source.indexOf('<section id="ordersPage"'), source.indexOf('<section id="historyPage"'));
+  assert.ok(section.includes('class="orders-toolbar-row"'));
+  assert.ok(section.includes('id="inboxLiveStatus" data-state="unknown"'));
+  assert.ok(section.includes('id="refreshInboxBtn"'));
+  assert.ok(section.includes('class="refresh-glyph" aria-hidden="true">↻'));
+  assert.ok(section.includes('id="ordersMeta" class="orders-meta-live-region"'));
+  assert.equal(section.includes('<h2>Online Orders'), false);
+  assert.equal(section.includes('class="orders-header"'), false);
+  assert.ok(source.includes('.orders-page .orders-toolbar-row{'));
+  assert.ok(source.includes('.inbox-live[data-state="connected"] .mini-dot{background:#16a34a'));
+  assert.ok(source.includes('.inbox-live[data-state="refreshing"] .mini-dot,.inbox-live[data-state="fallback"] .mini-dot{background:#eab308'));
+  assert.ok(source.includes('.inbox-live[data-state="offline"] .mini-dot,.inbox-live[data-state="error"] .mini-dot{background:#dc2626'));
+  assert.ok(source.includes('.orders-page .orders-tools{'));
+  assert.equal(source.includes('Realtime active · event-driven updates'), false);
+  assert.equal(source.includes('Connected · manual refresh available'), false);
 });
 
-test('Online Orders header height is reclaimed for the three desktop columns', () => {
-  assert.match(source, /\.orders-header\{align-items:center;gap:8px;margin-bottom:6px\}/);
-  assert.match(source, /\.kanban-col\{height:calc\(100dvh - 132px\);max-height:calc\(100dvh - 132px\)\}/);
-  assert.match(source, /\.kanban-col\{height:calc\(100dvh - 140px\);max-height:calc\(100dvh - 140px\)\}/);
-  assert.match(source, /@media\(max-width:600px\)[\s\S]*?\.orders-page\{padding-top:8px\}/);
+test('the existing top navigation height is unchanged while order columns move upward', () => {
+  assert.ok(source.includes('.top{height:68px'));
+  assert.ok(source.includes('.orders-page .orders-toolbar-row{'));
+  assert.ok(source.includes('height:30px;'));
+  assert.ok(source.includes('.orders-page .kanban-col{'));
+  assert.ok(source.includes('height:calc(100dvh - 112px)'));
+  assert.ok(source.includes('height:calc(100dvh - 110px)'));
+  assert.ok(source.includes('height:28px;'));
 });
 
 test('connection indicator has distinct states and the refresh control exposes busy state', () => {
