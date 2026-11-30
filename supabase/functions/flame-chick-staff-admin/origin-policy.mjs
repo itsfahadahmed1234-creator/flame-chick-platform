@@ -17,12 +17,14 @@ export const RIDER_INVITATION_REDIRECT = CLOUDFLARE_PRODUCTION_RIDER_ORIGIN + RI
 export const PRODUCTION_STAFF_ADMIN_ORIGIN = "https://flamechicadmin.vercel.app";
 
 /**
- * Exact current Admin preview hosts only. Do not wildcard Vercel domains.
+ * Exact current Admin preview hosts only. Do not wildcard preview domains.
+ * Remove the one-off Pages deployment hostname when this preview is retired.
  */
 export const PREVIEW_STAFF_ADMIN_ORIGINS = Object.freeze([
   "https://flame-chick-admin-production-fxdrq9od9-fahad-7455.vercel.app",
   "https://flame-chick-admin-production-q58bg0vac-fahad-7455.vercel.app",
-  "https://flame-chick-admin-production-git-work-product-0d7cc4-fahad-7455.vercel.app"
+  "https://flame-chick-admin-production-git-work-product-0d7cc4-fahad-7455.vercel.app",
+  "https://578c1225.flamechickadmin.pages.dev"
 ]);
 
 /**

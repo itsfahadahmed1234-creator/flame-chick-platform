@@ -11,6 +11,7 @@ const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
 const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
+const drinkBranchMigration = readFileSync("supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
@@ -21,6 +22,7 @@ test("primary catalog accepts the Menu navigation alias and normalizes it to Pro
   assert.equal(primary.normalizePrimaryCatalogSection("categories"), "categories");
   assert.equal(primary.normalizePrimaryCatalogSection("deals"), "deals");
   assert.equal(primary.normalizePrimaryCatalogSection("modifiers"), "modifiers");
+  assert.equal(primary.normalizePrimaryCatalogSection("drinks"), "drinks");
   assert.equal(primary.normalizePrimaryCatalogSection("catalog-v3"), null);
 });
 
@@ -200,9 +202,11 @@ test("popup Close and Escape remain available independently of saving guards", (
   assert.ok(close >= 0 && blocked > close);
   assert.ok(source.includes("event.key==='Escape'&&s.editor"));
 });
-test("main Menu, Categories and Deals tabs route to the primary catalog editor", () => {
-  assert.match(app, /\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(app, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+test("Menu, Categories, Deals, Modifiers and Drinks tabs route to the primary catalog editor", () => {
+  assert.match(app, /\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /const pageId=\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\?"menu":p/);
+  assert.match(app, /drinks:"Drinks & volumes"/);
+  assert.match(html, /data-page="drinks"[^>]*>.*Drinks & volumes/);
   assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(app, /openPrimaryCatalog\(page\)/);
 });
@@ -393,7 +397,7 @@ test("modifier actions map to the existing finite authenticated RPC command allo
 
 test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
   assert.match(app, /modifiers:"Extras, toppings & sauces"/);
-  assert.match(app, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(app, /if\(\["menu","categories","deals","modifiers","drinks"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
   assert.match(source, /page==='modifiers'/);
   assert.match(source, /function normalizePrimaryCatalogSection\(page\)/);
@@ -454,4 +458,156 @@ test("opening another item and paging cannot replace an unsaved editor", () => {
   assert.match(source, /Save or close the open editor before refreshing/);
   assert.match(source, /Save or close the open editor before loading another page/);
   assert.match(source, /Save or close the open modifier editor before changing products/);
+});
+
+test("drink option metadata normalizes to an exact linked variant without inventing a separate price", () => {
+  const product = { id, variants: [{ id: variantId, size_label: "1.5 L", price: 220 }] };
+  const draft = primary.normalizeDrinkOptionDraft({
+    product_variant_id: variantId, display_name: "  1.5 L  ", display_name_ur: "",
+    volume_key: " 1_5l ", volume_ml: "1500", is_active: true, sort_order: 2
+  }, [product]);
+  assert.deepEqual(draft, {
+    product_variant_id: variantId, display_name: "1.5 L", display_name_ur: null,
+    volume_key: "1_5L", volume_ml: 1500, is_active: true, sort_order: 2
+  });
+  assert.equal("price" in draft, false);
+  assert.equal(primary.verifyDrinkOptionReadback({
+    id: "33333333-3333-4333-8333-333333333333", ...draft
+  }, draft), true);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    product_variant_id: variantId, display_name: "Size", volume_key: "bad key",
+    is_active: true, sort_order: 0
+  }, [product]), /volume key/i);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    product_variant_id: variantId, display_name: "Size", volume_key: "SIZE",
+    volume_ml: "1500.5", is_active: true, sort_order: 0
+  }, [product]), /positive whole number/i);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    product_variant_id: "44444444-4444-4444-8444-444444444444", display_name: "Size",
+    volume_key: "SIZE", is_active: true, sort_order: 0
+  }, [product]), /not in the loaded product catalog/i);
+  const existing = {
+    id: "44444444-4444-4444-8444-444444444444",
+    product_variant_id: "55555555-5555-4555-8555-555555555555"
+  };
+  const unchanged = primary.normalizeDrinkOptionDraft({
+    id: existing.id, product_variant_id: existing.product_variant_id,
+    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
+    is_active: true, sort_order: 2
+  }, [], existing);
+  assert.equal(unchanged.product_variant_id, existing.product_variant_id);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    id: existing.id, product_variant_id: variantId,
+    display_name: "1.5 L", volume_key: "1_5L", volume_ml: 1500,
+    is_active: true, sort_order: 2
+  }, [], existing), /not in the loaded product catalog/i);
+  assert.throws(() => primary.normalizeDrinkOptionDraft({
+    id: "bad-id", product_variant_id: variantId, display_name: "1.5 L",
+    volume_key: "1_5L", is_active: true, sort_order: 2
+  }, [product]), /Drink option ID is invalid/i);
+});
+
+test("branch availability preserves sparse inheritance and cannot reactivate global items", () => {
+  const product = { id, is_active: true, is_available: true, variants: [
+    { id: variantId, size_label: "Regular", is_active: true, is_available: true },
+    { id: "33333333-3333-4333-8333-333333333333", size_label: "Large", is_active: false, is_available: false }
+  ] };
+  const branches = [
+    { id: "44444444-4444-4444-8444-444444444444", name: "Main", is_active: true,
+      product_available: false, variants: [
+        { product_variant_id: variantId, is_available: null },
+        { product_variant_id: product.variants[1].id, is_available: null }
+      ] },
+    { id: "55555555-5555-4555-8555-555555555555", name: "Closed", is_active: false,
+      product_available: null, variants: [
+        { product_variant_id: variantId, is_available: null },
+        { product_variant_id: product.variants[1].id, is_available: null }
+      ] }
+  ];
+  const payload = primary.normalizeBranchAvailabilityDraft(id, product, branches);
+  assert.equal(payload.branches.length, 2);
+  assert.equal(payload.branches[0].product_available, false);
+  assert.equal(payload.branches[0].variants[0].is_available, null);
+  assert.equal(payload.branches[1].product_available, null);
+  assert.equal(primary.verifyBranchAvailabilityReadback({ branches: [
+    { id: branches[0].id, product_override: false, variants: [
+      { id: variantId, override: null }, { id: product.variants[1].id, override: null }
+    ] },
+    { id: branches[1].id, product_override: null, variants: [
+      { id: variantId, override: null }, { id: product.variants[1].id, override: null }
+    ] }
+  ] }, payload), true);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
+    { ...branches[0], variants: branches[0].variants.slice(0, 1) }
+  ]), /Every variant must be included/i);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
+    { ...branches[1], product_available: false }
+  ]), /Inactive branches can only inherit/i);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, { ...product, is_available: false }, [
+    { ...branches[0], product_available: true }
+  ]), /cannot make a globally inactive or unavailable product available/i);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
+    { ...branches[0], variants: [
+      { product_variant_id: variantId, is_available: null },
+      { product_variant_id: product.variants[1].id, is_available: true }
+    ] }
+  ]), /cannot reactivate a globally inactive or unavailable variant/i);
+  assert.throws(() => primary.normalizeBranchAvailabilityDraft(id, product, [
+    { ...branches[0], product_available: false, variants: [
+      { product_variant_id: variantId, is_available: true },
+      { product_variant_id: product.variants[1].id, is_available: null }
+    ] }
+  ]), /cannot be available while the whole product is unavailable/i);
+});
+
+test("drink and branch editors remain in the primary Admin catalog and avoid generic table access", () => {
+  assert.equal(primary.READ.drinkOptions, "catalog_drink_options_list");
+  assert.equal(primary.READ.productBranchAvailability, "catalog_product_branch_availability_read");
+  assert.equal(primary.WRITE.drinkOption, "catalog_drink_option_upsert");
+  assert.equal(primary.WRITE.productBranchAvailability, "catalog_product_branch_availability_upsert");
+  assert.match(source, /function drinkOptionForm\(/);
+  assert.match(source, /function productBranchAvailabilityForm\(/);
+  assert.match(source, /data-action="product-branches"/);
+  assert.match(source, /Prices remain on product variants/);
+  assert.match(source, /Use global default/);
+  assert.match(source, /Include this branch in the save/);
+  assert.match(source, /Reset inactive branch overrides/);
+  assert.match(source, /include:!!row\.querySelector\('\[data-branch-include\]'\)\?\.checked/);
+  assert.match(source, /product_name_en/);
+  assert.match(source, /variant_price/);
+  assert.doesNotMatch(source, /\bdb\s*\(/);
+});
+
+test("drink and branch SQL commands are Admin/Owner guarded, revisioned, idempotent and audited", () => {
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_actor\(\)/);
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_admin_aux_command_context/);
+  assert.match(drinkBranchMigration, /app_private\.flame_chick_catalog_command_finish/);
+  assert.match(drinkBranchMigration, /SECURITY DEFINER\s+SET search_path = ''/);
+  assert.match(drinkBranchMigration, /REVOKE ALL ON FUNCTION public\.flame_chick_catalog_drink_option_upsert/);
+  assert.match(drinkBranchMigration, /REVOKE ALL ON FUNCTION public\.flame_chick_catalog_product_branch_availability_upsert/);
+  assert.match(drinkBranchMigration, /BRANCH_AVAILABILITY_VARIANT_COUNT_INVALID/);
+  assert.match(drinkBranchMigration, /DRINK_OPTION_PRODUCT_VARIANT_REQUIRED/);
+  assert.match(drinkBranchMigration, /variant_price/);
+  assert.doesNotMatch(drinkBranchMigration, /CREATE TABLE public\./);
+  assert.doesNotMatch(drinkBranchMigration, /INSERT INTO public\.(products|product_variants)\s*\(/);
+  assert.doesNotMatch(drinkBranchMigration, /GRANT\s+[^;]+\s+TO\s+(?:anon|service_role)/i);
+});
+
+test("branch command exposes sparse overrides and never exposes direct table grants", () => {
+  const start = drinkBranchMigration.indexOf("CREATE OR REPLACE FUNCTION app_private.flame_chick_catalog_product_branch_availability_upsert_internal");
+  const end = drinkBranchMigration.indexOf("ALTER FUNCTION app_private.flame_chick_catalog_product_branch_availability_upsert_internal", start);
+  assert.ok(start >= 0 && end > start);
+  const command = drinkBranchMigration.slice(start, end);
+  assert.match(command, /DELETE FROM public\.branch_product_availability/);
+  assert.match(command, /DELETE FROM public\.branch_variant_availability/);
+  assert.match(command, /BRANCH_AVAILABILITY_INACTIVE_BRANCH_MUST_RESET/);
+  assert.match(command, /BRANCH_PRODUCT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
+  assert.match(command, /BRANCH_VARIANT_OVERRIDE_CANNOT_REACTIVATE_GLOBAL/);
+  assert.match(command, /OR v_product_override IS FALSE/);
+  assert.match(command, /v_variant_count<>\(/);
+  for (const table of ["drink_options", "branch_product_availability", "branch_variant_availability"]) {
+    assert.match(drinkBranchMigration, new RegExp("has_table_privilege\\('anon','public\\." + table + "','SELECT'\\)"));
+    assert.match(drinkBranchMigration, new RegExp("has_table_privilege\\('authenticated','public\\." + table + "','SELECT'\\)"));
+  }
+  assert.doesNotMatch(drinkBranchMigration, /has_table_privilege\('service_role','public\./);
 });

@@ -1,3 +1,20 @@
+# CURRENT EXECUTION CHECKPOINT — 2026-11-30 — DRINK OPTIONS & BRANCH AVAILABILITY (PRODUCTION DB MIGRATION APPLIED)
+
+The drink-option metadata and product/variant branch-availability SQL migration has now been applied to Flame Chick Production (project adkrxfnawdiljhjaavnj, Mumbai, Free plan), under the user's explicit instruction to apply it so they can test.
+
+- Supabase migration version recorded: 20261130032937, name flame_chick_admin_drink_branch_commands_v1. The canonical repository migration filename is supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql.
+- Supabase apply_migration returned success. The built-in SQL preflight and verification block completed and the transaction committed.
+- Read-only post-apply checks verified four public wrappers are SECURITY INVOKER; their four app_private implementations are SECURITY DEFINER with an empty search_path; only authenticated can execute the new functions. anon and service_role cannot execute the wrappers or internal commands.
+- The three existing tables retain RLS enabled and no direct SELECT for anon or authenticated. Existing trusted service_role table SELECT is preserved.
+- Security/performance advisors ran. They returned project-wide INFO findings (RLS enabled with no policies on server-managed tables, existing unindexed foreign keys and unused indexes) and one existing warning: Leaked Password Protection disabled. The new drink-options supporting index appears unused immediately after creation, before the new editor read is exercised; no index was removed.
+- No catalog records were seeded or changed. No new RPC was called, no order/history row was altered, and no Storage object was touched.
+- Admin UI/Staff Admin changes remain isolated on work/admin-drink-options-branch-availability; no Edge Function or Pages deployment, merge or production-source branch change occurred. The production Admin screen is therefore not yet updated to expose the new workflows.
+- PostgreSQL migration application and function permission metadata are verified, but no authenticated end-to-end editor test has been run. No temporary catalog record was created for testing.
+- Absolutely no Supabase logs, log queries, Log Ingestion, drains or telemetry were accessed. Free plan retained; GST deferred.
+
+Detailed implementation and test boundaries remain in docs/handoffs/2026-11-29-admin-drink-branch-availability.md. The earlier primary editor continuation below is historical context; this checkpoint supersedes its prior claim that the migration was unapplied.
+---
+
 # CURRENT EXECUTION CHECKPOINT — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR (ISOLATED REVIEW)
 
 The main Admin Catalog Editor first implementation slice + Admin boot guard is on `work/admin-primary-catalog-editor`, latest verified commit `32e432d85afa1701b9006e8788bf9e5fc474ae85`. Admin Static Checks run [46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) passed (159 tests, 0 failures). The main Menu & Products, Categories/Subcategories and Deals & Offers navigation now uses the distinct primary catalog editor; Catalog V3 Draft remains separate. Product/category/subcategory and fixed-deal editing use existing authenticated/revisioned catalog commands. The removed legacy product-form event bindings are guarded so they cannot interrupt startup. Switching catalog sections preserves any open unsaved editor; reopening the same section does not force a refresh. Media writes are locked; modifier, drink-option metadata and branch overlays remain follow-up scope. No Production migration/data/Storage write, import/publication, Edge Function or Pages deployment occurred. Production branch and other apps remain unchanged. Read `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md` for full details and remaining gates.

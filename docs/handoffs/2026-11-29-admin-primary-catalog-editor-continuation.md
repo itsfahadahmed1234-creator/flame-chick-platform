@@ -161,3 +161,25 @@ Important already-confirmed rules include:
 - No Production migration, catalog/menu write, image Storage write/delete, publication pointer change, import, publish/rollback, Edge Function deployment, Cloudflare Pages deployment or customer Website/POS/Rider change occurred.
 - Keep the Free plan, GST deferred and absolute zero Supabase Logs/Log Ingestion access restriction unchanged.
 - Next controlled work: complete browser-level navigation/forms and isolated DB contract QA; map modifier/drink-option/branch availability contracts; complete image Storage authorization/recovery tests; then present a reviewed release plan and seek separate deployment approval. Do not deploy or seed menu data as part of this continuation.
+
+
+---
+
+## Subsequent implementation checkpoint — 2026-11-29 — Drinks & branch availability
+
+The follow-up scope previously listed as not yet implemented (drink metadata and product/variant branch overlays) is now implemented **in source only** on the isolated branch `work/admin-drink-options-branch-availability`. This supersedes the older “Remaining scope” wording above for these two items; it does not supersede any release gate.
+
+- Main Admin navigation now has a separate **Drinks & volumes** section, backed by a finite bounded drink-options read and an Admin/Owner-only upsert command.
+- Product rows include a **Branches** editor backed by bounded product/variant branch-availability read and atomic aggregate upsert commands.
+- Drink metadata links to an exact existing `product_variant_id`; it does not create a separate price column or pricing rule. Volume examples were not seeded.
+- Branch availability is a sparse override; the editor supports inherit/available/unavailable and requires explicit branch selection. Inactive branch resets require explicit selection. Global availability gates remain authoritative.
+- SQL uses existing Admin/Owner actor verification, draft revision lock, request idempotency, catalog audit finish helper, restricted wrappers and payload/row bounds. No new catalog table or menu records are created.
+- Focused test harness executed **45 tests; 45 passed, 0 failed**. This is not a Node/GitHub Actions CI run.
+- The migration remains unapplied. No PostgreSQL integration/rollback test or signed-in live browser acceptance was performed. No disposable database was available; Production was not used as an acceptance environment.
+- Production branches, databases, catalog data, Storage, Edge Function and Pages deployments remain unchanged. No Website/POS/Rider/Catalog V3 Draft changes.
+- A read-only Production permission check confirmed no direct SELECT for `anon` or `authenticated` on the three tables; existing server-side `service_role` SELECT grants are preserved. New RPC execution remains denied to `anon` and `service_role`.
+- Continue absolute zero access to Supabase Logs Explorer, `query_logs`, log APIs, Log Ingestion, drains and telemetry. Do not upgrade the Free plan. GST remains deferred.
+
+**Detailed current source and acceptance checkpoint:** [docs/handoffs/2026-11-29-admin-drink-branch-availability.md](2026-11-29-admin-drink-branch-availability.md)
+
+The next safe step is isolated PostgreSQL migration/transaction acceptance and authenticated Admin browser acceptance when a genuinely disposable database exists. Do not apply this migration to Production, merge, deploy or publish without separate approval.

@@ -11,6 +11,8 @@ test("catalog reads map only to the reviewed authenticated read RPCs", () => {
     ["catalog_categories_list", "flame_chick_catalog_draft_read", { p_entity_type: "categories", p_after_id: null, p_limit: 50 }],
     ["catalog_subcategories_list", "flame_chick_catalog_draft_read", { p_entity_type: "subcategories", p_after_id: null, p_limit: 50 }],
     ["catalog_products_list", "flame_chick_catalog_product_draft_read", { p_after_id: null, p_limit: 25 }],
+    ["catalog_drink_options_list", "flame_chick_catalog_drink_option_draft_read", { p_after_id: null, p_limit: 25 }],
+    ["catalog_product_branch_availability_read", "flame_chick_catalog_product_branch_availability_read", { p_product_id: productId }],
     ["catalog_modifier_groups_list", "flame_chick_catalog_modifier_draft_read", { p_after_id: null, p_limit: 25 }],
     ["catalog_modifier_assignments_read", "flame_chick_catalog_modifier_assignment_draft_read", { p_product_id: productId }],
     ["catalog_deal_collections_list", "flame_chick_catalog_deal_collection_read", { p_after_id: null, p_limit: 25 }],
@@ -22,7 +24,7 @@ test("catalog reads map only to the reviewed authenticated read RPCs", () => {
   ];
 
   for (const [action, rpc, args] of cases) {
-    const result = buildCatalogRpcCall({ action, ...(action === "catalog_modifier_assignments_read" ? { product_id: productId } : action === "catalog_deals_list" ? { collection_id: productId } : action === "catalog_deal_detail_read" ? { deal_id: productId } : action === "catalog_schedule_detail_read" ? { schedule_set_id: productId } : {}) });
+    const result = buildCatalogRpcCall({ action, ...(action === "catalog_modifier_assignments_read" || action === "catalog_product_branch_availability_read" ? { product_id: productId } : action === "catalog_deals_list" ? { collection_id: productId } : action === "catalog_deal_detail_read" ? { deal_id: productId } : action === "catalog_schedule_detail_read" ? { schedule_set_id: productId } : {}) });
     assert.equal(result.rpc, rpc, action);
     assert.deepEqual(result.args, args, action);
     assert.equal(result.kind, "read", action);
@@ -42,6 +44,8 @@ test("every catalog mutation requires a revision, UUID request ID and object pay
     ["catalog_deal_variant_options_upsert", "flame_chick_catalog_deal_variant_options_upsert"],
     ["catalog_deal_schedule_assignment_upsert", "flame_chick_catalog_deal_schedule_assignment_upsert"],
     ["catalog_deal_branch_availability_upsert", "flame_chick_catalog_deal_branch_availability_upsert"],
+    ["catalog_drink_option_upsert", "flame_chick_catalog_drink_option_upsert"],
+    ["catalog_product_branch_availability_upsert", "flame_chick_catalog_product_branch_availability_upsert"],
     ["catalog_schedule_set_upsert", "flame_chick_catalog_schedule_set_upsert"]
   ];
 
@@ -123,4 +127,12 @@ test("catalog action source uses a finite route map and user JWT, never the serv
   assert.match(helper, /const READ_ACTIONS = Object\.freeze/);
   assert.doesNotMatch(helper, /service_role|SECRET_KEY|SUPABASE_SECRET/);
   assert.doesNotMatch(source.match(/async function catalogRpc[\s\S]*?\n\}/)?.[0] ?? "", /SECRET_KEY|SERVICE_ROLE/);
+});
+
+test("branch availability read accepts only a product UUID and maps to its reviewed RPC", () => {
+  const result = buildCatalogRpcCall({ action: "catalog_product_branch_availability_read", product_id: productId });
+  assert.equal(result.rpc, "flame_chick_catalog_product_branch_availability_read");
+  assert.deepEqual(result.args, { p_product_id: productId });
+  assert.equal(result.kind, "read");
+  assert.throws(() => buildCatalogRpcCall({ action: "catalog_product_branch_availability_read", product_id: productId, branch_id: productId }), /catalog request is invalid/i);
 });
