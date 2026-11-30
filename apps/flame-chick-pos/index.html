@@ -5526,9 +5526,14 @@ async function reconcileLocalHistoryOrders(serverRows){
     if(!local)continue;
     const localRevision=Number(local.localRevision)||1;
     if(localRevision>serverRevision||local.pendingPayment)continue;
-    const latest=await get(STORES.orders,local.localOrderId);
-    if(!latest||latest.pendingPayment||String(latest.syncOrderId||'')!==syncId||
-       Number(latest.localRevision||1)>serverRevision)continue;
+    const [latest,queued]=await Promise.all([
+      get(STORES.orders,local.localOrderId),
+      get(STORES.queue,local.localOrderId)
+    ]);
+    const guardedCopies=[latest,queued].filter(Boolean);
+    if(!latest||guardedCopies.some(copy=>copy.pendingPayment||
+       String(copy.syncOrderId||'')!==syncId||
+       Number(copy.localRevision||1)>serverRevision))continue;
     latest.serverOrderId=serverId;
     latest.serverOrderNumber=server.orderNumber||server.OrderNumber||latest.serverOrderNumber||'';
     latest.serverLocalOrderId=syncId;
