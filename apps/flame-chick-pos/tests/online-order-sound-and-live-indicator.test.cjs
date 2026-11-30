@@ -100,7 +100,7 @@ test('Online Orders removes the boxed title strip and places status controls in 
   assert.equal(section.includes('class="orders-header"'), false);
   assert.ok(source.includes('.orders-page .orders-toolbar-row{'));
   assert.ok(source.includes('.inbox-live[data-state="connected"] .mini-dot{background:#16a34a'));
-  assert.ok(source.includes('.inbox-live[data-state="refreshing"] .mini-dot{background:#eab308'));
+  assert.ok(source.includes('.inbox-live[data-state="refreshing"] .mini-dot,.inbox-live[data-state="fallback"] .mini-dot{background:#eab308'));
   assert.ok(source.includes('.inbox-live[data-state="offline"] .mini-dot{background:#dc2626'));
   assert.ok(source.includes('.orders-page .orders-tools{'));
   assert.equal(source.includes('Realtime active · event-driven updates'), false);
@@ -113,7 +113,7 @@ test('the existing top navigation height is unchanged while order columns move u
   assert.ok(source.includes('height:30px;'));
   assert.ok(source.includes('.orders-page .kanban-col{'));
   assert.ok(source.includes('height:calc(100dvh - 112px)'));
-  assert.ok(source.includes('height:calc(100dvh - 88px)'));
+  assert.ok(source.includes('height:calc(100dvh - 110px)'));
   assert.ok(source.includes('height:28px;'));
 });
 
