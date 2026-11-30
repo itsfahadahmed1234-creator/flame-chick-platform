@@ -510,6 +510,9 @@ test("title-only deal edits preserve all included groups, quantities and exact v
     options: group.options.map(({ product_id, product_variant_id }) => ({ product_id, product_variant_id }))
   }));
   assert.equal(primary.sameFixedDealComponents(current, submitted), true);
+  assert.match(source, /if\(unchangedComponents&&unchangedSchedule\)/);
+  assert.match(source, /if\(!unchangedComponents\)validateFixedDealComponentChoices\(s\.components\)/);
+  assert.match(source, /s\.components=readComponentGroups\(form,\{validate:!existing\}\)/);
   assert.equal(primary.sameFixedDealComponents(current, submitted.slice(0, 1)), false);
   const renamed = submitted.map(group => ({ ...group }));
   renamed[0] = { ...renamed[0], display_name: "Renamed item" };
