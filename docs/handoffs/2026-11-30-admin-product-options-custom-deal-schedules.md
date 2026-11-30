@@ -3,7 +3,11 @@
 **Date:** 2026-11-30  
 **Work branch:** `work/admin-product-variant-deal-scheduling`  
 **Base branch:** `work/admin-panel-system-alignment`  
-**Pull request:** [#17 — Admin catalog: simple product options and flexible deal schedules](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/17) (draft; not merged)
+**Pull request:** [#17 — Admin catalog: simple product options and flexible deal schedules](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/17) (draft; not merged)  
+**Latest branch head:** `ede20a9a68f60e88ab4957cc0bcc971723578f7a`  
+**Admin preview:** `https://55250e21.flamechickadmin.pages.dev` (alias: `https://work-admin-product-variant-d.flamechickadmin.pages.dev`)  
+**Preview deployment:** `55250e21-9345-4fb1-9af8-9d782f5418c7` (all five stages succeeded)  
+**Staff Admin Edge Function:** version 17, `verify_jwt=true`; exact preview origin added, no wildcard.
 
 ## Scope implemented
 
@@ -48,7 +52,11 @@
   - schedule read-back identity, timezone and window comparison.
 - Source/layout assertions passed for single-option presentation, named choices, schedule controls, responsive breakpoints and removal of the hard-coded Flame Hour preset.
 - Regression tests were added to `tests/primary-catalog-admin.test.mjs`, but a full `node --test`/GitHub Actions run and authenticated browser acceptance have **not** been completed. Do not describe these additions as a CI test pass.
-- The Cloudflare Pages preview has not yet been independently verified in a signed-in browser.
+- Cloudflare Pages preview deployment completed all five stages. The preview JS/CSS were compared against the deployed source commit and match the latest branch UI files. Signed-in manual browser acceptance has not been independently completed.
+
+## Runtime checks completed
+- 17 direct runtime/source assertions passed in a V8 harness: weekly recurrence, multiple daily windows, all-day periods, date bounds, one-off PKT timestamps, invalid/overlap rejection, UTC/PKT equivalence, exact schedule read-back, product option presentation, shared schedule isolation intent, removal of fixed Flame Hour preset, and responsive CSS/source anchors.
+- The repository test file now contains 50 test cases (the prior baseline plus the new tests), but the full Node test runner / GitHub Actions did not run in this environment. Report the 17 direct checks separately; do not claim all 50 passed.
 
 ## Production and data boundary
 - No database migration was added or applied for this stage; the existing schedule schema already supports `WEEKLY` and `ONE_OFF` windows and date-bounded weekly periods.
@@ -60,7 +68,7 @@
 
 ## Remaining acceptance
 1. Run the repository's full Node test suite and any Admin static checks on this exact head.
-2. Build and deploy an Admin-only Pages preview; verify the mobile and desktop forms in a signed-in session.
+2. Sign in to the deployed Admin-only Pages preview and verify the mobile and desktop forms.
 3. In an isolated database (or with deliberate approval for actual intended draft values), verify schedule create/change/disable and schedule reassignment for a deal sharing a schedule with another deal. Do not use Production dummy records.
 4. Confirm Customer Website and POS rendering separately before any customer-facing release. This branch changes Admin authoring only; storefront/POS single-vs-multi option rendering has not yet been modified.
 5. Keep the branch and PR unmerged until the user reviews the preview and separately approves release.
