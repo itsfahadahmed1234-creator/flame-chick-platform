@@ -348,21 +348,34 @@
     return {weekly_windows:Array.from(weekly.values()).map(row=>({...row,days:Array.from(new Set(row.days)).sort((a,b)=>a-b)})),one_off_windows:oneOff};
   }
   function normalizeDealScheduleDraft(weeklyGroups,oneOffGroups,existingWindows=[]){
-    if(!Array.isArray(weeklyGroups)||!Array.isArray(oneOffGroups)||!Array.isArray(existingWindows))throw Error('Deal schedule form is invalid.');
-    if(weeklyGroups.length+oneOffGroups.length>100)throw Error('A deal schedule can contain at most 100 time windows.');
+    if(!Array.isArray(weeklyGroups)||!Array.isArray(oneOffGroups)||!Array.isArray(existingWindows))
+      throw Error('Deal schedule form is invalid.');
+    if(weeklyGroups.length+oneOffGroups.length>100)throw Error('A deal schedule can contain at most 100 time-window groups.');
+    const validDate=value=>{
+      if(!value)return true;
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+      const parsed=new Date(value+'T00:00:00Z');
+      return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+    };
+    const validLocalDateTime=value=>{
+      if(!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(value))return false;
+      return validDate(value.slice(0,10));
+    };
     const windows=[],reused=new Set();
     weeklyGroups.forEach((group,index)=>{
       if(!isObj(group))throw Error('Weekly time window '+(index+1)+' is invalid.');
       const days=Array.from(new Set((Array.isArray(group.days)?group.days:[]).map(Number)));
-      if(!days.length||days.some(day=>!Number.isInteger(day)||day<1||day>7))throw Error('Choose at least one valid day for weekly time window '+(index+1)+'.');
+      if(!days.length||days.some(day=>!Number.isInteger(day)||day<1||day>7))
+        throw Error('Choose at least one valid day for weekly time window '+(index+1)+'.');
       const allDay=group.is_all_day===true;
       const from=text(group.effective_from,10,'Start date',false),to=text(group.effective_to,10,'End date',false);
-      const isDate=value=>!value||(/^\d{4}-\d{2}-\d{2}$/.test(value)&&(()=>{const d=new Date(value+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;})());
-      if(!isDate(from)||!isDate(to)||(from&&to&&from>to))throw Error('Time-window date limits must be valid dates, and the end date cannot be earlier than the start date.');
+      if(!validDate(from)||!validDate(to)||(from&&to&&from>to))
+        throw Error('Time-window date limits must be valid dates, and the end date cannot be earlier than the start date.');
       let start=null,end=null;
       if(!allDay){
         const startRaw=String(group.local_start||''),endRaw=String(group.local_end||'');
-        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startRaw)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(endRaw)||startRaw>=endRaw)
+        if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startRaw)||
+           !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endRaw)||startRaw>=endRaw)
           throw Error('Enter a valid start and end time. Each period must finish later on the same day; split overnight periods into two windows.');
         start=startRaw+':00';end=endRaw+':00';
       }
@@ -377,8 +390,8 @@
     oneOffGroups.forEach((group,index)=>{
       if(!isObj(group))throw Error('One-time window '+(index+1)+' is invalid.');
       const from=String(group.starts_at||''),to=String(group.ends_at||'');
-      if(!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(from)||!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(to))
-        throw Error('Enter both a start date/time and an end date/time for each one-time window.');
+      if(!validLocalDateTime(from)||!validLocalDateTime(to))
+        throw Error('Enter valid start and end dates and times for each one-time window.');
       const starts=from+':00+05:00',ends=to+':00+05:00';
       if(Date.parse(starts)>=Date.parse(ends))throw Error('A one-time window must end after it starts.');
       const id=group.id||null;
@@ -388,10 +401,25 @@
     });
     if(!windows.length)throw Error('Add at least one weekly or one-time availability window, or switch scheduling off.');
     if(windows.length>100)throw Error('A deal schedule can contain at most 100 actual day/time windows.');
+    for(let day=1;day<=7;day++){
+      const dayRows=windows.filter(row=>row.window_kind==='WEEKLY'&&row.weekday_iso===day);
+      for(let i=0;i<dayRows.length;i++)for(let j=i+1;j<dayRows.length;j++){
+        const a=dayRows[i],b=dayRows[j];
+        const dateRangesDisjoint=(a.effective_to&&b.effective_from&&a.effective_to<b.effective_from)||
+          (b.effective_to&&a.effective_from&&b.effective_to<a.effective_from);
+        if(dateRangesDisjoint)continue;
+        if(a.is_all_day||b.is_all_day||
+          (a.local_start<b.local_end&&b.local_start<a.local_end))
+          throw Error('Two weekly periods overlap on '+WEEKDAY_LABELS[day-1]+'. Adjust their hours or date ranges.');
+      }
+    }
+    const oneOffRows=windows.filter(row=>row.window_kind==='ONE_OFF').sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+    for(let i=1;i<oneOffRows.length;i++)if(Date.parse(oneOffRows[i].starts_at)<Date.parse(oneOffRows[i-1].ends_at))
+      throw Error('One-time availability periods cannot overlap.');
     const remove_window_ids=existingWindows.filter(window=>window&&window.id&&!reused.has(window.id)).map(window=>window.id);
     return {windows,remove_window_ids};
   }
-  function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
+  function sameDealSchedule(  function sameDealSchedule(currentWindows,submittedWindows,enabled=true,currentEnabled=true){
     if(enabled!==currentEnabled)return false;
     if(!enabled)return true;
     const simplify=rows=>(Array.isArray(rows)?rows:[]).map(window=>({
