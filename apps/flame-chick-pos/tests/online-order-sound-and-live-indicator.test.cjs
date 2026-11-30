@@ -101,7 +101,7 @@ test('Online Orders removes the boxed title strip and places status controls in 
   assert.ok(source.includes('.orders-page .orders-toolbar-row{'));
   assert.ok(source.includes('.inbox-live[data-state="connected"] .mini-dot{background:#16a34a'));
   assert.ok(source.includes('.inbox-live[data-state="refreshing"] .mini-dot,.inbox-live[data-state="fallback"] .mini-dot{background:#eab308'));
-  assert.ok(source.includes('.inbox-live[data-state="offline"] .mini-dot{background:#dc2626'));
+  assert.ok(source.includes('.inbox-live[data-state="offline"] .mini-dot,.inbox-live[data-state="error"] .mini-dot{background:#dc2626'));
   assert.ok(source.includes('.orders-page .orders-tools{'));
   assert.equal(source.includes('Realtime active · event-driven updates'), false);
   assert.equal(source.includes('Connected · manual refresh available'), false);
