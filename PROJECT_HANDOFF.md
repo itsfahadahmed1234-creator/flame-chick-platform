@@ -1,18 +1,18 @@
-# CURRENT EXECUTION CHECKPOINT — 2026-11-29 — DRINK OPTIONS & BRANCH AVAILABILITY (ISOLATED SOURCE)
+# CURRENT EXECUTION CHECKPOINT — 2026-11-30 — DRINK OPTIONS & BRANCH AVAILABILITY (PRODUCTION DB MIGRATION APPLIED)
 
-The next primary Admin Catalog Editor slice has been implemented in source on **`work/admin-drink-options-branch-availability`**, based on `cloudflare/admin-production` at `383a3f921c9a3bb054da62905ee7e33952adf6b9`. This work remains in the main Admin Catalog Editor and is not Catalog V3 Draft.
+The drink-option metadata and product/variant branch-availability SQL migration has now been applied to Flame Chick Production (project adkrxfnawdiljhjaavnj, Mumbai, Free plan), under the user's explicit instruction to apply it so they can test.
 
-- New primary Admin **Drinks & volumes** editor manages drink size metadata attached to exact product variants. It does not introduce a drink-option price or seed volume records; the price remains `product_variants.price`.
-- Main product rows now include a **Branches** editor for sparse product/variant branch availability overrides. Branches must be explicitly selected; inactive branch overrides are reset only after explicit selection. Global inactive/unavailable products or variants cannot be reactivated; branch-level unavailable products cannot have an available variant override.
-- Added finite authenticated Admin/Owner read/write actions and source migration `20261129194500_flame_chick_admin_drink_branch_commands_v1.sql`; command design includes revision locking, idempotency, audit, bounded payloads and actor checks.
-- Focused source test harness: 45 tests passed / 0 failed. This is not a Node CI/GitHub Actions result.
-- **Not accepted yet:** migration has not been applied or PostgreSQL-tested; live authenticated browser acceptance has not been done. No disposable DB is available, so Production must not be used as a test substitute.
-- No production branch/main changes, DB DML, migration apply, menu seed/import/publish, Storage upload/delete, Pages/Edge deploy, merge, Website/POS/Rider change or Catalog V3 Draft change occurred.
-- A narrow read-only grant check found `anon` and `authenticated` direct SELECT absent on drink/branch override tables; existing trusted `service_role` table SELECT is preserved to avoid changing unrelated server workflows. New RPC execution is denied to `anon` and `service_role`.
-- Absolute Supabase logging restriction remains unchanged: do not touch Logs Explorer, `query_logs`, log APIs, Log Ingestion, drains or telemetry. Free plan only; GST remains deferred.
+- Supabase migration version recorded: 20261130032937, name flame_chick_admin_drink_branch_commands_v1. The canonical repository migration filename is supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql.
+- Supabase apply_migration returned success. The built-in SQL preflight and verification block completed and the transaction committed.
+- Read-only post-apply checks verified four public wrappers are SECURITY INVOKER; their four app_private implementations are SECURITY DEFINER with an empty search_path; only authenticated can execute the new functions. anon and service_role cannot execute the wrappers or internal commands.
+- The three existing tables retain RLS enabled and no direct SELECT for anon or authenticated. Existing trusted service_role table SELECT is preserved.
+- Security/performance advisors ran. They returned project-wide INFO findings (RLS enabled with no policies on server-managed tables, existing unindexed foreign keys and unused indexes) and one existing warning: Leaked Password Protection disabled. The new drink-options supporting index appears unused immediately after creation, before the new editor read is exercised; no index was removed.
+- No catalog records were seeded or changed. No new RPC was called, no order/history row was altered, and no Storage object was touched.
+- Admin UI/Staff Admin changes remain isolated on work/admin-drink-options-branch-availability; no Edge Function or Pages deployment, merge or production-source branch change occurred. The production Admin screen is therefore not yet updated to expose the new workflows.
+- PostgreSQL migration application and function permission metadata are verified, but no authenticated end-to-end editor test has been run. No temporary catalog record was created for testing.
+- Absolutely no Supabase logs, log queries, Log Ingestion, drains or telemetry were accessed. Free plan retained; GST deferred.
 
-Read [docs/handoffs/2026-11-29-admin-drink-branch-availability.md](docs/handoffs/2026-11-29-admin-drink-branch-availability.md) for implementation, test scope, permission finding and acceptance limits. The earlier primary editor continuation below remains historical context; this checkpoint supersedes its older statement that drink/branch controls were still unimplemented.
-
+Detailed implementation and test boundaries remain in docs/handoffs/2026-11-29-admin-drink-branch-availability.md. The earlier primary editor continuation below is historical context; this checkpoint supersedes its prior claim that the migration was unapplied.
 ---
 
 # CURRENT EXECUTION CHECKPOINT — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR (ISOLATED REVIEW)
