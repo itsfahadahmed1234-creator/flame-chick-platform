@@ -9,7 +9,26 @@ function functionSource(source, name) {
   const marker = "function " + name + "(";
   const start = source.indexOf(marker);
   assert.notEqual(start, -1, `Missing function ${name}`);
-  const open = source.indexOf("{", start);
+  const parameterStart = source.indexOf("(", start);
+  let parameterDepth = 0;
+  let parameterQuote = "";
+  let parameterEscaped = false;
+  let parameterEnd = -1;
+  for (let i = parameterStart; i < source.length; i++) {
+    const ch = source[i];
+    if (parameterQuote) {
+      if (parameterEscaped) parameterEscaped = false;
+      else if (ch === "\\\\") parameterEscaped = true;
+      else if (ch === parameterQuote) parameterQuote = "";
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") { parameterQuote = ch; continue; }
+    if (ch === "(") parameterDepth++;
+    else if (ch === ")" && --parameterDepth === 0) { parameterEnd = i; break; }
+  }
+  assert.notEqual(parameterEnd, -1, `Unclosed parameters for ${name}`);
+  const open = source.indexOf("{", parameterEnd);
+  assert.notEqual(open, -1, `Missing body for ${name}`);
   let depth = 0;
   let quote = "";
   let escaped = false;
