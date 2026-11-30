@@ -76,7 +76,8 @@ test("a server acknowledgement clears only the local queue row covered by its re
   const reconcile = functionSource(pos, "reconcileLocalHistoryOrders");
   assert.match(state, /serverRevision>0&&localRevision>0&&localRevision<=serverRevision/);
   assert.match(reconcile, /if\(localRevision>serverRevision\|\|local\.pendingPayment\)continue/);
-  assert.match(reconcile, /Number\(latest\.localRevision\|\|1\)>serverRevision/);
+  assert.match(reconcile, /Number\(copy\.localRevision\|\|1\)>serverRevision/);
+  assert.match(reconcile, /get\(STORES\.queue,local\.localOrderId\)/);
   assert.match(reconcile, /latest\.syncStatus='synced'/);
   assert.match(reconcile, /await del\(STORES\.queue,latest\.localOrderId\)/);
 });
