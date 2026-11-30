@@ -122,6 +122,6 @@ test('connection indicator has distinct states and the refresh control exposes b
   assert.equal(label.textContent, 'Live');
   assert.equal(root.title, 'Realtime connected');
   assert.equal(button.disabled, true);
-  assert.equal(button['is-refreshing'], true);
+  assert.equal(button.classList['is-refreshing'], true);
   assert.equal(button['aria-busy'], 'true');
 });
