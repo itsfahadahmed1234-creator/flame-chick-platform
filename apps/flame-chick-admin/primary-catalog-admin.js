@@ -357,12 +357,12 @@
       if(!days.length||days.some(day=>!Number.isInteger(day)||day<1||day>7))throw Error('Choose at least one valid day for weekly time window '+(index+1)+'.');
       const allDay=group.is_all_day===true;
       const from=text(group.effective_from,10,'Start date',false),to=text(group.effective_to,10,'End date',false);
-      const isDate=value=>!value||/^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+      const isDate=value=>!value||(/^\d{4}-\d{2}-\d{2}$/.test(value)&&(()=>{const d=new Date(value+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;})());
       if(!isDate(from)||!isDate(to)||(from&&to&&from>to))throw Error('Time-window date limits must be valid dates, and the end date cannot be earlier than the start date.');
       let start=null,end=null;
       if(!allDay){
         const startRaw=String(group.local_start||''),endRaw=String(group.local_end||'');
-        if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startRaw)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endRaw)||startRaw>=endRaw)
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startRaw)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(endRaw)||startRaw>=endRaw)
           throw Error('Enter a valid start and end time. Each period must finish later on the same day; split overnight periods into two windows.');
         start=startRaw+':00';end=endRaw+':00';
       }
@@ -377,7 +377,7 @@
     oneOffGroups.forEach((group,index)=>{
       if(!isObj(group))throw Error('One-time window '+(index+1)+' is invalid.');
       const from=String(group.starts_at||''),to=String(group.ends_at||'');
-      if(!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d$/.test(to))
+      if(!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(from)||!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(to))
         throw Error('Enter both a start date/time and an end date/time for each one-time window.');
       const starts=from+':00+05:00',ends=to+':00+05:00';
       if(Date.parse(starts)>=Date.parse(ends))throw Error('A one-time window must end after it starts.');
@@ -397,7 +397,8 @@
     const simplify=rows=>(Array.isArray(rows)?rows:[]).map(window=>({
       window_kind:window.window_kind,weekday_iso:window.weekday_iso==null?null:Number(window.weekday_iso),
       local_start:window.local_start||null,local_end:window.local_end||null,is_all_day:window.is_all_day===true,
-      starts_at:window.starts_at||null,ends_at:window.ends_at||null,
+      starts_at:window.starts_at?new Date(window.starts_at).toISOString():null,
+      ends_at:window.ends_at?new Date(window.ends_at).toISOString():null,
       effective_from:window.effective_from||null,effective_to:window.effective_to||null
     })).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
     return JSON.stringify(simplify(currentWindows))===JSON.stringify(simplify(submittedWindows));
@@ -1376,7 +1377,7 @@
     function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision;s.notice=null;s.error=null;render();}
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
-      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,flame_hour:false,is_active:true,is_available:true};s.notice=null;s.error=null;s.partial=null;render();
+      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,is_active:true,is_available:true,schedule:{enabled:false,id:null,name:'',timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[]}};s.notice=null;s.error=null;s.partial=null;render();
     }
     async function openDealEdit(dealId,expectedTitle){
       if(s.editorLoadingDealId)return;
@@ -1435,13 +1436,13 @@
         return null;
       }
       const windows=scheduleDraft.windows.map(window=>({
-        ...(window.id?{id:window.id}:{}),window_kind:window.window_kind,weekday_iso:window.weekday_iso,
+        window_kind:window.window_kind,weekday_iso:window.weekday_iso,
         local_start:window.local_start,local_end:window.local_end,is_all_day:window.is_all_day,
         starts_at:window.starts_at,ends_at:window.ends_at,effective_from:window.effective_from,effective_to:window.effective_to
       }));
       const saved=await write(WRITE.schedule,{
         name:text((dealForm.title||'Deal')+' availability',120,'Schedule name',true),
-        timezone:'Asia/Karachi',is_active:true,windows,remove_window_ids:scheduleDraft.remove_window_ids||[]
+        timezone:'Asia/Karachi',is_active:true,windows,remove_window_ids:[]
       });
       const scheduleId=saved&&saved.entity_id;
       if(!UUID_RE.test(String(scheduleId||'')))throw Error('The new deal schedule ID was not returned. Inspect the draft before retrying.');
@@ -1450,7 +1451,7 @@
       await write(WRITE.assignment,{...(priorAssignment?{id:priorAssignment}:{}),deal_id:dealId,branch_id:null,schedule_set_id:scheduleId,is_active:true});
       return scheduleId;
     }
-    async function createDeal(form,scheduleDraft){    async function createDeal(form){
+    async function createDeal(form,scheduleDraft){
       const title=text(form.title,160,'Deal title',true),desc=text(form.description_en,3000,'Description',false),base=amount(form.base_price,'Deal base price',true);
       const sortOrder=Number(form.sort_order);if(!Number.isSafeInteger(sortOrder)||sortOrder<0)throw Error('Deal display order must be a non-negative whole number.');
       const groups=buildFixedComponentGroups(s.components);
@@ -1639,13 +1640,14 @@
         const submittedDealId=String(fd.get('deal_id')||''),formDealId=String(form.dataset.dealId||'');
         if(submittedDealId!==formDealId||submittedDealId!==(existing?existing.id:''))throw Error('The deal identity in this form no longer matches the selected deal. Reopen the intended deal; no changes were made.');
         s.components=readComponentGroups(form,{validate:!existing});
+        const scheduleDraft=readDealSchedule(form,existing||{});
         s.dealDraft={
           ...(existing?existing:{}),title:fd.get('title'),description_en:fd.get('description_en'),
-          base_price:fd.get('base_price'),sort_order:Number(fd.get('sort_order')||0),flame_hour:fd.has('flame_hour'),
+          base_price:fd.get('base_price'),sort_order:Number(fd.get('sort_order')||0),
           is_active:existing?fd.has('deal_active'):true,is_available:existing?fd.has('deal_available'):true
         };
-        if(existing)await editDeal(s.dealDraft,submittedDealId);
-        else await createDeal(s.dealDraft);
+        if(existing)await editDeal(s.dealDraft,submittedDealId,scheduleDraft);
+        else await createDeal(s.dealDraft,scheduleDraft);
       }
     }
     function bind(){
