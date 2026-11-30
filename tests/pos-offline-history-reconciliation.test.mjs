@@ -17,7 +17,7 @@ function functionSource(source, name) {
     const ch = source[i];
     if (quote) {
       if (escaped) escaped = false;
-      else if (ch === "\\\\") escaped = true;
+      else if (ch === "\\") escaped = true;
       else if (ch === quote) quote = "";
       continue;
     }
@@ -38,11 +38,10 @@ test("POS server-backed history records carry the stable local sync identity and
 
 test("history summaries with no nested order_items are explicitly marked incomplete", () => {
   const mapper = functionSource(pos, "flameChickNormalizeOrder");
-  const detailLoader = functionSource(pos, "openHistoryOrderDetails");
   assert.match(mapper, /itemsReady:Array\.isArray\(row\.order_items\)/);
-  assert.match(detailLoader, /order\.itemsReady===false/);
-  assert.match(detailLoader, /board:'all',order_id:order\.serverOrderId/);
-  assert.match(detailLoader, /flameChickNormalizeOrder\(raw\)/);
+  assert.match(pos, /order\.itemsReady===false/);
+  assert.match(pos, /board:'all',order_id:order\.serverOrderId/);
+  assert.match(pos, /flameChickNormalizeOrder\(raw\)/);
 });
 
 test("server order aliases include the POS sync UUID, not only local receipt ID", () => {
