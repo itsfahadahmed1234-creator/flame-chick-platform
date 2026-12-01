@@ -991,13 +991,13 @@
       return '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>5</span><div><h4>When can this item be ordered?</h4><p>Use this for limited-time products, lunch specials or scheduled availability.</p></div></div>'+
         (scheduleUnavailable?'<p class="fcv3-warning">Saved time availability could not be verified. This section is locked so an existing schedule is not accidentally removed.</p>':'')+
         '<label class="fcv3-schedule-enable"><input type="checkbox" name="product_schedule_enabled"'+(value.enabled?' checked':'')+(scheduleUnavailable?' disabled':'')+'> Make this item available only during selected times</label>'+
-        '<div class="fcv3-schedule-content" data-product-schedule-content'+(value.enabled?'':' hidden')+'>'+
+        '<div class="fcv3-schedule-content" data-product-schedule-content'+(value.enabled?'':' hidden')+'><fieldset class="fcv3-schedule-fields"'+(scheduleUnavailable?' disabled':'')+'>'+
         '<div class="fcv3-guidance"><strong>Weekly schedule</strong><p>Select the days and hours this product is available. Leave it off for normal all-day availability.</p></div>'+
         '<div class="fcv3-schedule-windows" data-schedule-windows>'+weekly.map(scheduleWeeklyRow).join('')+'</div>'+
         '<div class="fcv3-schedule-actions"><button type="button" class="fcv3-button" data-action="schedule-window-add">+ Add weekly period</button><button type="button" class="fcv3-button" data-action="schedule-oneoff-add">+ Add one-time period</button></div>'+
         '<div class="fcv3-schedule-oneoffs" data-schedule-oneoffs>'+oneOff.map(scheduleOneOffRow).join('')+'</div>'+
         (value.id?'<p class="fcv3-schedule-note">This product has an existing global schedule. Changes create a separate schedule for this product; other products and deals are not affected.</p>':'<p class="fcv3-schedule-note">Times use the restaurant schedule timezone. In this setup, that is Asia/Karachi.</p>')+
-        '</div></section>';
+        '</fieldset></div></section>';
     }
     function productForm(p){
       const kind=p&&p.product_kind||'STANDARD',meta=productKindMeta(kind);
