@@ -78,3 +78,13 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - Public Production is unchanged: deployment `dpl_7EzwXVHFsjG91oGixcWbrfWkFSiy`, source `c57be50d...`.
 - User explicitly authorized real tagged rehearsal orders on the review Preview; preserve `[TEST ORDER - ADMIN DELETE]` and do not switch this Preview back to simulation/read-only. The user will manually delete test orders before customer handover. No order was submitted during catalogue diagnosis.
 - Browser render verification is still pending: the already-open tab may be stale. Hard-refresh the stable review URL before assessing the repaired menu. Read the latest section of [the Website UI reliability handoff](2026-11-27-website-ui-reliability-next-session.md) before continuing.
+
+
+## 1 December 2026 — Admin draft preview now deployed
+
+- Private production preview: [Website Admin draft preview](https://flamechick.pages.dev/admin-draft-preview.html). Sign in with an existing Admin/Owner account; after saving in Admin, press **Refresh draft**. It reads the actual unpublished draft, including products, variant prices, drink metadata, categories, deals, modifier pricing, branch availability and schedules.
+- It is a separate noindex route. Customer storefront still uses the published catalog; preview has no cart, checkout, Order API, writes or publish controls.
+- Staff Admin version 20 is active with JWT verification enabled. Website origin can call only the fixed `catalog_preview` read resource endpoint; database RPCs still enforce Admin/Owner.
+- Website merge: `11fa656973549b978e5f8bfecde9755e7caa9042`; Cloudflare deployment: `15669382-a36e-4f07-a4a5-5dff0ea2e5ab`, all stages successful. Website CI run [46686396869](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46686396869) passed.
+- Full handoff: [2026-12-01 Website Admin draft preview release](2026-12-01-website-admin-draft-preview-production-release.md).
+- Pending: user sign-in/browser acceptance and checking one saved existing draft-field change via Refresh. No test data was created and nothing was published.
