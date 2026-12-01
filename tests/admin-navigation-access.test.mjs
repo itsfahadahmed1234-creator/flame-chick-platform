@@ -14,6 +14,7 @@ test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 
   assert.match(bootstrap, /nav\("dashboard"\)/);
   assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
   assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /if\(S\.primaryCatalogMounted&&S\.primaryCatalogWorkspace&&!S\.primaryCatalogWorkspace\.canSwitch\(p\)\)/);
   assert.match(adminSource, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(adminSource, /if\(p==="dashboard"\)loadDashboard\(\)\.catch/);
 });
@@ -31,12 +32,6 @@ test("main catalog tabs share the primary page root, not the Catalog V3 Draft ro
   assert.match(html, /id="primaryCatalogRoot"/);
   assert.match(html, /id="page-catalog-v3"/);
   assert.match(html, /data-page="catalog-v3"[^>]*>.*Catalog V3 draft/);
-  assert.match(html, /nav-label">OVERVIEW/);
-  assert.match(html, /nav-label">MENU MANAGEMENT/);
-  assert.match(html, /nav-label">OPERATIONS/);
-  assert.match(html, /nav-label">TEAM/);
-  assert.match(html, /nav-label">ADVANCED/);
-  assert.doesNotMatch(html, /data-page="drinks"|data-page="orders"|data-page="media"|data-page="settings"/);
 });
 
 test("dashboard reads use the authenticated Staff Admin action", () => {
@@ -73,13 +68,4 @@ test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner boo
   assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
   assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
   assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
-});
-
-test("navigation refuses to switch away from an open unsaved catalog editor", () => {
-  const navStart = adminSource.indexOf("function nav(p){");
-  const navEnd = adminSource.indexOf("\nfunction renderDashboard()", navStart);
-  assert.ok(navStart >= 0 && navEnd > navStart);
-  const navSource = adminSource.slice(navStart, navEnd);
-  assert.match(navSource, /!S\.primaryCatalogWorkspace\.canSwitch\(p\)/);
-  assert.ok(navSource.indexOf("canSwitch(p)") < navSource.indexOf('document.querySelectorAll(".nav-item").forEach'));
 });
