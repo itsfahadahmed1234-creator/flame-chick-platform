@@ -58,6 +58,26 @@ test("prices a standalone product and its exact variant-priced modifier from the
   assert.equal(result.data.items[0].item_snapshot.publicationId, IDS.branch === null ? null : snapshot().publicationId);
 });
 
+test("rejects a direct product line outside its assigned availability schedule", () => {
+  const source = snapshot();
+  source.productScheduleAssignments = [{
+    assignmentId: "16000000-0000-4000-8000-000000000001",
+    productId: IDS.product,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  }];
+  source.scheduleSets[0].windows.forEach(window => { window.effectiveFrom = "2027-01-01"; });
+  const result = price(request([{
+    kind: "product",
+    productId: IDS.product,
+    productVariantId: IDS.variant,
+    quantity: 1,
+    modifiers: []
+  }]), source);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "PRODUCT_UNAVAILABLE");
+});
+
 test("ignores all browser-supplied prices and recalculates only from published prices", () => {
   const payload = request([{
     kind: "product",

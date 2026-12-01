@@ -709,7 +709,7 @@
     populateDeliveryAreas(live);
 
     var model = root.FlameChickCatalogV3View.buildMenuViewModel(
-      state.snapshot, { branchId: context.branchId, fulfilmentType: context.fulfilmentType }, root.FlameChickCatalogV3
+      state.snapshot, { branchId: context.branchId, fulfilmentType: context.fulfilmentType, databaseNow: state.databaseNow }, root.FlameChickCatalogV3
     );
     if (!model || model.ok !== true) {
       status(model?.message || 'The published product menu could not be built.', 'error');

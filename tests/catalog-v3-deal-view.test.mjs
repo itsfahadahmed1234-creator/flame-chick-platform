@@ -39,6 +39,24 @@ test('evaluates weekly all-day and one-off windows using the declared IANA timez
   assert.equal(deals.evaluateScheduleSet(oneOff, '2026-11-23T13:00:00.000Z').available, false);
 });
 
+test('removes fixed deal components whose product schedule is closed', () => {
+  const snapshot = createSnapshot();
+  snapshot.productScheduleAssignments = [{
+    assignmentId: '16000000-0000-4000-8000-000000000001',
+    productId: IDS.drinkProduct,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  }];
+  snapshot.scheduleSets[0].windows.forEach(window => { window.effectiveFrom = '2027-01-01'; });
+  const result = build(snapshot);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const deal = result.collections[0].deals[0];
+  const drinkGroup = deal.variants[0].groups.find(group => group.id === IDS.drinkComponentGroup);
+  assert.ok(drinkGroup);
+  assert.equal(drinkGroup.options.length, 0);
+  assert.equal(drinkGroup.branchSatisfiable, false);
+});
+
 test('weekly timed windows use start-inclusive and end-exclusive bounds', () => {
   const schedule = {
     timezone: 'Asia/Karachi',
