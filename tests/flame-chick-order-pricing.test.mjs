@@ -327,7 +327,7 @@ test("only authenticated POS staff can override a closed deal schedule, without 
   }));
   const invalid = price(payload, invalidSchedule, { staffPos: true, staffPosRole: "cashier" });
   assert.equal(invalid.ok, false);
-  assert.equal(invalid.error.code, "DEAL_UNAVAILABLE");
+  assert.equal(invalid.error.code, "SNAPSHOT_INVALID");
 });
 
 test('prices category-selected burger variants from the published Chicken Burgers category at zero deal surcharge', () => {
