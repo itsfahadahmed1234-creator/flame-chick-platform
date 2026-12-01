@@ -862,10 +862,12 @@ test("product schedule assignment commands use the authenticated finite catalog 
   assert.equal(write.args.p_request_id, "33333333-3333-4333-8333-333333333333");
   assert.throws(() => buildCatalogRpcCall({
     action: "catalog_product_schedule_assignment_upsert",
-    payload: { product_id: id, schedule_set_id: variantId, arbitrary_table: "products" },
+    payload: { product_id: id, schedule_set_id: variantId },
     expected_revision: 17,
-    request_id: "33333333-3333-4333-8333-333333333333"
+    request_id: "33333333-3333-4333-8333-333333333333",
+    arbitrary_command_field: "products"
   }), /invalid/i);
+  assert.match(productScheduleMigration, /PRODUCT_SCHEDULE_ASSIGNMENT_FIELD_NOT_ALLOWED/);
 });
 
 test("product type and scheduling migrations enforce server-owned metadata and direct-table denial", () => {
