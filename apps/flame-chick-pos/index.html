@@ -1286,67 +1286,143 @@ html,body{background:var(--bg);overflow:hidden}
 .order-sound-controls input{width:16px;min-height:16px;accent-color:var(--brand)}
 </style>
 
-<style id="pos-online-orders-toolbar-layout">
-/* Keep the existing global navigation dimensions intact. Only compact the
-   Online Orders page controls and let the kanban begin directly underneath. */
-.orders-page{padding-top:6px!important}
-.orders-page .orders-toolbar-row{
+<style id="pos-online-orders-topbar-controls">
+/* Live state sits directly beneath the existing Online indicator inside the
+   existing right-hand status group. The global navigation height is untouched. */
+.status{gap:7px}
+.status-stack{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  justify-content:center;
+  gap:1px;
+  height:42px;
+  min-width:78px;
+  flex:0 0 auto;
+}
+.status-stack .network-status{
   display:flex;
   align-items:center;
   justify-content:flex-end;
-  width:100%;
-  min-height:30px;
-  height:30px;
-  margin:0 0 5px;
+  gap:5px;
+  min-height:13px;
+  line-height:1;
+  white-space:nowrap;
+  color:var(--muted);
+  font-size:10px;
+}
+.status-stack .network-status .dot{width:8px;height:8px;min-width:8px;flex:0 0 8px}
+.status-stack .network-status #statusText{font-size:10px;line-height:1}
+.status-stack .orders-tools{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:5px;
+  margin:0;
+  min-height:24px;
+}
+.status-stack .inbox-live{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  min-height:23px;
   padding:0 2px;
-  background:transparent!important;
-  border:0!important;
-  border-radius:0!important;
-  box-shadow:none!important;
+  border:0;
+  border-radius:999px;
+  background:transparent;
+  color:var(--muted);
+  font-size:10px;
+  font-weight:800;
+  white-space:nowrap;
 }
-.orders-page .orders-tools{
-  display:flex;
-  align-items:center;
-  justify-content:flex-end;
-  gap:6px;
-  margin-left:auto;
+.status-stack .inbox-live .mini-dot{width:7px;height:7px;min-width:7px;border-radius:50%}
+.status-stack .inbox-refresh-btn{
+  width:24px;
+  height:24px;
+  min-width:24px;
+  min-height:24px;
+  padding:0;
+  border-radius:7px;
+  display:grid;
+  place-items:center;
+  line-height:1;
+  flex:0 0 24px;
 }
-.orders-meta-live-region{
-  position:absolute!important;
-  width:1px!important;
-  height:1px!important;
-  padding:0!important;
-  margin:-1px!important;
+.status-stack .inbox-refresh-btn .refresh-glyph{font-size:18px;line-height:1}
+.status-stack .inbox-refresh-btn.is-refreshing .refresh-glyph{animation:posInboxRefreshSpin .8s linear infinite}
+.status-stack .inbox-refresh-btn:disabled{opacity:.72;cursor:wait}
+
+/* With the toolbar inside the header, the order board starts immediately
+   below navigation and its three columns use the remaining viewport height. */
+.orders-page{
+  max-width:none!important;
+  width:100%!important;
+  height:calc(100dvh - var(--header-h))!important;
+  min-height:0!important;
+  max-height:calc(100dvh - var(--header-h))!important;
+  margin:0!important;
+  padding:0 clamp(18px,1.15vw,30px) 8px!important;
   overflow:hidden!important;
-  clip:rect(0,0,0,0)!important;
-  white-space:nowrap!important;
-  border:0!important;
 }
-@media(min-width:901px) and (max-width:1499px){
-  .orders-page .kanban{min-height:calc(100dvh - 110px)}
-  .orders-page .kanban-col{
-    height:calc(100dvh - 110px);
-    max-height:calc(100dvh - 110px);
-  }
+.orders-page .kanban{
+  display:grid;
+  width:100%;
+  height:100%!important;
+  min-height:0!important;
+  max-height:100%!important;
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:clamp(10px,.72vw,18px);
+  overflow:hidden!important;
+  padding:0 0 6px!important;
 }
-@media(min-width:1500px){
-  .orders-page{padding:6px clamp(18px,1.15vw,30px) 22px!important}
-  .orders-page .kanban{min-height:calc(100dvh - 112px)}
-  .orders-page .kanban-col{
-    height:calc(100dvh - 112px);
-    max-height:calc(100dvh - 112px);
-  }
+.orders-page .kanban-col{
+  min-width:0;
+  height:100%!important;
+  min-height:0!important;
+  max-height:100%!important;
 }
+
+/* The original tablet/mobile board flow is preserved. */
 @media(max-width:900px){
-  .orders-page{padding-top:4px!important}
-  .orders-page .orders-toolbar-row{
-    min-height:28px;
-    height:28px;
-    margin-bottom:6px;
+  .status-stack{height:40px;min-width:72px}
+  .orders-page{
+    width:100%!important;
+    height:auto!important;
+    min-height:calc(100vh - var(--header-h))!important;
+    max-height:none!important;
+    padding:0 12px 12px!important;
+    overflow:visible!important;
+  }
+  .orders-page .kanban{
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    grid-template-columns:1fr!important;
+    overflow:visible!important;
+    padding:0!important;
+  }
+  .orders-page .kanban-col{
+    height:70vh!important;
+    min-height:260px!important;
+    max-height:70vh!important;
   }
 }
 @media(max-width:600px){
-  .orders-page .orders-toolbar-row{padding-right:1px}
+  .top{gap:5px}
+  .status-stack{height:38px;min-width:62px;gap:0}
+  .status-stack .network-status{gap:3px;min-height:12px;font-size:9px}
+  .status-stack .network-status #statusText{font-size:9px}
+  .status-stack .orders-tools{gap:3px;min-height:22px}
+  .status-stack .inbox-live{gap:4px;min-height:21px;font-size:9px}
+  .status-stack .inbox-refresh-btn{width:22px;height:22px;min-width:22px;min-height:22px;flex-basis:22px}
+  .status-stack .inbox-refresh-btn .refresh-glyph{font-size:16px}
+  .status .network-status .dot,.status .network-status #statusText{display:inline-block!important}
+  .status-stack .inbox-live span,.status-stack .refresh-glyph{display:inline-block!important}
+  .orders-page{padding:0 10px 10px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .status-stack .inbox-refresh-btn.is-refreshing .refresh-glyph{animation:none}
 }
 </style>
 </head>
@@ -1373,7 +1449,7 @@ html,body{background:var(--bg);overflow:hidden}
     <button class="nav-btn" id="navOrders" type="button">Online Orders <span id="onlineNavBadge" class="nav-badge">0</span></button>
     <button class="nav-btn" id="navTables" type="button" hidden>Open Tables</button>
   </nav>
-  <div class="status"><button class="btn staff-auth-btn" id="staffLoginBtn" type="button">Sign in</button><button class="btn" id="systemOpenBtn" type="button">⚙ System</button><span id="statusDot" class="dot"></span><span id="statusText">Starting…</span></div>
+  <div class="status"><button class="btn staff-auth-btn" id="staffLoginBtn" type="button">Sign in</button><button class="btn" id="systemOpenBtn" type="button">⚙ System</button><div class="status-stack"><div class="network-status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Starting…</span></div><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div></div></div>
 </header>
 <div id="staffAuthModal" class="modal-wrap"><div class="modal" style="max-width:430px"><h3>Flame Chick Staff Sign in</h3><p>Sign in with your cashier or manager Supabase account to load and manage incoming orders.</p><label style="display:block;margin:12px 0 6px">Email<input id="staffEmail" type="email" autocomplete="username" style="width:100%;padding:11px;border:1px solid #ccc;border-radius:8px"></label><label style="display:block;margin:6px 0 12px">Password<input id="staffPassword" type="password" autocomplete="current-password" style="width:100%;padding:11px;border:1px solid #ccc;border-radius:8px"></label><div class="modal-actions"><button class="btn" type="button" onclick="closeModal('staffAuthModal')">Cancel</button><button class="btn primary" id="staffSignInSubmit" type="button">Sign in</button></div><p id="staffAuthError" role="alert" style="color:#b42318"></p></div></div>
 <div id="systemModal" class="modal-wrap system-modal-wrap"><div class="modal system-modal"><div class="system-modal-head"><div><h2>System &amp; Data</h2><div class="system-status"><span id="cloudMiniDot" class="mini-dot"></span><span id="cloudStatusText">Checking cloud connection…</span></div></div><div style="display:flex;gap:8px;align-items:center"><button class="btn" id="historyBtn" type="button">Order History</button><button class="btn" id="queueBtn" type="button">Local POS Orders</button><button class="btn" id="systemSyncBtn">Sync Now</button><button class="btn" id="backupBtn">Backup</button><button class="btn" id="restoreBtn">Restore</button><button class="close-btn" type="button" onclick="closeModal('systemModal')" aria-label="Close system panel">×</button></div></div>
@@ -1474,7 +1550,7 @@ html,body{background:var(--bg);overflow:hidden}
     </div>
   </div>
 </aside></div></section>
-<section id="ordersPage" class="page orders-page"><div class="orders-toolbar-row" role="group" aria-label="Online order connection controls"><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div><span id="ordersMeta" class="orders-meta-live-region" aria-live="polite">Delivery orders only · Website and POS</span></div><div id="kanban" class="kanban"></div></section>
+<section id="ordersPage" class="page orders-page"><span id="ordersMeta" class="orders-meta-live-region" aria-live="polite">Delivery orders only · Website and POS</span><div id="kanban" class="kanban"></div></section>
 <section id="historyPage" class="page history-page">
   <div class="history-modal history-workspace">
     <div class="history-head"><div><h3>Order History</h3><p>POS sales and website orders in one searchable history.</p></div><button class="btn history-back-btn" id="historyBackBtn" type="button">Back to POS</button></div>
