@@ -877,6 +877,8 @@ test("product type and scheduling migrations enforce server-owned metadata and d
   assert.match(guidedProductMigration, /ALTER TABLE public\.products[\s\S]*product_kind text NOT NULL DEFAULT 'STANDARD'/);
   assert.match(guidedProductMigration, /CATALOG_PRODUCT_KIND_INVALID/);
   assert.match(guidedProductMigration, /product_kind = v_product_kind/);
+  assert.match(guidedProductMigration, /v_is_available, v_product_kind/);
+  assert.match(guidedProductMigration, /PRODUCT_KIND_UPSERT_INSERT_PATCH_FAILED/);
   assert.match(productScheduleMigration, /CREATE TABLE IF NOT EXISTS public\.product_schedule_assignments/);
   assert.match(productScheduleMigration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(productScheduleMigration, /REVOKE ALL ON TABLE public\.product_schedule_assignments FROM PUBLIC,anon,authenticated,service_role/);
