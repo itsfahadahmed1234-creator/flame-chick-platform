@@ -405,3 +405,6 @@
  .fcv3-product-wizard .fcv3-editor-actions{display:grid;grid-template-columns:1fr}
  .fcv3-product-wizard .fcv3-editor-actions .fcv3-button{width:100%}
 }
+
+.fcv3-schedule-fields{min-width:0;border:0;padding:0;margin:0;display:grid;gap:12px}
+.fcv3-schedule-fields:disabled{opacity:.65}
