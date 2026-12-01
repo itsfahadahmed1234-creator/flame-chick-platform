@@ -219,7 +219,8 @@
     }
     var model = buildMenuViewModel(options.snapshot, {
       branchId: options.branchId,
-      fulfilmentType: options.fulfilmentType
+      fulfilmentType: options.fulfilmentType,
+      databaseNow: options.databaseNow
     }, options.contract);
     if (!model.ok) return model;
 
