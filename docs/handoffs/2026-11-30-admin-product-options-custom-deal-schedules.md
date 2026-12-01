@@ -24,6 +24,7 @@
 - Added repeating weekly periods with Admin-selected weekdays, custom start/end times, optional effective start/end dates, and all-day periods.
 - Added one-time date/time periods.
 - Times are authored and displayed in `Asia/Karachi`; one-time timestamps carry an explicit `+05:00` offset.
+- Read-only restaurant configuration confirmed Flame Chick's timezone is `Asia/Karachi` and currency is `PKR`; the staged schedule command checks timezone consistency.
 - Multiple non-overlapping periods per day are supported. Overlapping windows, invalid calendar dates, invalid time ranges and empty enabled schedules are rejected with plain-language validation.
 - The form explains whether scheduling is off (all-day eligibility) or active and how weekly/one-time periods work.
 - When a deal schedule changes, a new schedule set is created and only the edited deal's assignment is moved to it. This is important because the existing Flame Hour schedule is shared by two deals. The old shared schedule is not edited, so the other deal keeps its prior hours.
@@ -81,6 +82,7 @@
 ### Product setup wizard added
 - Product creation and editing now starts with a persistent product type choice: Standard item, Pizza, Burger, Sandwich / Wrap, Drink, Shake / Smoothie, Side / Extra, Platter / Meal, Dessert, or Other / Custom.
 - The selected type is saved on `public.products.product_kind` using the existing Admin/Owner product upsert command. Allowed values are constrained in SQL; browser code cannot write the column directly.
+- The staged migration patches both the update and insert paths, so a new Pizza/Drink/Shake does not silently inherit the `STANDARD` database default. All dynamic SQL patch anchors were checked against the current Production function definition without changing it.
 - The wizard is divided into type, basic details, variants/prices, modifiers, time availability, and branch-availability steps.
 - Drink and Shake options show customer-facing size name, Urdu name, internal volume key, millilitres and active status. The selling price remains on the exact linked `product_variants` row; drink metadata never sets or overrides prices.
 - Existing reusable modifier groups are shown in the product wizard. The product save pipeline writes exact product assignments with the current modifier command, reads them back, and verifies the final state.
