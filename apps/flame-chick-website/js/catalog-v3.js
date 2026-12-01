@@ -583,6 +583,24 @@
         if (branch && schedule.timezone !== branch.timezone) addError(errors, 'dealScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch deal schedule timezone must match the branch timezone.');
       }
     });
+    var productScheduleKeys = Object.create(null);
+    s.productScheduleAssignments.forEach(function (row, i) {
+      checkComposite(productScheduleKeys, row.productId + ':' + (row.branchId || 'GLOBAL'),
+        'productScheduleAssignments[' + i + ']', errors);
+      checkReference(maps.products, row.productId, 'productScheduleAssignments[' + i + '].productId', errors);
+      checkReference(maps.branches, row.branchId, 'productScheduleAssignments[' + i + '].branchId', errors, true);
+      var productSchedule = maps.schedules[row.scheduleSetId];
+      if (!productSchedule) addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_MISSING', 'Product schedule assignment schedule is missing.');
+      if (productSchedule && row.branchId === null && productSchedule.timezone !== s.settings.timezone) {
+        addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Global product schedule timezone must match the restaurant timezone.');
+      }
+      if (productSchedule && row.branchId !== null) {
+        var productBranch = maps.branches[row.branchId];
+        if (productBranch && productSchedule.timezone !== productBranch.timezone) {
+          addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch product schedule timezone must match the branch timezone.');
+        }
+      }
+    });
     var availabilityPairs = Object.create(null);
     s.branchProductAvailability.forEach(function (row, i) {
       checkReference(maps.branches, row.branchId, 'branchProductAvailability[' + i + '].branchId', errors);
@@ -663,7 +681,13 @@
       var specs = ROW_SPECS[key];
       if (!specs) return;
       snapshot[key].forEach(function (row, index) {
-        validateObject(row, specs, key + '[' + index + ']', errors);
+        if (key === 'products' && isRecord(row) && !hasOwn(row, 'productKind')) {
+          var legacyProductSpecs = Object.assign({}, specs);
+          delete legacyProductSpecs.productKind;
+          validateObject(row, legacyProductSpecs, key + '[' + index + ']', errors);
+        } else {
+          validateObject(row, specs, key + '[' + index + ']', errors);
+        }
       });
     });
 
@@ -692,7 +716,7 @@
       dealCollections: 'dealCollectionId', deals: 'dealId', dealVariants: 'dealVariantId',
       dealComponentGroups: 'componentGroupId', dealComponentOptions: 'componentOptionId',
       dealVariantComponentOptions: 'dealVariantComponentOptionId',
-      dealScheduleAssignments: 'assignmentId'
+      dealScheduleAssignments: 'assignmentId', productScheduleAssignments: 'assignmentId'
     };
     Object.keys(idKeys).forEach(function (key) { duplicateCheck(snapshot, key, idKeys[key], errors); });
     duplicateCheck(snapshot, 'scheduleSets', 'scheduleSetId', errors);
