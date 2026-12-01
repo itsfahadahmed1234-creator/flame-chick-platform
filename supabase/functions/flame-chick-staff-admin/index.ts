@@ -1,6 +1,8 @@
 // Flame Chick Staff Admin API — Batch 4.
 import { getStaffInviteRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
 import { buildCatalogRpcCall } from "./catalog-actions.mjs";
+import { buildWebsiteDraftPreviewRpcCall } from "./website-draft-preview-actions.mjs";
+import { CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN } from "./origin-policy.mjs";
 import { buildDashboardRpcCall } from "./dashboard-actions.mjs";
 import { staffRpcErrorMessage } from "./invitation-error-messages.mjs";
 const SUPABASE_URL=(Deno.env.get("SUPABASE_URL")??"").replace(/\/+$/,"");
@@ -58,6 +60,15 @@ async function catalogAction(t:string,b:Obj):Promise<Obj>{
  }
  return{ok:true,result:await catalogRpc(t,call)};
 }
+async function websiteCatalogPreview(t:string,b:Obj):Promise<Obj>{
+ let call:{rpc:string;args:Obj;kind:string};
+ try{call=buildWebsiteDraftPreviewRpcCall(b);}catch(e){
+  if(e instanceof Error&&e.name==="WebsiteCatalogPreviewRequestError")throw new ApiError("WEBSITE_PREVIEW_REQUEST_INVALID",400,"The catalog preview request is invalid.");
+  throw e;
+ }
+ return{ok:true,result:await catalogRpc(t,call)};
+}
+
 async function dashboardSummary(t:string,b:Obj):Promise<Obj>{
  let call:{rpc:string;args:Obj};
  try{call=buildDashboardRpcCall(b);}catch(e){
@@ -102,11 +113,15 @@ async function invite(t:string,b:Obj):Promise<Obj>{
  try{return{ok:true,invitation_id:id,status:"sent",result:await systemRpc("complete_invitation",{invitation_id:id,auth_user_id:sent.id})};}
  catch{try{await systemRpc("fail_invitation",{invitation_id:id,auth_user_id:sent.id,failure_code:"AUTH_FINALIZATION_FAILED"});}catch{}throw new ApiError("STAFF_INVITATION_FINALIZATION_PENDING",503,"The Auth invitation exists but needs database recovery. Use Retry Finalize before sending again.");}
 }
-async function post(req:Request,t:string):Promise<Obj>{
+async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  const raw=await req.text();const rawBytes=new TextEncoder().encode(raw).byteLength;
  if(rawBytes>262144)throw new ApiError("REQUEST_TOO_LARGE",413,"The request is too large.");
  const b=parse(raw);if(!obj(b))throw new ApiError("INVALID_JSON",400,"A valid JSON object is required.");
  const a=String(b.action??"").trim().toLowerCase();
+ if(origin===CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN){
+  if(a!=="catalog_preview")throw new ApiError("WEBSITE_PREVIEW_ACTION_FORBIDDEN",403,"The Website origin may only use the read-only catalog preview endpoint.");
+  return await websiteCatalogPreview(t,b);
+ }
  if(a.startsWith("catalog_"))return await catalogAction(t,b);
  if(rawBytes>16000)throw new ApiError("REQUEST_TOO_LARGE",413,"The staff request is too large.");
  if(a==="dashboard_summary")return await dashboardSummary(t,b);
@@ -129,7 +144,8 @@ Deno.serve(async(req:Request)=>{
   if(!SUPABASE_URL||!PUBLIC_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff Admin is not configured.");
   if(req.method!=="GET"&&req.method!=="POST")throw new ApiError("METHOD_NOT_ALLOWED",405,"Use GET or POST.");
   const t=token(req);if(!t)throw new ApiError("STAFF_AUTH_REQUIRED",401,"Sign in with your Flame Chick staff account.");
+  if(origin===CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN&&req.method!=="POST")throw new ApiError("WEBSITE_PREVIEW_METHOD_FORBIDDEN",405,"The Website preview supports POST requests only.");
   if(req.method==="GET"){const x=await userRpc(t,"list",{});return response(obj(x)?x:{ok:true,result:x},200,origin);}
-  return response(await post(req,t),200,origin);
+  return response(await post(req,t,origin),200,origin);
  }catch(e){return fail(e,origin);}
 });
