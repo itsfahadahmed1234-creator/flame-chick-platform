@@ -200,6 +200,33 @@ function withRiderState(data: unknown, state: Awaited<ReturnType<typeof readRide
   return payload;
 }
 
+const PUBLIC_DELIVERY_ERROR_CODES = new Set([
+  "DELIVERY_REQUEST_INVALID",
+  "DELIVERY_ACTION_INVALID",
+  "DELIVERY_ARGUMENT_REQUIRED",
+  "DELIVERY_TASK_NOT_FOUND",
+  "DELIVERY_ORDER_NOT_FOUND",
+  "DELIVERY_STAFF_ROLE_REQUIRED",
+  "RIDER_ID_REQUIRED",
+  "DELIVERY_NOT_AWAITING_ASSIGNMENT",
+  "DELIVERY_TASK_ALREADY_ASSIGNED",
+  "RIDER_NOT_ACTIVE_FOR_BRANCH",
+  "RIDER_NOT_AVAILABLE",
+  "DELIVERY_OFFER_ROUND_LIMIT",
+  "RIDER_ROLE_REQUIRED",
+  "RIDER_PROFILE_REQUIRED",
+  "RIDER_NOT_CURRENTLY_ASSIGNED",
+  "DELIVERY_PICKUP_STATE_INVALID",
+  "DELIVERY_DELIVERED_STATE_INVALID",
+  "DELIVERY_REJECT_STATE_INVALID",
+  "DELIVERY_REASON_TOO_LONG",
+  "DELIVERY_FAILURE_STATE_INVALID",
+  "DELIVERY_RETURN_REPORT_STATE_INVALID",
+  "RETURN_CONFIRMATION_STAFF_REQUIRED",
+  "RETURN_CONFIRMATION_STATE_INVALID",
+  "RETURN_ASSIGNMENT_NOT_FOUND",
+]);
+
 async function callDeliveryRpc(payload: Record<string, unknown>) {
   const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/flame_chick_manage_delivery", {
     method: "POST",
@@ -233,8 +260,10 @@ async function callDeliveryRpc(payload: Record<string, unknown>) {
       body: {
         ok: false,
         error: {
-          code: message.split(":")[0].match(/^[A-Z0-9_]{3,64}$/)?.[0] ?? "DELIVERY_API_ERROR",
-          message: message.split(":").slice(1).join(":").trim() || "The delivery action could not be completed.",
+          // Preserve only known, deliberately user-safe database business errors.
+          // SQLSTATE/PostgREST and unexpected failures remain sanitized.
+          code: PUBLIC_DELIVERY_ERROR_CODES.has(code) ? code : "DELIVERY_API_ERROR",
+          message: PUBLIC_DELIVERY_ERROR_CODES.has(code) ? message : "The delivery action could not be completed.",
         },
       },
     };
