@@ -19,6 +19,26 @@
     });
   }
 
+  function resolveProductSchedule(snapshot, branchId, productId, instant) {
+    var assignments = Array.isArray(snapshot.productScheduleAssignments)
+      ? snapshot.productScheduleAssignments.filter(function (row) { return row.productId === productId; })
+      : [];
+    if (!assignments.length) return { ok: true, available: true, source: 'none', scheduleSet: null };
+    var branchAssignment = assignments.find(function (row) { return row.branchId === branchId; }) || null;
+    var globalAssignment = assignments.find(function (row) { return row.branchId === null; }) || null;
+    var assignment = branchAssignment || globalAssignment;
+    if (!assignment) return { ok: true, available: true, source: 'none', scheduleSet: null };
+    var scheduleSet = snapshot.scheduleSets.find(function (row) { return row.scheduleSetId === assignment.scheduleSetId; });
+    if (!scheduleSet) return fail('PRODUCT_SCHEDULE_MISSING', 'A product availability schedule is missing from the published catalog.');
+    var scheduleTools = root && root.FlameChickCatalogV3DealView;
+    if (!scheduleTools || typeof scheduleTools.evaluateScheduleSet !== 'function' || instant === null || instant === undefined) {
+      return fail('PRODUCT_SCHEDULE_TIME_REQUIRED', 'Trusted database time is required to evaluate this product schedule.');
+    }
+    var evaluated = scheduleTools.evaluateScheduleSet(scheduleSet, instant);
+    if (!evaluated || evaluated.ok !== true) return fail((evaluated && evaluated.code) || 'PRODUCT_SCHEDULE_INVALID', 'Product availability could not be evaluated safely.');
+    return { ok: true, available: evaluated.available === true, source: branchAssignment ? 'branch' : 'global', scheduleSet: scheduleSet };
+  }
+
   function buildMenuViewModel(snapshot, options, contract) {
     options = options || {};
     contract = contract || (root && root.FlameChickCatalogV3);
@@ -57,6 +77,8 @@
     snapshot.products.forEach(function (product) {
       if (!productsByCategory.has(product.categoryId) ||
           !contract.resolveProductAvailability(snapshot, branchId, product.productId)) return;
+      var productSchedule = resolveProductSchedule(snapshot, branchId, product.productId, options.databaseNow);
+      if (!productSchedule || productSchedule.ok !== true || productSchedule.available !== true) return;
 
       var variants = snapshot.productVariants.filter(function (variant) {
         return variant.productId === product.productId &&
@@ -119,13 +141,19 @@
         description: product.descriptionEn,
         descriptionUr: product.descriptionUr,
         featured: product.featured,
+        productKind: product.productKind || 'STANDARD',
+        scheduleSource: productSchedule.source,
         imagePath: product.imagePublished ? product.imageCurrentPath : null,
         variants: variants.map(function (variant) {
+          var drinkOption = snapshot.drinkOptions.find(function (option) { return option.productVariantId === variant.variantId; }) || null;
           return {
             id: variant.variantId,
             key: variant.sizeKey,
-            label: variant.sizeLabel,
+            label: drinkOption ? drinkOption.displayName : variant.sizeLabel,
+            labelUr: drinkOption ? drinkOption.displayNameUr : null,
             kind: variant.variantKind,
+            volumeKey: drinkOption ? drinkOption.volumeKey : null,
+            volumeMl: drinkOption ? drinkOption.volumeMl : null,
             priceMinor: contract.minorUnits(variant.price),
             standaloneSellable: variant.standaloneSellable,
             packQuantity: variant.packQuantity,
@@ -191,7 +219,8 @@
     }
     var model = buildMenuViewModel(options.snapshot, {
       branchId: options.branchId,
-      fulfilmentType: options.fulfilmentType
+      fulfilmentType: options.fulfilmentType,
+      databaseNow: options.databaseNow
     }, options.contract);
     if (!model.ok) return model;
 

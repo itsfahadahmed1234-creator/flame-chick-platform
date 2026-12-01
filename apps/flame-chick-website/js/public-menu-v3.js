@@ -111,6 +111,7 @@
       branchId: branchId,
       root: $('product-catalog'),
       categoriesRoot: $('product-category-nav'),
+      databaseNow: databaseNow,
       contract: root.FlameChickCatalogV3
     });
     if (!rendered || rendered.ok !== true) {

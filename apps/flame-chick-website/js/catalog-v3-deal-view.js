@@ -168,13 +168,33 @@
     return { ok: true, source: source, scheduleSetId: scheduleSetId || null, scheduleSet: scheduleSet };
   }
 
+  function resolveProductSchedule(snapshot, branchId, productId) {
+    var assignments = (Array.isArray(snapshot.productScheduleAssignments) ? snapshot.productScheduleAssignments : [])
+      .filter(function (item) { return item.productId === productId; });
+    var branchAssignment = find(assignments, 'branchId', branchId);
+    var globalAssignment = find(assignments, 'branchId', null);
+    var assignment = branchAssignment || globalAssignment;
+    if (!assignment) return { ok: true, source: 'none', scheduleSet: null };
+    var scheduleSet = find(snapshot.scheduleSets, 'scheduleSetId', assignment.scheduleSetId);
+    if (!scheduleSet) return fail('PRODUCT_SCHEDULE_MISSING', 'Product availability schedule is missing.');
+    return { ok: true, source: branchAssignment ? 'branch' : 'global', scheduleSet: scheduleSet };
+  }
+
+  function isProductScheduledAvailable(snapshot, branchId, productId, instant) {
+    var resolved = resolveProductSchedule(snapshot, branchId, productId);
+    if (!resolved.ok) return false;
+    if (!resolved.scheduleSet) return true;
+    var evaluated = evaluateScheduleSet(resolved.scheduleSet, instant);
+    return evaluated.ok === true && evaluated.available === true;
+  }
+
   function resolveOptionCap(group, mapping) {
     if (mapping.maxQuantityPerDeal !== null) return mapping.maxQuantityPerDeal;
     if (group.maxUnitsPerOption !== null) return group.maxUnitsPerOption;
     return group.allowRepeatOption ? group.maxUnits : 1;
   }
 
-  function buildCategoryBurgerChoiceSet(snapshot, branchId, group, dealId, dealVariantId, sourceRows, contract) {
+  function buildCategoryBurgerChoiceSet(snapshot, branchId, group, dealId, dealVariantId, sourceRows, contract, instant) {
     var anchors = sourceRows.map(function (row) {
       var product = find(snapshot.products, 'productId', row.productId);
       var productVariant = find(snapshot.productVariants, 'variantId', row.productVariantId);
@@ -209,13 +229,15 @@
       return product.categoryId === category.categoryId &&
         String(product.nameEn || '').trim().toLowerCase() !== 'burger' &&
         product.available === true &&
-        contract.resolveProductAvailability(snapshot, branchId, product.productId);
+        contract.resolveProductAvailability(snapshot, branchId, product.productId) &&
+        isProductScheduledAvailable(snapshot, branchId, product.productId, instant);
     }).forEach(function (product) {
       snapshot.productVariants.filter(function (productVariant) {
         return productVariant.productId === product.productId &&
           productVariant.available === true &&
           productVariant.standaloneSellable === true &&
-          contract.resolveVariantAvailability(snapshot, branchId, product.productId, productVariant.variantId);
+          contract.resolveVariantAvailability(snapshot, branchId, product.productId, productVariant.variantId) &&
+          isProductScheduledAvailable(snapshot, branchId, product.productId, instant);
       }).forEach(function (productVariant) {
         var modifierGroups = buildProductModifierGroups(
           snapshot, product.productId, productVariant.variantId, contract, { excludeStandaloneOnly: true }
@@ -376,7 +398,7 @@
               return option.dealId === deal.dealId && option.componentGroupId === group.componentGroupId;
             });
             var categoryChoiceSet = /burger/i.test(String(group.nameEn || ''))
-              ? buildCategoryBurgerChoiceSet(snapshot, branchId, group, deal.dealId, variant.dealVariantId, sourceRows, contract)
+              ? buildCategoryBurgerChoiceSet(snapshot, branchId, group, deal.dealId, variant.dealVariantId, sourceRows, contract, instant)
               : null;
             var categoryDriven = categoryChoiceSet !== null;
             var optionsForGroup = categoryDriven ? categoryChoiceSet.options : sourceRows.map(function (option) {
@@ -386,7 +408,8 @@
               });
               if (!mapping) return null;
               if (!contract.resolveProductAvailability(snapshot, branchId, option.productId) ||
-                  !contract.resolveVariantAvailability(snapshot, branchId, option.productId, option.productVariantId)) return null;
+                  !contract.resolveVariantAvailability(snapshot, branchId, option.productId, option.productVariantId) ||
+                  !isProductScheduledAvailable(snapshot, branchId, option.productId, instant)) return null;
               var product = find(snapshot.products, 'productId', option.productId);
               var productVariant = find(snapshot.productVariants, 'variantId', option.productVariantId);
               var productModifierGroups = buildProductModifierGroups(snapshot, option.productId, option.productVariantId, contract, { excludeStandaloneOnly: true });
@@ -532,6 +555,8 @@
   var api = {
     evaluateScheduleSet: evaluateScheduleSet,
     resolveDealSchedule: resolveDealSchedule,
+    resolveProductSchedule: resolveProductSchedule,
+    isProductScheduledAvailable: isProductScheduledAvailable,
     buildDealViewModel: buildDealViewModel,
     validateDealSelections: validateDealSelections,
     validateModifierSelections: validateModifierSelections,
