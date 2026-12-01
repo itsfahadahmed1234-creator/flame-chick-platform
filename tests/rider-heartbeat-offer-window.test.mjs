@@ -82,3 +82,13 @@ test("POS rider dispatch matches the server's freshness and offer windows", () =
   assert.match(pos, /has 3 minutes to accept/);
   assert.doesNotMatch(pos, /60 seconds to accept|waiting up to 60 seconds|No response within 60 seconds/);
 });
+
+
+test("Delivery API exposes only approved business errors and never forwards raw SQL failures", () => {
+  const api = read("supabase/functions/flame-chick-delivery-api/index.ts");
+  assert.match(api, /PUBLIC_DELIVERY_ERROR_CODES\.has\(code\) \? code : "DELIVERY_API_ERROR"/);
+  assert.match(api, /PUBLIC_DELIVERY_ERROR_CODES\.has\(code\) \? message : "The delivery action could not be completed\."/);
+  assert.match(api, /"RIDER_NOT_AVAILABLE"/);
+  assert.match(api, /"DELIVERY_NOT_AWAITING_ASSIGNMENT"/);
+  assert.doesNotMatch(api, /code: err\.code,\s*message: err\.message/);
+});
