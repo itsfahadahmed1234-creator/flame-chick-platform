@@ -147,11 +147,29 @@
     state.expiresAt = Date.now() + Math.max(0, Number(data.expires_in) || 3600) * 1000;
   }
 
+  var PREVIEW_RESOURCES = Object.freeze({
+    catalog_categories_list: 'categories',
+    catalog_subcategories_list: 'subcategories',
+    catalog_products_list: 'products',
+    catalog_modifier_groups_list: 'modifier_groups',
+    catalog_deal_collections_list: 'deal_collections',
+    catalog_schedule_sets_list: 'schedule_sets',
+    catalog_drink_options_list: 'drink_options',
+    catalog_deals_list: 'deals',
+    catalog_modifier_assignments_read: 'product_modifiers',
+    catalog_product_branch_availability_read: 'product_branch_availability',
+    catalog_product_schedule_assignment_read: 'product_schedule_assignments',
+    catalog_schedule_detail_read: 'schedule_detail',
+    catalog_deal_detail_read: 'deal_detail'
+  });
+
   async function staffAction(action, fields) {
     if (!state.accessToken) throw new Error('Sign in as an authorized Admin or Owner first.');
     if (Date.now() >= state.expiresAt - 60000) await refreshSession();
     var url = cfg.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/flame-chick-staff-admin';
-    var body = Object.assign({ action: action }, fields || {});
+    var resource = PREVIEW_RESOURCES[action];
+    if (!resource) throw new Error('This catalog read is not available in the Website preview.');
+    var body = Object.assign({ action: 'catalog_preview', resource: resource }, fields || {});
     var data;
     try {
       data = await requestJson(url, {
