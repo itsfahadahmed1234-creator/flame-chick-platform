@@ -37,17 +37,46 @@ The separate work branch contains:
 
 No SQL migration, new branch record, production order write, rider-profile write, offer creation, rider assignment, payment, or deployment is part of this change.
 
-## Deployment status — 2026-12-01
+## Production deployment — 2026-12-01
 
-- The Delivery API portion is deployed and verified: function `flame-chick-delivery-api` is ACTIVE at version **6**, `verify_jwt=false` remains unchanged, and the deployed source contains the safe error-code allowlist and sanitized fallback.
-- The POS static asset portion is **not deployed**. The active Cloudflare Worker remains at production version **17** (`flamechickpos.itsfahadahmed1234.workers.dev`).
-- The Cloudflare static-assets direct-upload sequence was inspected. It requires a short-lived upload JWT in a custom `Authorization: Bearer` header for each asset upload. The available Cloudflare connection supports request paths, query, body and content type but does not expose custom headers, so it cannot complete that authenticated asset-upload step. No Worker asset version was created or traffic switched.
-- PR #22 remains open and draft; it was not merged. The GitHub merge/ready-for-review actions returned repository-not-found errors.
-- No SQL migration, production order/task/rider/offer/payment mutation, or second branch was created.
-- The POS changes remain queued: 10-minute heartbeat picker eligibility and 3-minute offer messaging. They should be deployed through the existing Wrangler project (`apps/flame-chick-pos/wrangler.jsonc`) from an authenticated deployment environment, preserving `ASSETS`, `QZ_SIGNING_PRIVATE_KEY`, `/api/qz/sign` worker-first routing, `compatibility_date=2026-11-27`, and existing observability settings.
-- Keep unrelated receipt-checkout and Manager Flame Hour schedule override changes out of this release.
-- Do not use Supabase Logs Explorer, log-query APIs, or Log Ingestion.
+### Supabase Delivery API
+
+- Function `flame-chick-delivery-api` is **ACTIVE at version 6**.
+- `verify_jwt=false` is preserved because the function performs its own publishable-key and Supabase Auth staff-session validation.
+- Live version inspection confirms the safe delivery business-error allowlist, direct pass-through for approved public business errors, and generic sanitized fallback for unknown SQL/PostgREST failures.
+- No database migration or schema change was required.
+
+### Cloudflare POS Worker
+
+- Existing Worker `flamechickpos` is **version 18**, deployment ID `a2b1b2a2-d007-4977-b816-119f81574c91`, with **100% production traffic**.
+- Worker version ID: `7e4beddb-6e31-4151-8a05-66bd3cbd13b3`.
+- Production hostname: `https://flamechickpos.itsfahadahmed1234.workers.dev`.
+- Deployment was performed by the existing production Wrangler GitHub Actions workflow, not by a replacement script or manual traffic switch.
+- The allowlisted public asset build and Wrangler dry-run completed successfully before deployment.
+- Existing production settings were preserved: `ASSETS` static asset binding, `QZ_SIGNING_PRIVATE_KEY` secret binding, compatibility date `2026-11-27`, no compatibility flags, Standard usage model, and existing observability configuration.
+- POS source now uses the database-aligned 10-minute heartbeat freshness tolerance and 3-minute offer lifetime messaging.
+
+### Source release and CI
+
+- Release branch: `release/pos-rider-delivery-optimization-2026-11-28`.
+- Release commit: `e812a57ba58a7fd169abd6038819dd927e9819d1`.
+- The release commit applied only the reviewed delivery-assignment/API, POS heartbeat/offer timing, regression-test, CI workflow and handoff changes.
+- All five triggered GitHub Actions workflows completed successfully:
+  - Rider/Delivery API isolated regression: [46672363658](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46672363658)
+  - Rider heartbeat and offer window regression: [46672362335](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46672362335)
+  - POS offline history reconciliation: [46672362168](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362168)
+  - POS arrival chime/live status regression: [46672362126](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362126)
+  - Cloudflare POS production release: [46672362237](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362237)
+- The Cloudflare production workflow's test, asset build, Wrangler dry-run, and deployment steps all report success.
+- PR #22 remains open and draft, not merged. Its reviewed changes were carried directly onto the POS release branch in the production commit above. It is retained as a review record, not as the deployment source.
+
+### Scope and safeguards
+
+- Main is the only configured restaurant branch. No second branch was created or used.
+- No production order, delivery task, rider profile, rider offer, assignment, payment, or customer record was created or modified as part of this release.
+- No Supabase Logs Explorer, log query, or Log Ingestion access was used.
+- The separate draft/receipt final-confirmation checkout change and Manager Flame Hour out-of-hours override remain queued for a later POS release; neither is included here.
 
 ## Verification status
 
-Source inspection and read-only Production metadata/state checks completed. Regression coverage is committed, but a passing Actions run has not yet been verified. Production Delivery API version 6 was inspected after deployment; no real staff assignment or delivery offer was created as a smoke test.
+Source and Production control-plane verification completed. The Delivery API is ACTIVE at version 6 and the POS Worker is serving version 18 at 100% traffic. All five associated Actions workflows passed. No real staff assignment or delivery offer was generated as a smoke test, so no production order data was needed.
