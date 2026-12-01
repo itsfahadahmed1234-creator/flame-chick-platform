@@ -460,12 +460,12 @@ test('returning from the receipt to edit is blocked once the order is committed 
 
 test('existing Dine-in table receipts remain editable and cannot be discarded as Delivery/Takeaway drafts', () => {
   const openStart = source.indexOf('function openLocalReceipt(order,options={}){');
-  const openEnd = source.indexOf('\\nasync function cancelReceiptDraft', openStart);
+  const openEnd = source.indexOf('\nasync function cancelReceiptDraft', openStart);
   assert.ok(openStart >= 0 && openEnd > openStart, 'receipt rendering function exists');
   const open = source.slice(openStart, openEnd);
-  assert.match(open, /const isDineIn=String\\(order\\.fulfillmentType\\|\\|''\\)\\.toLowerCase\\(\\)==='dine-in'/);
-  assert.match(open, /const isEditable=options\\.editable&&\\(isDineIn\\|\\|isDraft\\)/);
-  assert.match(open, /cancelDraftBtn'\\)\\.style\\.display=options\\.editable&&isDraft/);
-  const back = functionSource('returnReceiptToOrder', '\\nfunction flameChickBuildPosDeliveryOrderPayload');
-  assert.match(back, /if\\(!isDineIn&&\\(order\\.serverOrderId\\|\\|order\\.checkoutPending!==true\\|\\|queued\\)\\)/);
+  assert.match(open, /const isDineIn=String\(order\.fulfillmentType\|\|''\)\.toLowerCase\(\)==='dine-in'/);
+  assert.match(open, /const isEditable=options\.editable&&\(isDineIn\|\|isDraft\)/);
+  assert.match(open, /cancelDraftBtn'\)\.style\.display=options\.editable&&isDraft/);
+  const back = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
+  assert.match(back, /if\(!isDineIn&&\(order\.serverOrderId\|\|order\.checkoutPending!==true\|\|queued\)\)/);
 });
