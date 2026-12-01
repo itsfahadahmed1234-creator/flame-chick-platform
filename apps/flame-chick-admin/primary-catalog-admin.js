@@ -1707,8 +1707,39 @@
         pack_unit:row.querySelector('[data-field="pack_unit"]').value,
         is_standalone_sellable:row.querySelector('[data-field="standalone"]').checked,
         is_active:row.querySelector('[data-field="variant_active"]').checked,
-        is_available:row.querySelector('[data-field="variant_available"]').checked
+        is_available:row.querySelector('[data-field="variant_available"]').checked,
+        drink_option_id:row.querySelector('[data-field="drink_option_id"]')?.value||undefined,
+        drink_display_name:row.querySelector('[data-field="drink_display_name"]')?.value||'',
+        drink_display_name_ur:row.querySelector('[data-field="drink_display_name_ur"]')?.value||'',
+        drink_volume_key:row.querySelector('[data-field="drink_volume_key"]')?.value||'',
+        drink_volume_ml:row.querySelector('[data-field="drink_volume_ml"]')?.value||'',
+        drink_option_active:row.querySelector('[data-field="drink_option_active"]')?.checked!==false
       }));
+    }
+    function readProductScheduleDraft(form,productSchedule={},validate=true){
+      const enabled=form.querySelector('[name="product_schedule_enabled"]')?.checked===true;
+      if(!enabled)return {enabled:false,current:productSchedule||{},windows:[]};
+      const weekly=Array.from(form.querySelectorAll('[data-schedule-window]')).map(row=>({
+        days:Array.from(row.querySelectorAll('[data-schedule-day]:checked')).map(input=>Number(input.value)),
+        local_start:row.querySelector('[data-field="local_start"]').value,
+        local_end:row.querySelector('[data-field="local_end"]').value,
+        is_all_day:row.querySelector('[data-field="is_all_day"]').checked,
+        effective_from:row.querySelector('[data-field="effective_from"]').value,
+        effective_to:row.querySelector('[data-field="effective_to"]').value,
+        window_ids:(()=>{try{return JSON.parse(row.querySelector('[data-field="schedule_window_ids"]').value||'{}');}catch(_){throw Error('A saved product schedule window could not be read.');}})()
+      }));
+      const oneOff=Array.from(form.querySelectorAll('[data-schedule-oneoff]')).map(row=>({
+        id:row.querySelector('[data-field="schedule_window_id"]').value||null,
+        starts_at:row.querySelector('[data-field="starts_at"]').value,
+        ends_at:row.querySelector('[data-field="ends_at"]').value
+      }));
+      if(!validate)return {enabled:true,current:productSchedule||{},weekly_windows:weekly,one_off_windows:oneOff};
+      const existing=productSchedule&&Array.isArray(productSchedule.existingWindows)?productSchedule.existingWindows:[];
+      const normalized=normalizeDealScheduleDraft(weekly,oneOff,existing);
+      return {enabled:true,current:productSchedule||{},windows:normalized.windows,remove_window_ids:normalized.remove_window_ids};
+    }
+    function readProductModifierGroupIds(form){
+      return Array.from(form.querySelectorAll('[data-product-modifier]:checked')).map(input=>input.value);
     }
     async function submit(form){
       const fd=new FormData(form),type=form.dataset.form;
