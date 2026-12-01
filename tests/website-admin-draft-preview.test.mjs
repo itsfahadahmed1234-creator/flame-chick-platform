@@ -68,6 +68,18 @@ test("preview requests only finite catalog reads and never calls save, publish, 
   assert.doesNotMatch(source, /orderApiBase|flame-chick-order-api|cart|checkout|place order/i);
 });
 
+test("Website sends only the single catalog_preview action with a closed resource map", () => {
+  assert.match(source, /PREVIEW_RESOURCES = Object\.freeze/);
+  assert.match(source, /Object\.assign\(\{ action: 'catalog_preview', resource: resource \}/);
+  assert.match(source, /if \(!resource\) throw new Error/);
+  assert.doesNotMatch(source, /body = Object\.assign\(\{ action: action \}/);
+  for (const resource of [
+    "categories", "subcategories", "products", "modifier_groups", "deal_collections",
+    "schedule_sets", "drink_options", "deals", "product_modifiers",
+    "product_branch_availability", "product_schedule_assignments", "schedule_detail", "deal_detail"
+  ]) assert.ok(source.includes("'" + resource + "'"), resource);
+});
+
 test("preview verifies a consistent Admin draft revision across bounded paginated reads", () => {
   assert.match(source, /readAllPages/);
   assert.match(source, /draft_revision/);
