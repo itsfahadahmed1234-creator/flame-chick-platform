@@ -329,7 +329,7 @@ test('unified POS sync includes Free Delivery for listed and Not Listed selectio
 test('Delivery Place Order saves an editable draft without queueing or synchronizing it', () => {
   const save = functionSource('saveLocalOrder', '\nasync function reconcileLocalOrderOnServer');
   const persistedAt = save.indexOf('await put(STORES.orders,order);');
-  const branchStart = save.indexOf("if(type==='Delivery'){", persistedAt);
+  const branchStart = save.lastIndexOf("if(type==='Delivery'){");
   assert.notEqual(branchStart, -1, 'Delivery draft branch exists after local persistence');
   const branchEnd = save.indexOf('\n  }', branchStart);
   assert.notEqual(branchEnd, -1, 'Delivery draft branch has a closing block');
@@ -455,4 +455,17 @@ test('returning from the receipt to edit is blocked once the order is committed 
   const fn = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
   assert.match(fn, /order\.checkoutPending!==true/);
   assert.match(fn, /get\(STORES\.queue,order\.localOrderId\)/);
+});
+
+
+test('existing Dine-in table receipts remain editable and cannot be discarded as Delivery/Takeaway drafts', () => {
+  const openStart = source.indexOf('function openLocalReceipt(order,options={}){');
+  const openEnd = source.indexOf('\\nasync function cancelReceiptDraft', openStart);
+  assert.ok(openStart >= 0 && openEnd > openStart, 'receipt rendering function exists');
+  const open = source.slice(openStart, openEnd);
+  assert.match(open, /const isDineIn=String\\(order\\.fulfillmentType\\|\\|''\\)\\.toLowerCase\\(\\)==='dine-in'/);
+  assert.match(open, /const isEditable=options\\.editable&&\\(isDineIn\\|\\|isDraft\\)/);
+  assert.match(open, /cancelDraftBtn'\\)\\.style\\.display=options\\.editable&&isDraft/);
+  const back = functionSource('returnReceiptToOrder', '\\nfunction flameChickBuildPosDeliveryOrderPayload');
+  assert.match(back, /if\\(!isDineIn&&\\(order\\.serverOrderId\\|\\|order\\.checkoutPending!==true\\|\\|queued\\)\\)/);
 });
