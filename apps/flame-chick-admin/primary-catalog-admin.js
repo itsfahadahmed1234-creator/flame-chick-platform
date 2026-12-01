@@ -1475,7 +1475,56 @@
         (s.editor?'<div class="fcv3-editor-overlay"><section class="fcv3-editor-shell fcv3-editor-modal" role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3 id="fcv3-editor-title">'+editorTitle+'</h3></div><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel" aria-label="Close editor without saving">Close</button></div>'+editorFeedback+(s.partial?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+(s.editor.type==='branchAvailability'?productBranchAvailabilityForm():s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):s.editor.type==='modifierGroup'?modifierGroupForm(s.editor.group,s.editor.modifiers):s.editor.type==='modifierAssignment'?modifierAssignmentForm(s.editor.group,s.editor.product,s.editor.assignment,s.editor.priceEntries):dealForm())+'</section></div>':'')+
         (s.detail?'<div class="fcv3-detail"><h3>Deal inspection</h3><strong>'+esc(s.detail.deal.title)+'</strong><small>'+esc(s.detail.deal.id)+'</small><div>'+s.detail.component_groups.filter(g=>g.group&&g.group.is_active).map(g=>'<p>'+esc(g.group.name_en)+' × '+g.group.min_units+' — '+(g.options[0]?esc(g.options[0].product_name_en)+' / '+esc(g.options[0].variant_label):'No option')+'</p>').join('')+'</div><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(s.detail.deal.id)+'">Edit fixed deal</button> <button class="fcv3-button" data-action="detail-close">Close inspection</button></div>':'');
     }
-    function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision;s.notice=null;s.error=null;render();}
+    async function openProduct(p){
+      const product=p?JSON.parse(JSON.stringify(p)):{product_kind:'STANDARD',variants:[],modifier_group_ids:[]};
+      s.editor={type:'product',product,productSchedule:{enabled:false,id:null,assignmentId:null,name:(product.name_en||'Product')+' availability',
+        timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[],branchAssignments:[],available:true}};
+      s.editorRevision=s.revision;s.notice=null;s.error=null;render();
+      if(!p||!p.id)return;
+      const expectedRevision=s.revision;
+      try{
+        const [modifierResult,scheduleResult]=await Promise.all([
+          request(READ.modifierAssignments,{product_id:p.id},false),
+          request(READ.productScheduleAssignment,{product_id:p.id},false)
+        ]);
+        if(!isObj(modifierResult)||modifierResult.ok===false||modifierResult.product_id!==p.id||
+           !Array.isArray(modifierResult.items)||!Number.isSafeInteger(modifierResult.draft_revision))
+          throw Error('Product modifier assignments could not be loaded. Refresh and reopen this product.');
+        if(modifierResult.draft_revision!==expectedRevision||s.revision!==expectedRevision)
+          throw Error('The catalog changed while product settings were loading. Refresh and reopen this product.');
+        product.modifier_group_ids=modifierResult.items
+          .filter(item=>item&&item.is_active===true&&item.modifier_group&&item.modifier_group.is_active===true)
+          .map(item=>item.modifier_group.id);
+        if(!isObj(scheduleResult)||scheduleResult.ok===false||scheduleResult.product?.id!==p.id||
+           !Array.isArray(scheduleResult.assignments)||scheduleResult.draft_revision!==expectedRevision)
+          throw Error('Product availability schedules could not be loaded. The product editor remains open; refresh after the product-schedule migration is applied.');
+        const assignments=scheduleResult.assignments;
+        const global=assignments.find(item=>item&&item.branch_id===null&&item.is_active===true)||null;
+        const branchAssignments=assignments.filter(item=>item&&item.branch_id!==null&&item.is_active===true);
+        if(global){
+          const detail=await request(READ.scheduleDetail,{schedule_set_id:global.schedule_set_id},false);
+          if(!isObj(detail)||detail.ok===false||!isObj(detail.schedule_set)||
+             detail.schedule_set.id!==global.schedule_set_id||!Array.isArray(detail.windows)||
+             detail.draft_revision!==expectedRevision)
+            throw Error('The product schedule windows could not be verified. Reopen this product after refreshing the catalog.');
+          const grouped=groupDealScheduleWindows(detail.windows);
+          s.editor.productSchedule={enabled:true,id:global.schedule_set_id,assignmentId:global.id,
+            name:detail.schedule_set.name,timezone:detail.schedule_set.timezone,
+            weekly_windows:grouped.weekly_windows,one_off_windows:grouped.one_off_windows,
+            existingWindows:detail.windows,branchAssignments,available:true};
+        }else{
+          s.editor.productSchedule={enabled:false,id:null,assignmentId:null,name:(product.name_en||'Product')+' availability',
+            timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[],branchAssignments,available:true};
+        }
+        s.editorRevision=s.revision;
+        if(branchAssignments.length)s.notice='This product has branch-specific schedules. They are preserved while you edit the restaurant-wide schedule.';
+      }catch(error){
+        // Keep the editor and its entered values visible so an unavailable schedule
+        // read never discards a user's work or blocks unrelated product edits.
+        s.editor.productSchedule={...(s.editor.productSchedule||{}),available:false};
+        s.notice=error&&error.message||'Some product setup details could not be loaded.';
+      }finally{render();}
+    }
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
       s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,is_active:true,is_available:true,schedule:{enabled:false,id:null,name:'',timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[]}};s.notice=null;s.error=null;s.partial=null;render();
@@ -1741,6 +1790,174 @@
     function readProductModifierGroupIds(form){
       return Array.from(form.querySelectorAll('[data-product-modifier]:checked')).map(input=>input.value);
     }
+    function syncSavedProductIdentity(form,saved){
+      const record=saved&&saved.record,product=record&&record.product,variants=record&&record.variants;
+      if(!isObj(product)||!UUID_RE.test(String(product.id||''))||!Array.isArray(variants))
+        throw Error('The product save response did not include its product and exact variant identities.');
+      let idField=form.querySelector('input[name="id"]');
+      if(!idField){idField=document.createElement('input');idField.type='hidden';idField.name='id';form.insertBefore(idField,form.firstChild);}
+      idField.value=product.id;
+      for(const row of Array.from(form.querySelectorAll('[data-variant-row]'))){
+        const key=row.querySelector('[data-field="size_key"]')?.value;
+        const variant=variants.find(item=>item&&item.size_key===key);
+        if(!variant||!UUID_RE.test(String(variant.id||'')))throw Error('A saved product option could not be matched to its exact database variant.');
+        let id=row.querySelector('[data-field="id"]');
+        if(!id){id=document.createElement('input');id.type='hidden';id.dataset.field='id';row.insertBefore(id,row.firstChild);}
+        id.value=variant.id;
+      }
+      s.editor.product={...product,variants,modifier_group_ids:readProductModifierGroupIds(form)};
+      s.editorRevision=s.revision;
+      return {product,variants};
+    }
+    function refreshPendingProductRevision(){
+      if(s.editor&&s.editor.pendingProduct)s.editor.pendingProduct.revision=s.revision;
+      if(s.editorRevision!==null)s.editorRevision=s.revision;
+    }
+    async function saveProductDrinkOptions(form,product,variants,kind){
+      const isDrink=kind==='DRINK'||kind==='SHAKE',rows=readVariantRows(form);
+      const byKey=new Map(rows.map(row=>[row.size_key,row]));
+      const variantIds=new Set((variants||[]).map(v=>v.id)),changed=[];
+      for(let index=0;index<(variants||[]).length;index++){
+        const variant=variants[index],row=byKey.get(variant.size_key);
+        if(!row)throw Error('A saved product variant is missing its drink-size form data.');
+        const current=s.drinkOptions.find(item=>item&&item.product_variant_id===variant.id)||null;
+        if(isDrink&&row.drink_option_active!==false){
+          const displayName=text(row.drink_display_name||variant.size_label,80,'Drink size name',true);
+          const volumeKey=text(row.drink_volume_key||variant.size_key,32,'Volume key',true).toUpperCase();
+          const volumeText=String(row.drink_volume_ml??'').trim();
+          const volumeMl=volumeText===''?null:Number(volumeText);
+          if(volumeMl!==null&&(!Number.isSafeInteger(volumeMl)||volumeMl<1))throw Error(displayName+' needs a positive whole-number volume in millilitres.');
+          const saved=await write(WRITE.drinkOption,{
+            ...(current?{id:current.id}:{}),product_variant_id:variant.id,display_name:displayName,
+            display_name_ur:text(row.drink_display_name_ur,80,'Urdu drink size name',false)||null,
+            volume_key:volumeKey,volume_ml:volumeMl,is_active:true,sort_order:index+1
+          });
+          if(!saved.entity_id)throw Error('Drink size save response is incomplete for '+displayName+'.');
+          changed.push(variant.id);refreshPendingProductRevision();
+        }else if(current&&current.is_active===true){
+          const saved=await write(WRITE.drinkOption,{
+            id:current.id,product_variant_id:variant.id,display_name:current.display_name,
+            display_name_ur:current.display_name_ur??null,volume_key:current.volume_key,
+            volume_ml:current.volume_ml??null,is_active:false,sort_order:Number(current.sort_order)||index+1
+          });
+          if(!saved.entity_id)throw Error('Existing drink size could not be safely deactivated.');
+          changed.push(variant.id);refreshPendingProductRevision();
+        }
+      }
+      if(!isDrink){
+        for(const current of s.drinkOptions.filter(item=>item&&item.is_active===true&&variantIds.has(item.product_variant_id))){
+          const saved=await write(WRITE.drinkOption,{
+            id:current.id,product_variant_id:current.product_variant_id,display_name:current.display_name,
+            display_name_ur:current.display_name_ur??null,volume_key:current.volume_key,
+            volume_ml:current.volume_ml??null,is_active:false,sort_order:Number(current.sort_order)||1
+          });
+          if(!saved.entity_id)throw Error('An existing drink size could not be safely deactivated.');
+          changed.push(current.product_variant_id);refreshPendingProductRevision();
+        }
+      }
+      if(changed.length){
+        const readback=await readAllPages(READ.drinkOptions,50,s.revision);
+        s.drinkOptions=readback.items;
+        for(const variantId of new Set(changed)){
+          const variant=variants.find(item=>item.id===variantId);
+          const row=variant&&byKey.get(variant.size_key);
+          const stored=s.drinkOptions.find(item=>item.product_variant_id===variantId);
+          if(!stored)throw Error('Drink size metadata was not returned in read-back.');
+          const shouldBeActive=isDrink&&row&&row.drink_option_active!==false;
+          if(stored.is_active!==!!shouldBeActive)throw Error('Drink size active status failed read-back verification.');
+          if(shouldBeActive&&(stored.display_name!==String(row.drink_display_name||variant.size_label).trim()||
+             stored.volume_key!==String(row.drink_volume_key||variant.size_key).trim().toUpperCase()||
+             (stored.volume_ml==null?null:Number(stored.volume_ml))!==(String(row.drink_volume_ml??'').trim()===''?null:Number(row.drink_volume_ml))))
+            throw Error('Drink size details did not match the exact values just saved.');
+        }
+      }
+    }
+    async function saveProductModifierAssignments(form,product){
+      const selected=new Set(readProductModifierGroupIds(form));
+      const current=await request(READ.modifierAssignments,{product_id:product.id},false);
+      if(!isObj(current)||current.ok===false||current.product_id!==product.id||
+         !Array.isArray(current.items)||current.draft_revision!==s.revision)
+        throw Error('Current modifier assignments could not be read at the latest product revision.');
+      for(const group of s.modifierGroups.filter(item=>item&&item.is_active===true&&item.standalone_only===true)){
+        const assignment=current.items.find(item=>item&&item.modifier_group&&item.modifier_group.id===group.id)||null;
+        const shouldBeActive=selected.has(group.id);
+        if((assignment&&assignment.is_active===true)===shouldBeActive)continue;
+        const payload=buildModifierAssignmentPayload({
+          product,group,assignment,is_active:shouldBeActive,
+          sort_order:assignment?assignment.sort_order:group.sort_order,
+          priceEntries:modifierPriceEntries(group,product,assignment)
+        });
+        const saved=await write(WRITE.modifierAssignment,payload);
+        if(!isObj(saved.record))throw Error('Modifier assignment save response is incomplete for '+group.name_en+'.');
+        verifyModifierAssignmentReadback(saved.record,payload);
+        refreshPendingProductRevision();
+      }
+      const readback=await request(READ.modifierAssignments,{product_id:product.id},false);
+      if(!isObj(readback)||readback.ok===false||readback.product_id!==product.id||
+         !Array.isArray(readback.items)||readback.draft_revision!==s.revision)
+        throw Error('Modifier assignments could not be read back at the final product revision.');
+      for(const group of s.modifierGroups.filter(item=>item&&item.is_active===true&&item.standalone_only===true)){
+        const stored=readback.items.find(item=>item&&item.modifier_group&&item.modifier_group.id===group.id);
+        if(selected.has(group.id)&&(!stored||stored.is_active!==true))throw Error('The '+group.name_en+' group was not attached to this product.');
+        if(!selected.has(group.id)&&stored&&stored.is_active===true)throw Error('The '+group.name_en+' group remained attached when it was unchecked.');
+      }
+      s.modifierAssignments=readback.items;s.modifierProduct=product;s.modifierContextRevision=s.revision;
+    }
+    async function persistProductSchedule(form,product){
+      const current=s.editor&&s.editor.productSchedule||{enabled:false,available:false,existingWindows:[]};
+      const submitted=readProductScheduleDraft(form,current,true);
+      if(!current.available)throw Error('Product scheduling is not available until the product-schedule migration is applied. Other product settings remain editable.');
+      const currentWindows=current.enabled
+        ?normalizeDealScheduleDraft(current.weekly_windows||[],current.one_off_windows||[],current.existingWindows||[]).windows:[];
+      if(sameDealSchedule(currentWindows,submitted.windows,submitted.enabled,current.enabled===true))return;
+      if(!submitted.enabled){
+        if(current.assignmentId){
+          const saved=await write(WRITE.productScheduleAssignment,{
+            id:current.assignmentId,product_id:product.id,branch_id:null,
+            schedule_set_id:current.id,is_active:false
+          });
+          if(!saved.entity_id)throw Error('The previous product schedule could not be disabled.');
+          refreshPendingProductRevision();
+        }
+        s.editor.productSchedule={...current,enabled:false};
+        return;
+      }
+      const windows=submitted.windows.map(window=>({
+        window_kind:window.window_kind,weekday_iso:window.weekday_iso,local_start:window.local_start,local_end:window.local_end,
+        is_all_day:window.is_all_day,starts_at:window.starts_at,ends_at:window.ends_at,
+        effective_from:window.effective_from,effective_to:window.effective_to
+      }));
+      const timezone=current.timezone||'Asia/Karachi';
+      const savedSet=await write(WRITE.schedule,{
+        name:text(String(product.name_en||'Product').slice(0,108)+' availability',120,'Schedule name',true),
+        timezone,is_active:true,windows,remove_window_ids:[]
+      });
+      const scheduleId=savedSet&&savedSet.entity_id;
+      if(!UUID_RE.test(String(scheduleId||'')))throw Error('The product schedule ID was not returned.');
+      refreshPendingProductRevision();
+      const detail=await request(READ.scheduleDetail,{schedule_set_id:scheduleId},false);
+      if(!isObj(detail)||detail.ok===false||detail.schedule_set?.id!==scheduleId||
+         !Array.isArray(detail.windows)||detail.draft_revision!==s.revision||
+         !verifyScheduleReadback(detail,{id:scheduleId,windows}))
+        throw Error('Product schedule did not match the exact saved windows.');
+      const assignment=await write(WRITE.productScheduleAssignment,{
+        ...(current.assignmentId?{id:current.assignmentId}:{}),product_id:product.id,branch_id:null,
+        schedule_set_id:scheduleId,is_active:true
+      });
+      if(!assignment.entity_id)throw Error('Product schedule assignment did not return an identity.');
+      refreshPendingProductRevision();
+      const readback=await request(READ.productScheduleAssignment,{product_id:product.id},false);
+      if(!isObj(readback)||readback.ok===false||readback.product?.id!==product.id||
+         !Array.isArray(readback.assignments)||readback.draft_revision!==s.revision)
+        throw Error('Product schedule assignment could not be read back.');
+      const linked=readback.assignments.filter(item=>item&&item.branch_id===null&&item.is_active===true);
+      if(linked.length!==1||linked[0].schedule_set_id!==scheduleId)throw Error('Product schedule link did not match the selected product.');
+      const grouped=groupDealScheduleWindows(detail.windows);
+      s.editor.productSchedule={enabled:true,id:scheduleId,assignmentId:linked[0].id,
+        name:detail.schedule_set.name,timezone:detail.schedule_set.timezone,
+        weekly_windows:grouped.weekly_windows,one_off_windows:grouped.one_off_windows,
+        existingWindows:detail.windows,branchAssignments:current.branchAssignments||[],available:true};
+    }
     async function submit(form){
       const fd=new FormData(form),type=form.dataset.form;
       if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)
@@ -1764,8 +1981,33 @@
         s.editor=null;s.editorRevision=null;s.notice='Subcategory saved to the unpublished menu draft.';await refresh();return;
       }
       if(type==='product'){
-        const payload=normalizeProductDraft({id:fd.get('id')||undefined,category_id:fd.get('category_id'),subcategory_id:fd.get('subcategory_id'),name_en:fd.get('name_en'),name_ur:fd.get('name_ur'),description_en:fd.get('description_en'),description_ur:fd.get('description_ur'),sort_order:Number(fd.get('sort_order')||0),featured:fd.has('featured'),is_active:fd.has('is_active'),is_available:fd.has('is_available'),variants:readVariantRows(form)});
-        await write(WRITE.product,payload);s.editor=null;s.editorRevision=null;s.notice='Product and variants saved to catalog draft.';await refresh();return;
+        const kind=text(fd.get('product_kind')||'STANDARD',20,'Product type',true).toUpperCase();
+        const values={id:fd.get('id')||undefined,product_kind:kind,category_id:fd.get('category_id'),
+          subcategory_id:fd.get('subcategory_id'),name_en:fd.get('name_en'),name_ur:fd.get('name_ur'),
+          description_en:fd.get('description_en'),description_ur:fd.get('description_ur'),
+          sort_order:Number(fd.get('sort_order')||0),featured:fd.has('featured'),is_active:fd.has('is_active'),
+          is_available:fd.has('is_available'),variants:readVariantRows(form)};
+        const payload=normalizeProductDraft(values);
+        let productRecord,variants;
+        const pending=s.editor&&s.editor.pendingProduct;
+        if(pending&&pending.revision===s.revision&&JSON.stringify(pending.payload)===JSON.stringify(payload)){
+          productRecord=pending.product;variants=pending.variants;
+        }else{
+          const saved=await write(WRITE.product,payload);
+          const adopted=syncSavedProductIdentity(form,saved);
+          productRecord=adopted.product;variants=adopted.variants;
+          const retryValues={...values,id:productRecord.id,variants:readVariantRows(form)};
+          const retryPayload=normalizeProductDraft(retryValues);
+          s.editor.pendingProduct={payload:retryPayload,product:productRecord,variants,revision:s.revision};
+          s.editorRevision=s.revision;
+        }
+        if(!productRecord||!productRecord.id)throw Error('Product save did not return its saved product record.');
+        await saveProductDrinkOptions(form,productRecord,variants,kind);
+        await saveProductModifierAssignments(form,{...productRecord,variants});
+        await persistProductSchedule(form,productRecord);
+        s.editor=null;s.editorRevision=null;
+        s.notice='Product type, prices, drink sizes, modifier assignments and time availability were saved and verified in the catalog draft.';
+        await refresh();return;
       }
       if(type==='deal'){
         const existing=s.dealDraft&&s.dealDraft.id?s.dealDraft:null;
@@ -1812,8 +2054,26 @@
           else if(a==='category-edit'){const category=s.categories.find(c=>c.id===b.dataset.id);if(!category)throw Error('Category could not be found.');s.editor={type:'category',category};s.editorRevision=s.revision;render();}
           else if(a==='subcategory-add'){if(!s.categories.some(c=>c.category_kind==='menu'&&c.is_active!==false))throw Error('Create an active menu category before adding a subcategory.');s.editor={type:'subcategory'};s.editorRevision=s.revision;render();}
            else if(a==='subcategory-edit'){const subcategory=s.subcategories.find(x=>x.id===b.dataset.id);if(!subcategory)throw Error('Subcategory could not be found.');s.editor={type:'subcategory',subcategory};s.editorRevision=s.revision;render();}
-           else if(a==='product-add')openProduct(null);
-          else if(a==='product-edit')openProduct(s.products.find(p=>p.id===b.dataset.id));
+           else if(a==='product-kind-select'){
+             const form=el.querySelector('form[data-form="product"]');
+             if(!form||!PRODUCT_KINDS.some(item=>item.key===b.dataset.kind))throw Error('Choose a valid product type.');
+             const fd=new FormData(form),currentSchedule=s.editor&&s.editor.productSchedule||{enabled:false};
+             s.editor.product={
+               id:fd.get('id')||undefined,product_kind:b.dataset.kind,category_id:fd.get('category_id'),
+               subcategory_id:fd.get('subcategory_id'),name_en:fd.get('name_en'),name_ur:fd.get('name_ur'),
+               description_en:fd.get('description_en'),description_ur:fd.get('description_ur'),
+               sort_order:Number(fd.get('sort_order')||0),featured:fd.has('featured'),
+               is_active:fd.has('is_active'),is_available:fd.has('is_available'),
+               variants:readVariantRows(form),modifier_group_ids:readProductModifierGroupIds(form)
+             };
+             const scheduleDraft=readProductScheduleDraft(form,currentSchedule,false);
+             s.editor.productSchedule=scheduleDraft.enabled
+               ?{...currentSchedule,enabled:true,weekly_windows:scheduleDraft.weekly_windows,one_off_windows:scheduleDraft.one_off_windows}
+               :{...currentSchedule,enabled:false};
+             render();
+           }
+           else if(a==='product-add')await openProduct(null);
+          else if(a==='product-edit')await openProduct(s.products.find(p=>p.id===b.dataset.id));
           else if(a==='deal-add')openDeal();
           else if(a==='variant-add'){
              const form=el.querySelector('form[data-form="product"]');
@@ -1832,11 +2092,11 @@
              current.splice(index,1);s.editor.product=s.editor.product||{};s.editor.product.variants=current;render();
            }
            else if(a==='schedule-window-add'){
-             const target=el.querySelector('[data-schedule-windows]');if(!target)throw Error('Open a deal before adding a weekly period.');
+             const target=el.querySelector('[data-schedule-windows]');if(!target)throw Error('Open a product or deal before adding a weekly period.');
              target.insertAdjacentHTML('beforeend',scheduleWeeklyRow({days:[],local_start:'',local_end:'',is_all_day:false,effective_from:'',effective_to:''}));
            }
            else if(a==='schedule-oneoff-add'){
-             const target=el.querySelector('[data-schedule-oneoffs]');if(!target)throw Error('Open a deal before adding a one-time period.');
+             const target=el.querySelector('[data-schedule-oneoffs]');if(!target)throw Error('Open a product or deal before adding a one-time period.');
              target.insertAdjacentHTML('beforeend',scheduleOneOffRow({}));
            }
            else if(a==='schedule-window-remove'){b.closest('[data-schedule-window]')?.remove();}
@@ -1912,6 +2172,7 @@
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
         if(event.target.matches('[name="schedule_enabled"]')){const content=el.querySelector('[data-schedule-content]');if(content)content.hidden=!event.target.checked;}
+        if(event.target.matches('[name="product_schedule_enabled"]')){const content=el.querySelector('[data-product-schedule-content]');if(content)content.hidden=!event.target.checked;}
         if(event.target.matches('[data-field="is_all_day"]')){const row=event.target.closest('[data-schedule-window]');row.querySelector('[data-field="local_start"]').disabled=event.target.checked;row.querySelector('[data-field="local_end"]').disabled=event.target.checked;}
       };
       el.oninput=event=>{
