@@ -12,6 +12,7 @@ function isLoopbackHost(hostname) {
  */
 export const CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN = "https://flamechickadmin.pages.dev";
 export const CLOUDFLARE_PRODUCTION_RIDER_ORIGIN = "https://flamechickrider.pages.dev";
+export const CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN = "https://flamechick.pages.dev";
 export const ADMIN_INVITATION_REDIRECT = CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN + ADMIN_INVITATION_PATH;
 export const RIDER_INVITATION_REDIRECT = CLOUDFLARE_PRODUCTION_RIDER_ORIGIN + RIDER_INVITATION_PATH;
 export const PRODUCTION_STAFF_ADMIN_ORIGIN = "https://flamechicadmin.vercel.app";
@@ -32,7 +33,7 @@ export const PREVIEW_STAFF_ADMIN_ORIGINS = Object.freeze([
 export function parseStaffAdminOrigins(raw) {
   const configured = typeof raw === "string" ? raw.trim() : "";
   return parseAllowedOrigins(
-    [configured, CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS].filter(Boolean).join(",")
+    [configured, CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS].filter(Boolean).join(",")
   );
 }
 
