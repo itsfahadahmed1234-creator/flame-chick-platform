@@ -6,8 +6,8 @@
   if(root)root.FlameChickAdminPrimaryCatalog=api;
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',productBranchAvailability:'catalog_product_branch_availability_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
-  const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',productBranchAvailability:'catalog_product_branch_availability_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
+  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',drinkOptions:'catalog_drink_options_list',productScheduleAssignment:'catalog_product_schedule_assignment_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',productBranchAvailability:'catalog_product_branch_availability_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
+  const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',drinkOption:'catalog_drink_option_upsert',productScheduleAssignment:'catalog_product_schedule_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',productBranchAvailability:'catalog_product_branch_availability_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function normalizePrimaryCatalogSection(page){
     if(page==='menu')return 'products';
@@ -35,12 +35,26 @@
         price:amount(r.price,'Variant price',standalone),variant_kind:kind,pack_quantity:qty,pack_unit:unit,
         is_standalone_sellable:standalone,sort_order:i+1,is_active:r.is_active!==false,is_available:r.is_available!==false};
     });
-    return {...(form.id?{id:form.id}:{}),category_id:text(form.category_id,64,'Menu category',true),
+    const productKind=String(form.product_kind||'STANDARD').toUpperCase();if(!PRODUCT_KINDS.some(item=>item.key===productKind))throw Error('Choose a valid product type.');
+    return {...(form.id?{id:form.id}:{}),product_kind:productKind,category_id:text(form.category_id,64,'Menu category',true),
       name_en:text(form.name_en,120,'Product name',true),name_ur:text(form.name_ur,120,'Urdu name',false),
       description_en:text(form.description_en,2000,'Description',false),description_ur:text(form.description_ur,2000,'Urdu description',false),
       subcategory_id:text(form.subcategory_id,64,'Subcategory',false),featured:form.featured===true,sort_order:Number.isSafeInteger(form.sort_order)&&form.sort_order>=0?form.sort_order:0,
       is_active:form.is_active!==false,is_available:form.is_available!==false,variants:rows};
   }
+  const PRODUCT_KINDS=Object.freeze([
+    {key:'STANDARD',label:'Standard item',hint:'A normal menu item with one price or customer choices.',icon:'🍽️'},
+    {key:'PIZZA',label:'Pizza',hint:'Size choices, optional crust styles and topping groups.',icon:'🍕'},
+    {key:'BURGER',label:'Burger',hint:'Single/double choices and optional extras or sauces.',icon:'🍔'},
+    {key:'SANDWICH',label:'Sandwich / Wrap',hint:'Optional size or filling choices and add-ons.',icon:'🥪'},
+    {key:'DRINK',label:'Drink',hint:'Bottle/can volumes, each with its own price.',icon:'🥤'},
+    {key:'SHAKE',label:'Shake / Smoothie',hint:'Cup sizes and optional extras.',icon:'🥤'},
+    {key:'SIDE',label:'Side / Extra',hint:'Portion sizes or pack quantities.',icon:'🍟'},
+    {key:'PLATTER',label:'Platter / Meal',hint:'A meal item with its own portions and optional add-ons.',icon:'🍱'},
+    {key:'DESSERT',label:'Dessert',hint:'Single serving or multiple portion sizes.',icon:'🍰'},
+    {key:'CUSTOM',label:'Other / Custom',hint:'Configure this item without a preset.',icon:'✳️'}
+  ]);
+  function productKindMeta(kind){return PRODUCT_KINDS.find(item=>item.key===kind)||PRODUCT_KINDS[0];}
   const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function normalizeBranchAvailabilityDraft(productId,product,branches){
     if(!UUID_RE.test(String(productId||''))||!isObj(product)||product.id!==productId||!Array.isArray(branches)||branches.length<1||branches.length>100)
@@ -542,7 +556,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -550,6 +564,18 @@
       if(!Number.isSafeInteger(r.draft_revision)||r.draft_revision<0)throw Error('Catalog page has no valid draft revision.');
       if(r.has_more===true&&(!r.next_cursor||typeof r.next_cursor!=='string'))throw Error('Catalog page cursor is invalid.');
       return r;
+    }
+    async function readAllPages(action,limit,expectedRevision){
+      const items=[];let cursor=null,revision=expectedRevision,pageCount=0;
+      do{
+        const page=await readPage(action,{...(cursor?{after_id:cursor}:{}),limit});
+        if(revision!==null&&page.draft_revision!==revision)throw Error('The catalog changed while related item settings were loading. Refresh and reopen the editor.');
+        revision=page.draft_revision;items.push(...page.items);
+        if(items.length>1000)throw Error('This catalog has more than 1,000 related settings; narrow the selection before continuing.');
+        cursor=page.has_more===true?page.next_cursor:null;
+        if(++pageCount>25)throw Error('Too many related catalog pages were returned. Refresh and try again.');
+      }while(cursor);
+      return {items,draft_revision:revision};
     }
     async function write(action,payload){const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     let mediaClient=null,mediaRecoveryStore=null,mediaUserId=null,getPendingMutation=null;
