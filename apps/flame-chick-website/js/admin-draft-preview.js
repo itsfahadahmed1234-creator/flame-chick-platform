@@ -532,13 +532,31 @@
     ui.loginMessage.textContent = '';
   }
   async function signOut() {
-    var token=state.accessToken;
-    state.accessToken=null;state.refreshToken=null;state.expiresAt=0;state.loaded=false;
-    state.categories=[];state.subcategories=[];state.products=[];state.deals=[];state.modifiers=[];state.collections=[];state.schedules=[];state.drinkOptions=[];
-    ui.loginPanel.hidden=false;ui.previewPanel.hidden=true;ui.loginEmail.value='';ui.loginPassword.value='';
-    ui.loginMessage.textContent='You have been signed out.';
-    if(token&&cfg.supabaseUrl){
-      try{await requestJson(cfg.supabaseUrl.replace(/\/+$/, '')+'/auth/v1/logout',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token,Accept:'application/json'}});}catch(_){}}catch(_){}
+    var token = state.accessToken;
+    state.accessToken = null;
+    state.refreshToken = null;
+    state.expiresAt = 0;
+    state.loaded = false;
+    state.categories = [];
+    state.subcategories = [];
+    state.products = [];
+    state.deals = [];
+    state.modifiers = [];
+    state.collections = [];
+    state.schedules = [];
+    state.drinkOptions = [];
+    ui.loginPanel.hidden = false;
+    ui.previewPanel.hidden = true;
+    ui.loginEmail.value = '';
+    ui.loginPassword.value = '';
+    ui.loginMessage.textContent = 'You have been signed out.';
+    if (token && cfg.supabaseUrl) {
+      try {
+        await requestJson(cfg.supabaseUrl.replace(/\/+$/, '') + '/auth/v1/logout', {
+          method: 'POST',
+          headers: { apikey: cfg.publishableKey, Authorization: 'Bearer ' + token, Accept: 'application/json' }
+        });
+      } catch (_) {}
     }
   }
 
