@@ -65,7 +65,8 @@ const MUTATION_RPCS = Object.freeze({
   catalog_deal_branch_availability_upsert: "flame_chick_catalog_deal_branch_availability_upsert",
   catalog_drink_option_upsert: "flame_chick_catalog_drink_option_upsert",
   catalog_product_branch_availability_upsert: "flame_chick_catalog_product_branch_availability_upsert",
-  catalog_schedule_set_upsert: "flame_chick_catalog_schedule_set_upsert"
+  catalog_schedule_set_upsert: "flame_chick_catalog_schedule_set_upsert",
+  catalog_product_schedule_assignment_upsert: "flame_chick_catalog_product_schedule_assignment_upsert"
 });
 
 const READ_ACTIONS = Object.freeze({
@@ -131,6 +132,11 @@ const READ_ACTIONS = Object.freeze({
     rpc: "flame_chick_catalog_schedule_detail_read",
     args: (input) => ({ p_schedule_set_id: uuid(input.schedule_set_id) }),
     keys: ["action", "schedule_set_id"]
+  },
+  catalog_product_schedule_assignment_read: {
+    rpc: "flame_chick_catalog_product_schedule_assignment_read",
+    args: (input) => ({ p_product_id: uuid(input.product_id) }),
+    keys: ["action", "product_id"]
   },
   catalog_publication_history: {
     rpc: "flame_chick_catalog_publication_history",
