@@ -6,6 +6,7 @@ const MAX_MINOR_UNITS = 999999999999;
 const MAX_ORDER_LINES = 100;
 const MAX_COMPONENTS_PER_DEAL = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const POS_SCHEDULE_OVERRIDE_ROLES = new Set(["admin", "owner", "cashier"]);
 
 /** @typedef {{ok:false,error:{code:string,message:string}}} PricingFailure */
 
@@ -99,7 +100,7 @@ function buildModifierGroups(snapshot, productId, productVariantId, contract, de
 }
 
 /** @returns {PricingFailure | {ok:true,line:any,lineMinor:number}} */
-function validateProductLine(snapshot, branchId, item, quantity, contract, dealView) {
+function validateProductLine(snapshot, branchId, item, quantity, contract, dealView, databaseNow) {
   const productId = item.product_id ?? item.productId;
   const productVariantId = item.product_variant_id ?? item.productVariantId;
   if (!isUuid(productId) || !isUuid(productVariantId)) {
@@ -110,7 +111,8 @@ function validateProductLine(snapshot, branchId, item, quantity, contract, dealV
   if (!product || !variant || variant.productId !== product.productId ||
       variant.standaloneSellable !== true ||
       !contract.resolveProductAvailability(snapshot, branchId, product.productId) ||
-      !contract.resolveVariantAvailability(snapshot, branchId, product.productId, variant.variantId)) {
+      !contract.resolveVariantAvailability(snapshot, branchId, product.productId, variant.variantId) ||
+      !dealView.isProductScheduledAvailable(snapshot, branchId, product.productId, databaseNow)) {
     return fail("PRODUCT_UNAVAILABLE", "A selected product or size is not available at this branch.");
   }
   const baseMinor = contract.minorUnits(variant.price);
@@ -166,7 +168,7 @@ function validateProductLine(snapshot, branchId, item, quantity, contract, dealV
 }
 
 /** @returns {PricingFailure | {ok:true,line:any,lineMinor:number}} */
-function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, contract, dealView) {
+function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, contract, dealView, staffPosRole) {
   const dealId = item.deal_id ?? item.dealId;
   const dealVariantId = item.deal_variant_id ?? item.dealVariantId;
   if (!isUuid(dealId) || !isUuid(dealVariantId)) {
@@ -174,7 +176,14 @@ function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, con
   }
   const deal = dealViewModel.collections.flatMap(collection => collection.deals)
     .find(row => row.id === dealId);
-  if (!deal || deal.available !== true) {
+  const canOverrideOutsideSchedule = !!deal &&
+    POS_SCHEDULE_OVERRIDE_ROLES.has(staffPosRole) &&
+    deal.branchAvailable === true &&
+    deal.scheduleValid === true &&
+    deal.scheduleAvailable === false &&
+    ["branch", "global", "collection"].includes(String(deal.scheduleSource || "")) &&
+    isUuid(deal.scheduleSetId);
+  if (!deal || (deal.available !== true && !canOverrideOutsideSchedule)) {
     return fail("DEAL_UNAVAILABLE", "This deal is not currently orderable at the selected branch.");
   }
   const variant = find(deal.variants, "id", dealVariantId);
@@ -328,7 +337,17 @@ function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, con
         dealVariantLabel: variant.label,
         baseUnitPriceMinor: variant.basePriceMinor,
         componentTotalMinor: unitComponentMinor,
-        componentCount: normalizedComponents.length
+        componentCount: normalizedComponents.length,
+        ...(canOverrideOutsideSchedule ? {
+          posScheduleOverride: {
+            reasonCode: "OUTSIDE_DEAL_HOURS",
+            scheduleSource: deal.scheduleSource,
+            scheduleSetId: deal.scheduleSetId,
+            scheduleTimezone: deal.scheduleTimezone || null,
+            authorizedRole: staffPosRole,
+            authorizedAt: dealViewModel.databaseNow
+          }
+        } : {})
       },
       modifiers: [],
       components: normalizedComponents
@@ -343,6 +362,7 @@ export function calculateWebsiteOrder(snapshot, request, dependencies = {}) {
   const databaseNow = dependencies.databaseNow ?? snapshot?.databaseNow;
   if (!contract || typeof contract.validateSnapshot !== "function" ||
       !dealView || typeof dealView.buildDealViewModel !== "function" ||
+      typeof dealView.isProductScheduledAvailable !== "function" ||
       typeof dealView.buildProductModifierGroups !== "function" ||
       typeof dealView.validateModifierSelections !== "function" ||
       typeof dealView.validateDealSelections !== "function") {
@@ -356,6 +376,7 @@ export function calculateWebsiteOrder(snapshot, request, dependencies = {}) {
   // This flag is supplied by the authenticated Order API after resolving a
   // staff identity and branch. It must never be copied from browser payload.
   const staffPos = dependencies.staffPos === true;
+  const staffPosRole = staffPos ? String(dependencies.staffPosRole ?? "").trim().toLowerCase() : "";
   const allowedFulfilments = staffPos ? ["delivery", "pickup", "dine_in"] : ["delivery", "pickup"];
   if (!isRecord(request) || schemaVersion !== 3 ||
       !isUuid(publicationId) || !isUuid(branchId) ||
@@ -418,9 +439,9 @@ export function calculateWebsiteOrder(snapshot, request, dependencies = {}) {
       return fail("ORDER_ITEM_QUANTITY_INVALID", "Each order line must have a quantity from 1 to 99.");
     }
     const result = item.kind === "product"
-      ? validateProductLine(snapshot, branchId, item, item.quantity, contract, dealView)
+      ? validateProductLine(snapshot, branchId, item, item.quantity, contract, dealView, databaseNow)
       : item.kind === "deal"
-        ? validateDealLine(snapshot, branchId, item, item.quantity, menu, contract, dealView)
+        ? validateDealLine(snapshot, branchId, item, item.quantity, menu, contract, dealView, staffPosRole)
         : fail("ORDER_ITEM_KIND_INVALID", "Choose a published product or deal.");
     if (!result.ok) return result;
     subtotalMinor += result.lineMinor;
