@@ -944,52 +944,89 @@
       render();
     }
         function categoryLabel(id){return s.categories.find(c=>c.id===id)?.name_en||'Unknown category';}
-    function variantRows(product){
-      const rows=product&&Array.isArray(product.variants)&&product.variants.length
-        ?product.variants:[{size_key:'REGULAR',size_label:'Regular',price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
-      if(rows.length===1&&rows[0].is_standalone_sellable!==false){
-        const v=rows[0];
-        return '<article class="fcv3-variant-row fcv3-default-variant-row" data-variant-row>'+
+    function variantRows(product,kind='STANDARD'){
+      const defaults={size_key:'REGULAR',size_label:kind==='DRINK'?'Regular size':kind==='SHAKE'?'Regular shake':'Regular',
+        price:'',variant_kind:(kind==='DRINK'||kind==='SHAKE')?'volume':'standard',
+        pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true};
+      const rows=product&&Array.isArray(product.variants)&&product.variants.length?product.variants:[defaults];
+      return rows.map(v=>{
+        const option=s.drinkOptions.find(item=>item&&item.product_variant_id===v.id)||null;
+        const isDrink=kind==='DRINK'||kind==='SHAKE';
+        const drinkBlock=isDrink?'<div class="fcv3-drink-option"><strong>Drink size details</strong>'+
+          '<div class="fcv3-form-grid"><label>Customer-facing size<input data-field="drink_display_name" maxlength="80" value="'+esc(option&&option.display_name||v.size_label)+'" required></label>'+
+          '<label>Urdu size<input data-field="drink_display_name_ur" maxlength="80" value="'+esc(option&&option.display_name_ur)+'"></label>'+
+          '<label>Volume key (internal)<input data-field="drink_volume_key" maxlength="32" value="'+esc(option&&option.volume_key||v.size_key)+'" required></label>'+
+          '<label>Volume in millilitres<input data-field="drink_volume_ml" type="number" min="1" step="1" value="'+esc(option&&option.volume_ml)+'" placeholder="e.g. 1000"></label></div>'+
+          '<label class="fcv3-check"><input type="checkbox" data-field="drink_option_active"'+(option?option.is_active!==false?' checked':' checked')+' > Offer this size</label>'+
+          (option&&option.id?'<input type="hidden" data-field="drink_option_id" value="'+esc(option.id)+'">':'')+
+          '<small>The sale price is configured above on this exact variant. Volume metadata never changes its price.</small></div>':'';
+        return '<article class="fcv3-variant-row" data-variant-row>'+
           (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
           '<input type="hidden" data-field="size_key" value="'+esc(v.size_key||'REGULAR')+'">'+
-          '<div class="fcv3-single-price"><label>Product price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="Enter the selling price" required></label>'+
-          '<p>Customers see the product name and this price. The internal default variant stays hidden until you add another customer choice.</p></div>'+
-          '<details class="fcv3-advanced-variant"><summary>Advanced default option settings</summary><div class="fcv3-variant-grid">'+
-          '<label>Default option label<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label||'Regular')+'"></label>'+
+          '<div class="fcv3-variant-grid">'+
+          '<label>Customer-facing option name<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label||'Regular')+'" placeholder="e.g. Small, Large, Single"></label>'+
           '<label>Option type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+          '<label>Price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="'+(v.is_standalone_sellable===false?'Optional (deal-only)':'Enter price')+'" '+(v.is_standalone_sellable===false?'':'required')+'></label>'+
           '<label>Pack quantity<input data-field="pack_quantity" type="number" min="1" step="1" value="'+esc(v.pack_quantity)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
-          '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label></div>'+
+          '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
+          '</div>'+drinkBlock+
           '<div class="fcv3-checks">'+checkbox('standalone','Can be sold by itself',v.is_standalone_sellable!==false)+
-          checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+'</div></details></article>';
-      }
-      return rows.map(v=>'<article class="fcv3-variant-row" data-variant-row>'+
-        (v.id?'<input type="hidden" data-field="id" value="'+esc(v.id)+'">':'')+
-        '<div class="fcv3-variant-grid">'+
-        '<input type="hidden" data-field="size_key" value="'+esc(v.size_key)+'">'+
-        '<label>Customer-facing option name<input data-field="size_label" maxlength="80" required value="'+esc(v.size_label)+'" placeholder="e.g. Regular, Large"></label>'+
-        '<label>Option type<select data-field="variant_kind">'+[['standard','Standard'],['portion','Portion'],['flavour','Flavour'],['pack','Pack'],['volume','Volume / drink size']].map(([k,label])=>'<option value="'+k+'"'+((v.variant_kind||'standard')===k?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
-        '<label>Price (PKR)<input data-field="price" type="number" min="0" step="0.01" value="'+(v.price==null?'':esc(v.price))+'" placeholder="'+(v.is_standalone_sellable===false?'Optional (deal-only)':'Required')+'"></label>'+
-        '<label>Pack quantity<input data-field="pack_quantity" type="number" min="1" step="1" value="'+esc(v.pack_quantity)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
-        '<label>Pack unit<input data-field="pack_unit" maxlength="24" value="'+esc(v.pack_unit)+'" '+(v.variant_kind==='pack'?'':'disabled')+'></label>'+
-        '</div><div class="fcv3-checks">'+checkbox('standalone','Standalone menu item',v.is_standalone_sellable!==false)+
-        checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+
-        '<button type="button" class="fcv3-button fcv3-danger" data-action="variant-remove">Remove option</button></div></article>').join('');
+          checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+
+          (rows.length>1?'<button type="button" class="fcv3-button fcv3-danger" data-action="variant-remove">Remove option</button>':'')+'</div></article>';
+      }).join('');
+    }
+    function productModifierSelector(product){
+      const eligible=s.modifierGroups.filter(group=>group&&group.is_active===true&&group.standalone_only===true);
+      const selected=new Set(product&&Array.isArray(product.modifier_group_ids)?product.modifier_group_ids:[]);
+      return '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>4</span><div><h4>Extras, toppings and sauces</h4><p>Does this item allow optional add-ons or required choices?</p></div></div>'+
+        '<div class="fcv3-guidance"><strong>Reusable modifier groups</strong><p>Choose existing groups to attach to this product. Their option rules and prices stay reusable and can differ by exact product variant.</p></div>'+
+        '<div class="fcv3-product-modifier-list">'+(eligible.length?eligible.map(group=>'<label class="fcv3-product-modifier-choice"><input type="checkbox" data-product-modifier value="'+esc(group.id)+'"'+(selected.has(group.id)?' checked':'')+'><span><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+(group.modifiers||[]).filter(x=>x.is_active).length+' active options</small></span></label>').join(''):'<p class="fcv3-empty">No reusable modifier groups exist yet. Create Toppings, Sauces or Extras in the Extras, Toppings & Sauces section, then return here to attach them.</p>')+'</div></section>';
+    }
+    function productScheduleSection(schedule){
+      const value=schedule||{enabled:false,weekly_windows:[],one_off_windows:[]};
+      const weekly=Array.isArray(value.weekly_windows)?value.weekly_windows:[];
+      const oneOff=Array.isArray(value.one_off_windows)?value.one_off_windows:[];
+      return '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>5</span><div><h4>When can this item be ordered?</h4><p>Use this for limited-time products, lunch specials or scheduled availability.</p></div></div>'+
+        '<label class="fcv3-schedule-enable"><input type="checkbox" name="product_schedule_enabled"'+(value.enabled?' checked':'')+'> Make this item available only during selected times</label>'+
+        '<div class="fcv3-schedule-content" data-product-schedule-content'+(value.enabled?'':' hidden')+'>'+
+        '<div class="fcv3-guidance"><strong>Weekly schedule</strong><p>Select the days and hours this product is available. Leave it off for normal all-day availability.</p></div>'+
+        '<div class="fcv3-schedule-windows" data-schedule-windows>'+weekly.map(scheduleWeeklyRow).join('')+'</div>'+
+        '<div class="fcv3-schedule-actions"><button type="button" class="fcv3-button" data-action="schedule-window-add">+ Add weekly period</button><button type="button" class="fcv3-button" data-action="schedule-oneoff-add">+ Add one-time period</button></div>'+
+        '<div class="fcv3-schedule-oneoffs" data-schedule-oneoffs>'+oneOff.map(scheduleOneOffRow).join('')+'</div>'+
+        (value.id?'<p class="fcv3-schedule-note">This product has an existing global schedule. Changes create a separate schedule for this product; other products and deals are not affected.</p>':'<p class="fcv3-schedule-note">Times use the restaurant schedule timezone. In this setup, that is Asia/Karachi.</p>')+
+        '</div></section>';
     }
     function productForm(p){
+      const kind=p&&p.product_kind||'STANDARD',meta=productKindMeta(kind);
       const variantCount=p&&Array.isArray(p.variants)&&p.variants.length?p.variants.length:1;
       const hasChoices=variantCount>1;
-      return '<form class="fcv3-editor" data-form="product">'+(p&&p.id?'<input type="hidden" name="id" value="'+esc(p.id)+'">':'')+
+      const typeCards=PRODUCT_KINDS.map(item=>'<button type="button" class="fcv3-product-kind-card'+(item.key===kind?' selected':'')+'" data-action="product-kind-select" data-kind="'+item.key+'" aria-pressed="'+(item.key===kind?'true':'false')+'"><span>'+item.icon+'</span><strong>'+item.label+'</strong><small>'+item.hint+'</small></button>').join('');
+      const variants=variantRows(p,kind);
+      return '<form class="fcv3-editor fcv3-product-wizard" data-form="product">'+(p&&p.id?'<input type="hidden" name="id" value="'+esc(p.id)+'">':'')+
+        '<input type="hidden" name="product_kind" value="'+esc(kind)+'">'+
+        '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>1</span><div><h4>What type of item are you adding?</h4><p>Choose the closest match. This sets up the right fields; you can still customize every choice.</p></div></div>'+
+        '<div class="fcv3-product-kind-grid">'+typeCards+'</div>'+
+        '<div class="fcv3-kind-summary"><strong>'+meta.icon+' '+meta.label+'</strong><span>'+meta.hint+'</span></div></section>'+
+        '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>2</span><div><h4>Basic item details</h4><p>Give the product its menu name and choose where it belongs.</p></div></div>'+
         '<div class="fcv3-form-grid"><label>Menu category<select name="category_id" data-field="category_id" required><option value="">Select category</option>'+
-        s.categories.filter(c=>c.category_kind==='menu').map(c=>'<option value="'+esc(c.id)+'"'+(p&&p.category_id===c.id?' selected':'')+'>'+esc(c.name_en)+'</option>').join('')+
-        '</select></label><label>Subcategory<select name="subcategory_id" data-field="subcategory_id"><option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&(!p||x.category_id===p.category_id)).map(x=>'<option value="'+esc(x.id)+'"'+(p&&p.subcategory_id===x.id?' selected':'')+'>'+esc(x.name_en)+'</option>').join('')+'</select></label><label>Product name<input name="name_en" maxlength="120" required value="'+esc(p&&p.name_en)+'"></label>'+
+        s.categories.filter(c=>c.category_kind==='menu'&&c.is_active!==false).map(c=>'<option value="'+esc(c.id)+'"'+(p&&p.category_id===c.id?' selected':'')+'>'+esc(c.name_en)+'</option>').join('')+
+        '</select></label><label>Subcategory<select name="subcategory_id" data-field="subcategory_id"><option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&(!p||x.category_id===p.category_id)).map(x=>'<option value="'+esc(x.id)+'"'+(p&&p.subcategory_id===x.id?' selected':'')+'>'+esc(x.name_en)+'</option>').join('')+'</select></label>'+
+        '<label>Product name<input name="name_en" maxlength="120" required value="'+esc(p&&p.name_en)+'" placeholder="e.g. Chicken Tikka Pizza"></label>'+
         '<label>Urdu name<input name="name_ur" maxlength="120" value="'+esc(p&&p.name_ur)+'"></label>'+
         '<label>Sort order<input name="sort_order" type="number" min="0" step="1" value="'+esc(p?p.sort_order:0)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="2000" rows="2">'+esc(p&&p.description_en)+'</textarea></label>'+
         '<label class="fcv3-wide">Urdu description<textarea name="description_ur" maxlength="2000" rows="2">'+esc(p&&p.description_ur)+'</textarea></label></div>'+
-        '<div class="fcv3-checks">'+checkbox('featured','Featured',!!(p&&p.featured))+checkbox('is_active','Active',p?p.is_active!==false:true)+checkbox('is_available','Available',p?p.is_available!==false:true)+'</div>'+mediaEditor('products',p)+
-        '<div class="fcv3-subhead"><div><h4>Price & customer choices</h4><p class="fcv3-variant-intro" data-variant-intro>'+(hasChoices?'Customers choose one of these options. Each has its own price and availability.':'This is one complete product. Customers see its name and price; the default option is kept behind the scenes.')+'</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add customer choice</button></div>'+
-        '<div class="fcv3-variants">'+variantRows(p)+'</div>'+
-        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">Save product</button></div></form>';
+        '<div class="fcv3-checks">'+checkbox('featured','Featured',!!(p&&p.featured))+checkbox('is_active','Active',p?p.is_active!==false:true)+checkbox('is_available','Available for ordering',p?p.is_available!==false:true)+'</div>'+(p?mediaEditor('products',p):'')+'</section>'+
+        '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>3</span><div><h4>Sizes, variants and prices</h4><p>'+((kind==='PIZZA')?'Create pizza sizes with individual prices. Add only the sizes this pizza actually offers.':(kind==='DRINK'?'Each drink volume has its own variant and selling price.':(kind==='SHAKE'?'Set the shake sizes and their individual prices.':'Use one simple price or add customer choices when needed.')))+'</p></div></div>'+
+        '<div class="fcv3-guidance"><strong>'+ (hasChoices?'Customer chooses one of these options':'One complete menu item')+'</strong><p>'+(hasChoices?'Each option has its own price and availability.':'Customers see the product name and price. The internal default option stays behind the scenes until you add another choice.')+'</p></div>'+
+        '<div class="fcv3-variants">'+variants+'</div>'+
+        '<div class="fcv3-subhead"><div><h4>Need another choice?</h4><p>For example, Small / Medium / Large or Single / Double.</p></div><button type="button" class="fcv3-button" data-action="variant-add">+ Add customer choice</button></div>'+
+        (kind==='DRINK'||kind==='SHAKE'?'<p class="fcv3-schedule-note">For drinks and shakes, complete the volume details under each variant. The price always belongs to the variant above.</p>':'')+'</section>'+
+        productModifierSelector(p)+
+        productScheduleSection(s.editor&&s.editor.productSchedule)+
+        '<div class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>6</span><div><h4>Branch availability</h4><p>Save the item first. You can then set different availability for each active restaurant branch.</p></div></div>'+
+        '<div class="fcv3-guidance"><strong>Global defaults apply to all branches</strong><p>After saving, use the Branches button on this product to override availability for individual branches. Branch overrides cannot reactivate a globally inactive product or variant.</p></div></div>'+
+        '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">'+(p&&p.id?'Save product setup':'Save product to menu draft')+'</button></div></form>';
     }
     function subcategoryForm(subcategory){
       const editing=!!(subcategory&&subcategory.id);
