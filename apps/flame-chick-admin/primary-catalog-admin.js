@@ -972,22 +972,25 @@
           '</div>'+drinkBlock+
           '<div class="fcv3-checks">'+checkbox('standalone','Can be sold by itself',v.is_standalone_sellable!==false)+
           checkbox('variant_active','Active',v.is_active!==false)+checkbox('variant_available','Available',v.is_available!==false)+
-          (rows.length>1?'<button type="button" class="fcv3-button fcv3-danger" data-action="variant-remove">Remove option</button>':'')+'</div></article>';
+          (rows.length>1?'<button type="button" class="fcv3-button fcv3-danger" data-action="variant-toggle" data-active="'+(v.is_active!==false?'true':'false')+'">'+(v.is_active===false?'Restore option':'Archive option')+'</button>':'')+'</div></article>';
       }).join('');
     }
     function productModifierSelector(product){
       const eligible=s.modifierGroups.filter(group=>group&&group.is_active===true&&group.standalone_only===true);
       const selected=new Set(product&&Array.isArray(product.modifier_group_ids)?product.modifier_group_ids:[]);
+      const unavailable=s.editor&&s.editor.modifierSetupAvailable===false;
       return '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>4</span><div><h4>Extras, toppings and sauces</h4><p>Does this item allow optional add-ons or required choices?</p></div></div>'+
         '<div class="fcv3-guidance"><strong>Reusable modifier groups</strong><p>Choose existing groups to attach to this product. Their option rules and prices stay reusable and can differ by exact product variant.</p></div>'+
-        '<div class="fcv3-product-modifier-list">'+(eligible.length?eligible.map(group=>'<label class="fcv3-product-modifier-choice"><input type="checkbox" data-product-modifier value="'+esc(group.id)+'"'+(selected.has(group.id)?' checked':'')+'><span><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+(group.modifiers||[]).filter(x=>x.is_active).length+' active options</small></span></label>').join(''):'<p class="fcv3-empty">No reusable modifier groups exist yet. Create Toppings, Sauces or Extras in the Extras, Toppings & Sauces section, then return here to attach them.</p>')+'</div></section>';
+        '<div class="fcv3-product-modifier-list">'+(unavailable?'<p class="fcv3-warning">Saved product modifiers could not be verified. Reopen after refreshing; this editor cannot save while existing modifier assignments are unknown.</p>':(eligible.length?eligible.map(group=>'<label class="fcv3-product-modifier-choice"><input type="checkbox" data-product-modifier value="'+esc(group.id)+'"'+(selected.has(group.id)?' checked':'')+'><span><strong>'+esc(group.name_en)+'</strong><small>'+esc(group.selection_mode.replaceAll('_',' ').toLowerCase())+' · '+(group.modifiers||[]).filter(x=>x.is_active).length+' active options</small></span></label>').join(''):'<p class="fcv3-empty">No reusable modifier groups exist yet. Create Toppings, Sauces or Extras in the Extras, Toppings & Sauces section, then return here to attach them.</p>'))+'</div></section>';
     }
     function productScheduleSection(schedule){
       const value=schedule||{enabled:false,weekly_windows:[],one_off_windows:[]};
       const weekly=Array.isArray(value.weekly_windows)?value.weekly_windows:[];
       const oneOff=Array.isArray(value.one_off_windows)?value.one_off_windows:[];
+      const scheduleUnavailable=value.available===false;
       return '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>5</span><div><h4>When can this item be ordered?</h4><p>Use this for limited-time products, lunch specials or scheduled availability.</p></div></div>'+
-        '<label class="fcv3-schedule-enable"><input type="checkbox" name="product_schedule_enabled"'+(value.enabled?' checked':'')+'> Make this item available only during selected times</label>'+
+        (scheduleUnavailable?'<p class="fcv3-warning">Saved time availability could not be verified. This section is locked so an existing schedule is not accidentally removed.</p>':'')+
+        '<label class="fcv3-schedule-enable"><input type="checkbox" name="product_schedule_enabled"'+(value.enabled?' checked':'')+(scheduleUnavailable?' disabled':'')+'> Make this item available only during selected times</label>'+
         '<div class="fcv3-schedule-content" data-product-schedule-content'+(value.enabled?'':' hidden')+'>'+
         '<div class="fcv3-guidance"><strong>Weekly schedule</strong><p>Select the days and hours this product is available. Leave it off for normal all-day availability.</p></div>'+
         '<div class="fcv3-schedule-windows" data-schedule-windows>'+weekly.map(scheduleWeeklyRow).join('')+'</div>'+
@@ -1477,36 +1480,38 @@
     }
     async function openProduct(p){
       const product=p?JSON.parse(JSON.stringify(p)):{product_kind:'STANDARD',variants:[],modifier_group_ids:[]};
-      s.editor={type:'product',product,productSchedule:{enabled:false,id:null,assignmentId:null,name:(product.name_en||'Product')+' availability',
-        timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[],branchAssignments:[],available:true}};
+      s.editor={type:'product',product,modifierSetupAvailable:!p||!p.id,
+        productSchedule:{enabled:false,id:null,assignmentId:null,name:(product.name_en||'Product')+' availability',
+          timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[],branchAssignments:[],available:!p||!p.id}};
       s.editorRevision=s.revision;s.notice=null;s.error=null;render();
       if(!p||!p.id)return;
-      const expectedRevision=s.revision;
+      const expectedRevision=s.revision,notices=[];
       try{
-        const [modifierResult,scheduleResult]=await Promise.all([
-          request(READ.modifierAssignments,{product_id:p.id},false),
-          request(READ.productScheduleAssignment,{product_id:p.id},false)
-        ]);
-        if(!isObj(modifierResult)||modifierResult.ok===false||modifierResult.product_id!==p.id||
-           !Array.isArray(modifierResult.items)||!Number.isSafeInteger(modifierResult.draft_revision))
-          throw Error('Product modifier assignments could not be loaded. Refresh and reopen this product.');
-        if(modifierResult.draft_revision!==expectedRevision||s.revision!==expectedRevision)
-          throw Error('The catalog changed while product settings were loading. Refresh and reopen this product.');
-        product.modifier_group_ids=modifierResult.items
+        const result=await request(READ.modifierAssignments,{product_id:p.id},false);
+        if(!isObj(result)||result.ok===false||result.product_id!==p.id||!Array.isArray(result.items)||
+           result.draft_revision!==expectedRevision||s.revision!==expectedRevision)
+          throw Error('The product modifier assignment list is incomplete or out of date.');
+        product.modifier_group_ids=result.items
           .filter(item=>item&&item.is_active===true&&item.modifier_group&&item.modifier_group.is_active===true)
           .map(item=>item.modifier_group.id);
-        if(!isObj(scheduleResult)||scheduleResult.ok===false||scheduleResult.product?.id!==p.id||
-           !Array.isArray(scheduleResult.assignments)||scheduleResult.draft_revision!==expectedRevision)
-          throw Error('Product availability schedules could not be loaded. The product editor remains open; refresh after the product-schedule migration is applied.');
-        const assignments=scheduleResult.assignments;
+        s.editor.modifierSetupAvailable=true;
+      }catch(error){
+        s.editor.modifierSetupAvailable=false;
+        notices.push('Existing modifier assignments could not be verified. Refresh before editing add-ons; this save will be blocked to protect the current setup.');
+      }
+      try{
+        const result=await request(READ.productScheduleAssignment,{product_id:p.id},false);
+        if(!isObj(result)||result.ok===false||result.product?.id!==p.id||!Array.isArray(result.assignments)||
+           result.draft_revision!==expectedRevision||s.revision!==expectedRevision)
+          throw Error('The product schedule assignment list is incomplete or out of date.');
+        const assignments=result.assignments;
         const global=assignments.find(item=>item&&item.branch_id===null&&item.is_active===true)||null;
         const branchAssignments=assignments.filter(item=>item&&item.branch_id!==null&&item.is_active===true);
         if(global){
           const detail=await request(READ.scheduleDetail,{schedule_set_id:global.schedule_set_id},false);
-          if(!isObj(detail)||detail.ok===false||!isObj(detail.schedule_set)||
-             detail.schedule_set.id!==global.schedule_set_id||!Array.isArray(detail.windows)||
-             detail.draft_revision!==expectedRevision)
-            throw Error('The product schedule windows could not be verified. Reopen this product after refreshing the catalog.');
+          if(!isObj(detail)||detail.ok===false||detail.schedule_set?.id!==global.schedule_set_id||
+             !Array.isArray(detail.windows)||detail.draft_revision!==expectedRevision)
+            throw Error('The saved product schedule windows could not be read at the current catalog revision.');
           const grouped=groupDealScheduleWindows(detail.windows);
           s.editor.productSchedule={enabled:true,id:global.schedule_set_id,assignmentId:global.id,
             name:detail.schedule_set.name,timezone:detail.schedule_set.timezone,
@@ -1516,14 +1521,12 @@
           s.editor.productSchedule={enabled:false,id:null,assignmentId:null,name:(product.name_en||'Product')+' availability',
             timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[],branchAssignments,available:true};
         }
-        s.editorRevision=s.revision;
-        if(branchAssignments.length)s.notice='This product has branch-specific schedules. They are preserved while you edit the restaurant-wide schedule.';
+        if(branchAssignments.length)notices.push('Branch-specific schedules are preserved; this editor changes only the restaurant-wide schedule.');
       }catch(error){
-        // Keep the editor and its entered values visible so an unavailable schedule
-        // read never discards a user's work or blocks unrelated product edits.
-        s.editor.productSchedule={...(s.editor.productSchedule||{}),available:false};
-        s.notice=error&&error.message||'Some product setup details could not be loaded.';
-      }finally{render();}
+        s.editor.productSchedule={...s.editor.productSchedule,available:false};
+        notices.push('Product time scheduling is read-only because its saved schedule could not be verified. Other product settings can still be edited.');
+      }
+      s.editorRevision=s.revision;s.notice=notices.join(' ');render();
     }
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
@@ -1821,7 +1824,7 @@
         const variant=variants[index],row=byKey.get(variant.size_key);
         if(!row)throw Error('A saved product variant is missing its drink-size form data.');
         const current=s.drinkOptions.find(item=>item&&item.product_variant_id===variant.id)||null;
-        if(isDrink&&row.drink_option_active!==false){
+        if(isDrink&&row.drink_option_active!==false&&variant.is_active!==false){
           const displayName=text(row.drink_display_name||variant.size_label,80,'Drink size name',true);
           const volumeKey=text(row.drink_volume_key||variant.size_key,32,'Volume key',true).toUpperCase();
           const volumeText=String(row.drink_volume_ml??'').trim();
@@ -1905,8 +1908,8 @@
     }
     async function persistProductSchedule(form,product){
       const current=s.editor&&s.editor.productSchedule||{enabled:false,available:false,existingWindows:[]};
+      if(current.available===false)return;
       const submitted=readProductScheduleDraft(form,current,true);
-      if(!current.available)throw Error('Product scheduling is not available until the product-schedule migration is applied. Other product settings remain editable.');
       const currentWindows=current.enabled
         ?normalizeDealScheduleDraft(current.weekly_windows||[],current.one_off_windows||[],current.existingWindows||[]).windows:[];
       if(sameDealSchedule(currentWindows,submitted.windows,submitted.enabled,current.enabled===true))return;
@@ -1981,6 +1984,8 @@
         s.editor=null;s.editorRevision=null;s.notice='Subcategory saved to the unpublished menu draft.';await refresh();return;
       }
       if(type==='product'){
+        if(fd.get('id')&&s.editor&&s.editor.modifierSetupAvailable!==true)
+          throw Error('Existing modifier assignments are not verified. Refresh and reopen this product before saving so add-ons are not accidentally detached.');
         const kind=text(fd.get('product_kind')||'STANDARD',20,'Product type',true).toUpperCase();
         const values={id:fd.get('id')||undefined,product_kind:kind,category_id:fd.get('category_id'),
           subcategory_id:fd.get('subcategory_id'),name_en:fd.get('name_en'),name_ur:fd.get('name_ur'),
@@ -2088,8 +2093,10 @@
              const form=el.querySelector('form[data-form="product"]'),current=readVariantRows(form),row=b.closest('[data-variant-row]');
              const index=Array.from(form.querySelectorAll('[data-variant-row]')).indexOf(row);
              if(index<0)throw Error('The selected option could not be found.');
-             if(current.length<=1)throw Error('A product needs one default sale option. Rename it or archive the product instead.');
-             current.splice(index,1);s.editor.product=s.editor.product||{};s.editor.product.variants=current;render();
+             const activeCount=current.filter(item=>item.is_active!==false).length;
+             if(current[index].is_active!==false&&activeCount<=1)throw Error('A product must retain at least one active sale option. Archive the whole product when you need to stop selling every option.');
+             current[index]={...current[index],is_active:current[index].is_active===false};
+             s.editor.product=s.editor.product||{};s.editor.product.variants=current;render();
            }
            else if(a==='schedule-window-add'){
              const target=el.querySelector('[data-schedule-windows]');if(!target)throw Error('Open a product or deal before adding a weekly period.');
