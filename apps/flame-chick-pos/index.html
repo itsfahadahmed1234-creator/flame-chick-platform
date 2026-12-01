@@ -5261,8 +5261,10 @@ function openLocalReceipt(order,options={}){
   if(!order)return;
   const isDelivery=String(order.fulfillmentType||'').toLowerCase()==='delivery';
   const alreadySubmitted=Boolean(order.serverOrderId);
-  const isDraft=order.checkoutPending===true&&!alreadySubmitted;
-  receiptEditContext=options.editable&&isDraft?{localOrderId:order.localOrderId,order:JSON.parse(JSON.stringify(order))}:null;
+  const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
+  const isDraft=!isDineIn&&order.checkoutPending===true&&!alreadySubmitted;
+  const isEditable=options.editable&&(isDineIn||isDraft);
+  receiptEditContext=isEditable?{localOrderId:order.localOrderId,order:JSON.parse(JSON.stringify(order))}:null;
   $('receiptBody').innerHTML=buildReceiptHtml(order);
   const receiptStatus=$('receiptStatusText');
   const sendError=String(order.lastSyncError||'').trim();
@@ -5275,10 +5277,10 @@ function openLocalReceipt(order,options={}){
         : (order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print')));
   receiptStatus.classList.toggle('receipt-status-error',Boolean(isDelivery&&sendError&&!alreadySubmitted));
   $('cancelDraftBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
-  $('backToOrderBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
+  $('backToOrderBtn').style.display=isEditable?'inline-flex':'none';
   $('backToOrderBtn').textContent='Back to Edit';
-  $('printThermalBtn').textContent=options.editable&&isDraft?(isDelivery?'Print Receipt & Send Order':'Print & Complete'):'Print Thermal Receipt';
-  $('printThermalBtn').onclick=()=>guardedOrderAction('printThermalBtn',()=>options.editable&&isDraft?finalizeReceiptOrder(order):printReceiptFromModal(order));
+  $('printThermalBtn').textContent=options.editable&&isDraft?(isDelivery?'Print Receipt & Send Order':'Print & Complete'):(isEditable?'Print & Complete':'Print Thermal Receipt');
+  $('printThermalBtn').onclick=()=>guardedOrderAction('printThermalBtn',()=>isEditable?finalizeReceiptOrder(order):printReceiptFromModal(order));
   $('backToOrderBtn').onclick=()=>returnReceiptToOrder();
   $('cancelDraftBtn').onclick=()=>guardedOrderAction('cancelDraftBtn',cancelReceiptDraft);
   openModal('receiptModal');
@@ -5324,7 +5326,8 @@ async function returnReceiptToOrder(){
   const order=await get(STORES.orders,ctx.localOrderId);
   if(!order){showToast('Local order is no longer available');closeModal('receiptModal');return}
   const queued=await get(STORES.queue,order.localOrderId);
-  if(order.serverOrderId||order.checkoutPending!==true||queued){
+  const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
+  if(!isDineIn&&(order.serverOrderId||order.checkoutPending!==true||queued)){
     openLocalReceipt(order,{editable:false});
     showToast('This order has already been committed or queued for Production and can no longer be edited here.');
     return false;
