@@ -957,7 +957,7 @@
           '<label>Urdu size<input data-field="drink_display_name_ur" maxlength="80" value="'+esc(option&&option.display_name_ur)+'"></label>'+
           '<label>Volume key (internal)<input data-field="drink_volume_key" maxlength="32" value="'+esc(option&&option.volume_key||v.size_key)+'" required></label>'+
           '<label>Volume in millilitres<input data-field="drink_volume_ml" type="number" min="1" step="1" value="'+esc(option&&option.volume_ml)+'" placeholder="e.g. 1000"></label></div>'+
-          '<label class="fcv3-check"><input type="checkbox" data-field="drink_option_active"'+(option?option.is_active!==false?' checked':' checked')+' > Offer this size</label>'+
+          '<label class="fcv3-check"><input type="checkbox" data-field="drink_option_active"'+((!option||option.is_active!==false)?' checked':'')+'> Offer this size</label>'+
           (option&&option.id?'<input type="hidden" data-field="drink_option_id" value="'+esc(option.id)+'">':'')+
           '<small>The sale price is configured above on this exact variant. Volume metadata never changes its price.</small></div>':'';
         return '<article class="fcv3-variant-row" data-variant-row>'+
@@ -2111,7 +2111,7 @@
              s.editor.product.variants=[...current,{size_key:'OPTION_'+next,size_label:'Option '+(current.length+1),price:'',variant_kind:'standard',pack_quantity:null,pack_unit:null,is_standalone_sellable:true,is_active:true,is_available:true}];
              render();
            }
-           else if(a==='variant-remove'){
+           else if(a==='variant-toggle'){
              const form=el.querySelector('form[data-form="product"]'),current=readVariantRows(form),row=b.closest('[data-variant-row]');
              const index=Array.from(form.querySelectorAll('[data-variant-row]')).indexOf(row);
              if(index<0)throw Error('The selected option could not be found.');
