@@ -22,6 +22,15 @@ Production customer storefront for Flame Chick.
   - `js/website-order-v3.js`
 - The homepage still contains a legacy hidden V2 drawer/form and inline handlers. They are not the V3 checkout path and should not be extended. Removal is deferred until after the current UI rehearsal to avoid disturbing markup/event bindings prematurely.
 
+## Admin draft preview
+
+- Protected draft preview: `admin-draft-preview.html` at `https://flamechick.pages.dev/admin-draft-preview.html`.
+- Requires a signed-in Flame Chick Admin or Owner account. The preview calls the Staff Admin Edge Function with the user's JWT; the underlying catalog read RPCs independently verify the Admin/Owner role.
+- Access and refresh tokens remain in JavaScript memory only. Closing the page ends the local session; sign-out invokes the Auth logout endpoint.
+- It reads the current unpublished catalog draft (products, variants/prices, drinks, categories, deals, modifiers, schedules and branch availability). Refresh the page after saving a change in Admin.
+- The page is noindex and separate from the public storefront. It has no cart, quote, checkout, payment or order API wiring. The published customer catalog remains unchanged.
+- It calls only finite Staff Admin catalog read actions and uses no service-role key or direct table access.
+
 ## Production services
 
 - Supabase project: `adkrxfnawdiljhjaavnj` (Mumbai, `ap-south-1`)
