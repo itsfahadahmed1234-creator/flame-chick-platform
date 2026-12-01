@@ -97,7 +97,8 @@
 
       var productResult = productModule.buildMenuViewModel(snapshot, {
         branchId: context.branchId,
-        fulfilmentType: context.fulfilmentType
+        fulfilmentType: context.fulfilmentType,
+        databaseNow: databaseNow
       }, contract);
       if (!productResult || productResult.ok !== true) {
         loadState = 'error';
