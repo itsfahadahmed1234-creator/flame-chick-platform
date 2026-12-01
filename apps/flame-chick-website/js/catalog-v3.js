@@ -23,7 +23,7 @@
     'modifierGroups', 'modifiers', 'modifierGroupAssignments', 'modifierPriceRules',
     'drinkOptions', 'dealCollections', 'deals', 'dealVariants',
     'dealComponentGroups', 'dealComponentOptions', 'dealVariantComponentOptions',
-    'scheduleSets', 'dealScheduleAssignments', 'branchProductAvailability',
+    'scheduleSets', 'dealScheduleAssignments', 'productScheduleAssignments', 'branchProductAvailability',
     'branchVariantAvailability', 'branchDealAvailability', 'deliveryAreas',
     'promotions', 'versionId', 'publicationId', 'publicationNumber',
     'draftRevision', 'pricingEngineVersion', 'snapshotSha256'
@@ -164,7 +164,8 @@
       imagePublished: 'boolean', imageExtension: 'nullableString',
       imageCurrentPath: 'nullableString', imagePreviousPath: 'nullableString',
       imagePreviousExtension: 'nullableString', featured: 'boolean',
-      sortOrder: 'integer', available: 'boolean'
+      sortOrder: 'integer', available: 'boolean',
+      productKind: 'enum:STANDARD|PIZZA|BURGER|SANDWICH|DRINK|SHAKE|SIDE|PLATTER|DESSERT|CUSTOM'
     },
     productVariants: {
       variantId: 'uuid', productId: 'uuid', legacyId: 'nullableString',
@@ -230,6 +231,9 @@
     dealScheduleAssignments: {
       assignmentId: 'uuid', dealId: 'uuid', branchId: 'nullableUuid', scheduleSetId: 'uuid'
     },
+    productScheduleAssignments: {
+      assignmentId: 'uuid', productId: 'uuid', branchId: 'nullableUuid', scheduleSetId: 'uuid'
+    },
     branchProductAvailability: {
       branchId: 'uuid', productId: 'uuid', isAvailable: 'boolean'
     },
@@ -246,7 +250,7 @@
     'modifierGroups', 'modifiers', 'modifierGroupAssignments', 'modifierPriceRules',
     'drinkOptions', 'dealCollections', 'deals', 'dealVariants', 'dealComponentGroups',
     'dealComponentOptions', 'dealVariantComponentOptions', 'scheduleSets',
-    'dealScheduleAssignments', 'branchProductAvailability',
+    'dealScheduleAssignments', 'productScheduleAssignments', 'branchProductAvailability',
     'branchVariantAvailability', 'branchDealAvailability', 'deliveryAreas', 'promotions'
   ];
 
@@ -579,6 +583,24 @@
         if (branch && schedule.timezone !== branch.timezone) addError(errors, 'dealScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch deal schedule timezone must match the branch timezone.');
       }
     });
+    var productScheduleKeys = Object.create(null);
+    s.productScheduleAssignments.forEach(function (row, i) {
+      checkComposite(productScheduleKeys, row.productId + ':' + (row.branchId || 'GLOBAL'),
+        'productScheduleAssignments[' + i + ']', errors);
+      checkReference(maps.products, row.productId, 'productScheduleAssignments[' + i + '].productId', errors);
+      checkReference(maps.branches, row.branchId, 'productScheduleAssignments[' + i + '].branchId', errors, true);
+      var productSchedule = maps.schedules[row.scheduleSetId];
+      if (!productSchedule) addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_MISSING', 'Product schedule assignment schedule is missing.');
+      if (productSchedule && row.branchId === null && productSchedule.timezone !== s.settings.timezone) {
+        addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Global product schedule timezone must match the restaurant timezone.');
+      }
+      if (productSchedule && row.branchId !== null) {
+        var productBranch = maps.branches[row.branchId];
+        if (productBranch && productSchedule.timezone !== productBranch.timezone) {
+          addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch product schedule timezone must match the branch timezone.');
+        }
+      }
+    });
     var availabilityPairs = Object.create(null);
     s.branchProductAvailability.forEach(function (row, i) {
       checkReference(maps.branches, row.branchId, 'branchProductAvailability[' + i + '].branchId', errors);
@@ -605,6 +627,22 @@
   function validateSnapshot(snapshot) {
     var errors = [];
     if (!isRecord(snapshot)) return { ok: false, code: 'SNAPSHOT_INVALID', errors: [{ path: '$', code: 'OBJECT_REQUIRED', message: 'Expected a plain JSON object.' }] };
+
+    // Older immutable V3 publications omit product kind and product schedule fields.
+    var needsLegacyNormalization = !hasOwn(snapshot, 'productScheduleAssignments') ||
+      (Array.isArray(snapshot.products) && snapshot.products.some(function (product) {
+        return isRecord(product) && !hasOwn(product, 'productKind');
+      }));
+    if (needsLegacyNormalization) {
+      snapshot = Object.assign({}, snapshot, {
+        productScheduleAssignments: hasOwn(snapshot, 'productScheduleAssignments')
+          ? snapshot.productScheduleAssignments : [],
+        products: Array.isArray(snapshot.products) ? snapshot.products.map(function (product) {
+          return isRecord(product) && !hasOwn(product, 'productKind')
+            ? Object.assign({}, product, { productKind: 'STANDARD' }) : product;
+        }) : snapshot.products
+      });
+    }
 
     var serialized;
     try { serialized = JSON.stringify(snapshot); }
@@ -690,7 +728,7 @@
       dealCollections: 'dealCollectionId', deals: 'dealId', dealVariants: 'dealVariantId',
       dealComponentGroups: 'componentGroupId', dealComponentOptions: 'componentOptionId',
       dealVariantComponentOptions: 'dealVariantComponentOptionId',
-      dealScheduleAssignments: 'assignmentId'
+      dealScheduleAssignments: 'assignmentId', productScheduleAssignments: 'assignmentId'
     };
     Object.keys(idKeys).forEach(function (key) { duplicateCheck(snapshot, key, idKeys[key], errors); });
     duplicateCheck(snapshot, 'scheduleSets', 'scheduleSetId', errors);

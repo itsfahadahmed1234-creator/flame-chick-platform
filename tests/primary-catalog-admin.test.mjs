@@ -12,6 +12,8 @@ const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
 const drinkBranchMigration = readFileSync("supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
+const guidedProductMigration = readFileSync("supabase/migrations/20261201090000_flame_chick_guided_product_types_v1.sql", "utf8");
+const productScheduleMigration = readFileSync("supabase/migrations/20261201093000_flame_chick_product_schedule_assignments_v1.sql", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
@@ -181,7 +183,8 @@ test("primary catalog persists the image fingerprint before starting a resumable
 });
 
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
-  assert.ok(source.includes("function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision"));
+  assert.ok(source.includes("async function openProduct(p){"));
+  assert.ok(source.includes("s.editorRevision=s.revision"));
   assert.ok(source.includes("if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)"));
 });
 
@@ -587,15 +590,16 @@ test("branch availability preserves sparse inheritance and cannot reactivate glo
 });
 
 test("drinks use product variants while branch availability stays in the secure primary catalog", () => {
-  assert.equal(primary.READ.drinkOptions, undefined);
-  assert.equal(primary.WRITE.drinkOption, undefined);
+  assert.equal(primary.READ.drinkOptions, "catalog_drink_options_list");
+  assert.equal(primary.WRITE.drinkOption, "catalog_drink_option_upsert");
   assert.equal(primary.READ.productBranchAvailability, "catalog_product_branch_availability_read");
   assert.equal(primary.WRITE.productBranchAvailability, "catalog_product_branch_availability_upsert");
   assert.doesNotMatch(source, /function drinkOptionForm\(|normalizeDrinkOptionDraft|saveDrinkOption/);
   assert.match(source, /function productBranchAvailabilityForm\(/);
   assert.match(source, /data-action="product-branches"/);
   assert.match(source, /Volume \/ drink size/);
-  assert.match(source, /For beverages, add each bottle size here/);
+  assert.match(source, /Each drink volume has its own variant and selling price/);
+  assert.match(source, /The sale price is configured above on this exact variant/);
   assert.match(source, /Use global default/);
   assert.match(source, /Include this branch in the save/);
   assert.match(source, /Reset inactive branch overrides/);
@@ -635,4 +639,251 @@ test("branch command exposes sparse overrides and never exposes direct table gra
     assert.match(drinkBranchMigration, new RegExp("has_table_privilege\\('authenticated','public\\." + table + "','SELECT'\\)"));
   }
   assert.doesNotMatch(drinkBranchMigration, /has_table_privilege\('service_role','public\./);
+});
+
+
+test("single standalone variant is presented as one parent product; adding choices exposes labeled variants", () => {
+  assert.match(source, /function variantRows\(product,kind=/);
+  assert.match(source, /Customer-facing option name/);
+  assert.match(source, /data-action="variant-add"/);
+  assert.match(source, /data-action="variant-toggle"/);
+  assert.match(source, /A product must retain at least one active sale option/);
+  assert.doesNotMatch(source, /data-action="variant-remove"/);
+  assert.doesNotMatch(source, /Option key \(internal\)/);
+});
+
+test("deal schedule editor supports custom weekly windows, one-off periods and date bounds", () => {
+  assert.match(source, /When can customers order this deal\?/);
+  assert.match(source, /data-action="schedule-window-add"/);
+  assert.match(source, /data-action="schedule-oneoff-add"/);
+  assert.match(source, /name="schedule_enabled"/);
+  assert.match(source, /Asia\/Karachi/);
+  assert.match(catalogCss, /\.fcv3-schedule-builder/);
+  assert.match(catalogCss, /@media\(max-width:760px\)/);
+  assert.match(catalogCss, /@media\(max-width:520px\)/);
+  assert.doesNotMatch(source, /Flame Hour daily 3–5 PM|ensureFlameHourSchedule|form\.flame_hour/);
+});
+
+test("weekly deal schedule can use selected weekdays, custom hours and multiple daily periods", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [1, 2, 3, 4, 5], local_start: "16:30", local_end: "20:15", is_all_day: false },
+    { days: [1, 3, 5], local_start: "21:00", local_end: "22:30", is_all_day: false }
+  ], [], []);
+  assert.equal(normalized.windows.length, 8);
+  assert.equal(normalized.windows.filter(row => row.weekday_iso === 1).length, 2);
+  assert.equal(normalized.windows[0].window_kind, "WEEKLY");
+  assert.equal(normalized.windows[0].local_start, "16:30:00");
+  assert.equal(normalized.windows[0].local_end, "20:15:00");
+  assert.equal(normalized.windows[0].effective_from, null);
+});
+
+test("weekly deal schedule supports all-day periods and optional date limits", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [6, 7], is_all_day: true, effective_from: "2026-12-01", effective_to: "2027-01-31" }
+  ], [], []);
+  assert.equal(normalized.windows.length, 2);
+  assert.ok(normalized.windows.every(row => row.is_all_day === true && row.local_start === null && row.local_end === null));
+  assert.equal(normalized.windows[0].effective_from, "2026-12-01");
+  assert.equal(normalized.windows[0].effective_to, "2027-01-31");
+});
+
+test("one-time deal schedule keeps Pakistan local time and an explicit UTC offset", () => {
+  const normalized = primary.normalizeDealScheduleDraft([], [
+    { starts_at: "2026-12-01T17:30", ends_at: "2026-12-01T20:00" }
+  ], []);
+  assert.equal(normalized.windows.length, 1);
+  assert.equal(normalized.windows[0].window_kind, "ONE_OFF");
+  assert.equal(normalized.windows[0].starts_at, "2026-12-01T17:30:00+05:00");
+  assert.equal(normalized.windows[0].ends_at, "2026-12-01T20:00:00+05:00");
+});
+
+test("deal schedule normalization rejects empty schedules, bad dates, invalid hours and overlapping periods", () => {
+  assert.throws(() => primary.normalizeDealScheduleDraft([], [], []), /at least one weekly or one-time/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "17:00", local_end: "17:00" }
+  ], [], []), /valid start and end time/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00", effective_from: "2026-02-30" }
+  ], [], []), /date limits must be valid/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00" },
+    { days: [1], local_start: "17:00", local_end: "19:00" }
+  ], [], []), /periods overlap on Monday/i);
+  assert.throws(() => primary.normalizeDealScheduleDraft([], [
+    { starts_at: "2026-12-01T17:00", ends_at: "2026-12-01T20:00" },
+    { starts_at: "2026-12-01T19:00", ends_at: "2026-12-01T21:00" }
+  ], []), /one-time availability periods cannot overlap/i);
+});
+
+test("weekly windows with non-overlapping effective date ranges may reuse the same weekday hours", () => {
+  const normalized = primary.normalizeDealScheduleDraft([
+    { days: [1], local_start: "15:00", local_end: "18:00", effective_to: "2026-12-31" },
+    { days: [1], local_start: "17:00", local_end: "20:00", effective_from: "2027-01-01" }
+  ], [], []);
+  assert.equal(normalized.windows.length, 2);
+});
+
+test("schedule comparison treats equivalent UTC offsets as the same one-time period", () => {
+  assert.equal(primary.sameDealSchedule([
+    { window_kind: "ONE_OFF", starts_at: "2026-12-01T12:30:00.000Z", ends_at: "2026-12-01T15:00:00.000Z" }
+  ], [
+    { window_kind: "ONE_OFF", starts_at: "2026-12-01T17:30:00+05:00", ends_at: "2026-12-01T20:00:00+05:00" }
+  ], true, true), true);
+});
+
+test("schedule read-back verifies the exact schedule identity and every persisted window", () => {
+  const expected = {
+    id,
+    windows: [{ window_kind: "WEEKLY", weekday_iso: 1, local_start: "16:30:00", local_end: "20:15:00", is_all_day: false }]
+  };
+  assert.equal(primary.verifyScheduleReadback({
+    schedule_set: { id, timezone: "Asia/Karachi" },
+    windows: [{ id: variantId, ...expected.windows[0] }]
+  }, expected), true);
+  assert.throws(() => primary.verifyScheduleReadback({
+    schedule_set: { id: variantId, timezone: "Asia/Karachi" },
+    windows: [{ id: variantId, ...expected.windows[0] }]
+  }, expected), /schedule identity or window count/i);
+});
+
+test("editing custom deal times clones a schedule and reassigns only the edited deal", () => {
+  assert.match(source, /async function persistDealSchedule\(dealId,dealForm,scheduleDraft,currentSchedule\)/);
+  assert.match(source, /await write\(WRITE\.schedule/);
+  assert.match(source, /await write\(WRITE\.assignment/);
+  assert.match(source, /priorAssignment\?\{id:priorAssignment\}:\{\}/);
+  assert.match(source, /Changes are saved to a separate schedule for this deal/);
+  assert.doesNotMatch(source, /ensureFlameHourSchedule/);
+});
+
+
+test("guided product kinds normalize and persist as saved catalog metadata", () => {
+  const product = primary.normalizeProductDraft({
+    product_kind: "PIZZA",
+    category_id: id,
+    name_en: "Regression Pizza",
+    sort_order: 1,
+    is_active: true,
+    is_available: true,
+    variants: [{
+      size_key: "SMALL",
+      size_label: "Small",
+      price: "850",
+      variant_kind: "standard",
+      pack_quantity: null,
+      pack_unit: null,
+      is_standalone_sellable: true,
+      is_active: true,
+      is_available: true
+    }]
+  });
+  assert.equal(product.product_kind, "PIZZA");
+  assert.equal(product.variants[0].size_key, "SMALL");
+  assert.throws(() => primary.normalizeProductDraft({
+    product_kind: "UNKNOWN_KIND",
+    category_id: id,
+    name_en: "Invalid",
+    variants: [{
+      size_key: "REGULAR",
+      size_label: "Regular",
+      price: "100",
+      variant_kind: "standard",
+      is_standalone_sellable: true
+    }]
+  }), /valid product type/i);
+});
+
+test("drink and shake metadata stays attached to exact product variants and never replaces variant sale prices", () => {
+  const drink = primary.normalizeProductDraft({
+    product_kind: "DRINK", category_id: id, name_en: "Cola",
+    variants: [{
+      size_key: "ONE_L",
+      size_label: "1 L",
+      price: "320",
+      variant_kind: "volume",
+      pack_quantity: null,
+      pack_unit: null,
+      is_standalone_sellable: true,
+      is_active: true,
+      is_available: true
+    }]
+  });
+  assert.equal(drink.product_kind, "DRINK");
+  assert.equal(drink.variants[0].price, 320);
+  assert.match(source, /product_variant_id:variant\.id,display_name:displayName/);
+  assert.match(source, /volume_ml:volumeMl/);
+  assert.match(source, /The sale price is configured above on this exact variant/);
+});
+
+test("product save pipeline persists product, drink metadata, modifier assignments and schedule in order", () => {
+  const start = source.indexOf("if(type==='product'){");
+  const end = source.indexOf("if(type==='deal'){", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+  const productSave = block.indexOf("await write(WRITE.product,payload)");
+  const drinkSave = block.indexOf("await saveProductDrinkOptions");
+  const modifierSave = block.indexOf("await saveProductModifierAssignments");
+  const scheduleSave = block.indexOf("await persistProductSchedule");
+  assert.ok(productSave >= 0 && drinkSave > productSave && modifierSave > drinkSave && scheduleSave > modifierSave);
+  assert.match(source, /modifierSetupAvailable!==true/);
+  assert.match(source, /available:false/);
+  assert.match(source, /Saved time availability could not be verified/);
+});
+
+test("saved product variants are archived and restored rather than omitted or hard deleted", () => {
+  assert.match(source, /data-action="variant-toggle"/);
+  assert.match(source, /else if\(a==='variant-toggle'\)/);
+  assert.match(source, /current\[index\]=\{\.\.\.current\[index\],is_active:current\[index\]\.is_active===false\}/);
+  assert.doesNotMatch(source, /else if\(a==='variant-remove'\)/);
+});
+
+test("product and time-limited deal wizard formats are explicit and unsupported deal pricing formats stay disabled", () => {
+  assert.match(source, /What type of item are you adding\?/);
+  assert.match(source, /data-action="product-kind-select"/);
+  assert.match(source, /What type of deal are you adding\?/);
+  assert.match(source, /data-action="deal-kind-select"/);
+  assert.match(source, /TIME_LIMITED_BUNDLE/);
+  assert.match(source, /Customer-choice deal/);
+  assert.match(source, /Discount \/ promotion/);
+  assert.match(source, /disabled aria-disabled="true"/);
+});
+
+test("product schedule assignment commands use the authenticated finite catalog RPC allow-list", () => {
+  const read = buildCatalogRpcCall({ action: "catalog_product_schedule_assignment_read", product_id: id });
+  assert.equal(read.kind, "read");
+  assert.equal(read.rpc, "flame_chick_catalog_product_schedule_assignment_read");
+  assert.deepEqual(read.args, { p_product_id: id });
+
+  const write = buildCatalogRpcCall({
+    action: "catalog_product_schedule_assignment_upsert",
+    payload: { product_id: id, branch_id: null, schedule_set_id: variantId, is_active: true },
+    expected_revision: 17,
+    request_id: "33333333-3333-4333-8333-333333333333"
+  });
+  assert.equal(write.kind, "mutation");
+  assert.equal(write.rpc, "flame_chick_catalog_product_schedule_assignment_upsert");
+  assert.equal(write.args.p_expected_revision, 17);
+  assert.equal(write.args.p_request_id, "33333333-3333-4333-8333-333333333333");
+  assert.throws(() => buildCatalogRpcCall({
+    action: "catalog_product_schedule_assignment_upsert",
+    payload: { product_id: id, schedule_set_id: variantId },
+    expected_revision: 17,
+    request_id: "33333333-3333-4333-8333-333333333333",
+    arbitrary_command_field: "products"
+  }), /invalid/i);
+  assert.match(productScheduleMigration, /PRODUCT_SCHEDULE_ASSIGNMENT_FIELD_NOT_ALLOWED/);
+});
+
+test("product type and scheduling migrations enforce server-owned metadata and direct-table denial", () => {
+  assert.match(guidedProductMigration, /ALTER TABLE public\.products[\s\S]*product_kind text NOT NULL DEFAULT 'STANDARD'/);
+  assert.match(guidedProductMigration, /CATALOG_PRODUCT_KIND_INVALID/);
+  assert.match(guidedProductMigration, /product_kind = v_product_kind/);
+  assert.match(guidedProductMigration, /v_is_available, v_product_kind/);
+  assert.match(guidedProductMigration, /PRODUCT_KIND_UPSERT_INSERT_PATCH_FAILED/);
+  assert.match(productScheduleMigration, /CREATE TABLE IF NOT EXISTS public\.product_schedule_assignments/);
+  assert.match(productScheduleMigration, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(productScheduleMigration, /REVOKE ALL ON TABLE public\.product_schedule_assignments FROM PUBLIC,anon,authenticated,service_role/);
+  assert.match(productScheduleMigration, /flame_chick_catalog_command_context/);
+  assert.match(productScheduleMigration, /flame_chick_catalog_command_finish/);
+  assert.match(productScheduleMigration, /PRODUCT_GLOBAL_SCHEDULE_TIMEZONE_MISMATCH/);
+  assert.match(productScheduleMigration, /PRODUCT_BRANCH_SCHEDULE_TIMEZONE_MISMATCH/);
 });

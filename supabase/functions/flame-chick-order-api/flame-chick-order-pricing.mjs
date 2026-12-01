@@ -99,7 +99,7 @@ function buildModifierGroups(snapshot, productId, productVariantId, contract, de
 }
 
 /** @returns {PricingFailure | {ok:true,line:any,lineMinor:number}} */
-function validateProductLine(snapshot, branchId, item, quantity, contract, dealView) {
+function validateProductLine(snapshot, branchId, item, quantity, contract, dealView, databaseNow) {
   const productId = item.product_id ?? item.productId;
   const productVariantId = item.product_variant_id ?? item.productVariantId;
   if (!isUuid(productId) || !isUuid(productVariantId)) {
@@ -110,7 +110,8 @@ function validateProductLine(snapshot, branchId, item, quantity, contract, dealV
   if (!product || !variant || variant.productId !== product.productId ||
       variant.standaloneSellable !== true ||
       !contract.resolveProductAvailability(snapshot, branchId, product.productId) ||
-      !contract.resolveVariantAvailability(snapshot, branchId, product.productId, variant.variantId)) {
+      !contract.resolveVariantAvailability(snapshot, branchId, product.productId, variant.variantId) ||
+      !dealView.isProductScheduledAvailable(snapshot, branchId, product.productId, databaseNow)) {
     return fail("PRODUCT_UNAVAILABLE", "A selected product or size is not available at this branch.");
   }
   const baseMinor = contract.minorUnits(variant.price);
@@ -343,6 +344,7 @@ export function calculateWebsiteOrder(snapshot, request, dependencies = {}) {
   const databaseNow = dependencies.databaseNow ?? snapshot?.databaseNow;
   if (!contract || typeof contract.validateSnapshot !== "function" ||
       !dealView || typeof dealView.buildDealViewModel !== "function" ||
+      typeof dealView.isProductScheduledAvailable !== "function" ||
       typeof dealView.buildProductModifierGroups !== "function" ||
       typeof dealView.validateModifierSelections !== "function" ||
       typeof dealView.validateDealSelections !== "function") {
@@ -418,7 +420,7 @@ export function calculateWebsiteOrder(snapshot, request, dependencies = {}) {
       return fail("ORDER_ITEM_QUANTITY_INVALID", "Each order line must have a quantity from 1 to 99.");
     }
     const result = item.kind === "product"
-      ? validateProductLine(snapshot, branchId, item, item.quantity, contract, dealView)
+      ? validateProductLine(snapshot, branchId, item, item.quantity, contract, dealView, databaseNow)
       : item.kind === "deal"
         ? validateDealLine(snapshot, branchId, item, item.quantity, menu, contract, dealView)
         : fail("ORDER_ITEM_KIND_INVALID", "Choose a published product or deal.");

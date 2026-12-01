@@ -14,6 +14,48 @@ test('accepts a complete, internally consistent V3 publication', () => {
   assert.equal(result.money.minorUnits(0), 0);
 });
 
+test('normalizes pre-product-kind V3 publications to STANDARD without product schedules', () => {
+  const snapshot = createSnapshot();
+  delete snapshot.productScheduleAssignments;
+  delete snapshot.products[0].productKind;
+  const result = contract.validateSnapshot(snapshot);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.snapshot.products[0].productKind, 'STANDARD');
+  assert.deepEqual(result.snapshot.productScheduleAssignments, []);
+});
+
+test('validates product schedule references, branch scope and unique product assignments', () => {
+  const valid = createSnapshot();
+  valid.productScheduleAssignments = [{
+    assignmentId: '16000000-0000-4000-8000-000000000001',
+    productId: IDS.drinkProduct,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  }];
+  assert.equal(contract.validateSnapshot(valid).ok, true);
+
+  const duplicateScope = createSnapshot();
+  duplicateScope.productScheduleAssignments = [
+    {
+      assignmentId: '16000000-0000-4000-8000-000000000002',
+      productId: IDS.drinkProduct, branchId: null, scheduleSetId: IDS.schedule
+    },
+    {
+      assignmentId: '16000000-0000-4000-8000-000000000003',
+      productId: IDS.drinkProduct, branchId: null, scheduleSetId: IDS.schedule
+    }
+  ];
+  assert.ok(contract.validateSnapshot(duplicateScope).errors.some(error => error.code === 'DUPLICATE_RELATION'));
+
+  const timezoneMismatch = createSnapshot();
+  timezoneMismatch.productScheduleAssignments = [{
+    assignmentId: '16000000-0000-4000-8000-000000000004',
+    productId: IDS.drinkProduct, branchId: null, scheduleSetId: IDS.schedule
+  }];
+  timezoneMismatch.scheduleSets[0].timezone = 'UTC';
+  assert.ok(contract.validateSnapshot(timezoneMismatch).errors.some(error => error.code === 'SCHEDULE_TIMEZONE_SCOPE_INVALID'));
+});
+
 test('rejects V2 and unknown schema versions without attempting conversion', () => {
   for (const version of [2, 4, '3', null]) {
     const snapshot = createSnapshot();
