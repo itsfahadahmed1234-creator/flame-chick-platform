@@ -868,22 +868,23 @@
       try{
         const wantsProducts=s.page==='products'||s.page==='deals'||s.page==='modifiers';
         const wantsDeals=s.page==='deals';
-        const wantsModifiers=s.page==='modifiers';
-        const [cats,subs,prods,mods,cols,schedules]=await Promise.all([
+        const wantsModifiers=s.page==='modifiers'||wantsProducts;
+        const [cats,subs,prods,mods,cols,schedules,drinks]=await Promise.all([
           readPage(READ.categories,{limit:100}),
           readPage(READ.subcategories,{limit:100}),
           wantsProducts?readPage(READ.products,{limit:50}):Promise.resolve(null),
           wantsModifiers?readPage(READ.modifierGroups,{limit:50}):Promise.resolve(null),
           wantsDeals?readPage(READ.collections,{limit:50}):Promise.resolve(null),
-          wantsDeals?readPage(READ.schedules,{limit:50}):Promise.resolve(null)
+          wantsDeals?readPage(READ.schedules,{limit:50}):Promise.resolve(null),
+          wantsProducts?readAllPages(READ.drinkOptions,50,null):Promise.resolve(null)
         ]);
         const baseRevision=cats.draft_revision;
-        const related=[subs,prods,mods,cols,schedules].filter(Boolean);
+        const related=[subs,prods,mods,cols,schedules,drinks].filter(Boolean);
         if(related.some(x=>x.draft_revision!==baseRevision))
           throw Error('The draft changed while the catalog was loading. Refresh to load one consistent revision.');
         s.categories=cats.items;s.subcategories=subs.items;
         s.products=prods?prods.items:[];
-        
+        s.drinkOptions=drinks?drinks.items:[];
         s.modifierGroups=mods?mods.items:[];
         s.modifierAssignments=[];
         s.modifierProduct=null;
@@ -1386,7 +1387,7 @@
         const deals=s.deals.filter(d=>d.collection_id===c.id),page=s.pages.deals[c.id];
         return '<section class="fcv3-collection"><h4>'+esc(c.name_en)+'</h4><div class="fcv3-deals">'+(deals.length?deals.map(d=>'<article class="fcv3-deal-card"><div><strong>'+esc(d.title)+'</strong><small>'+(d.active_variant_count||0)+' active variant(s) · '+(d.is_active?'Active':'Draft / hidden')+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="deal-detail" data-id="'+esc(d.id)+'">Inspect</button><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(d.id)+'" data-title="'+esc(d.title)+'"'+(s.editorLoadingDealId?' disabled':'')+'>Edit</button></div></article>').join(''):'<p class="fcv3-empty">No deals in this collection.</p>')+(page&&page.hasMore&&page.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="deals" data-collection-id="'+esc(c.id)+'">Load 50 more deals</button>':'')+'</div></section>';
       }).join('');
-      const editorTitle=s.editor&&s.editor.type==='branchAvailability'?'Branch availability · '+esc(s.editor.product.name_en):s.editor&&s.editor.type==='product'?(s.editor.product?'Edit product':'Add product'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):s.editor&&s.editor.type==='modifierGroup'?(s.editor.group?'Edit modifier group':'Add modifier group'):s.editor&&s.editor.type==='modifierAssignment'?'Assign '+esc(s.editor.group.name_en)+' to '+esc(s.editor.product.name_en):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
+      const editorTitle=s.editor&&s.editor.type==='branchAvailability'?'Branch availability · '+esc(s.editor.product.name_en):s.editor&&s.editor.type==='product'?(s.editor.product&&s.editor.product.id?'Edit '+productKindMeta(s.editor.product.product_kind).label.toLowerCase()+' · '+esc(s.editor.product.name_en||'product'):'Add menu item'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):s.editor&&s.editor.type==='modifierGroup'?(s.editor.group?'Edit modifier group':'Add modifier group'):s.editor&&s.editor.type==='modifierAssignment'?'Assign '+esc(s.editor.group.name_en)+' to '+esc(s.editor.product.name_en):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
       let pageBody='';
       if(s.page==='modifiers'){
         const eligibleProducts=s.products.filter(product=>product&&product.is_active!==false&&(product.variants||[]).some(v=>v&&v.is_active!==false&&v.is_standalone_sellable!==false));
