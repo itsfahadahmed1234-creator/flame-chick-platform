@@ -17,7 +17,7 @@ Snapshot taken 2026-12-01; these are point-in-time observations, not permanent c
 - Main had three rider profiles: one inactive/offline; one active Rider offline with an old heartbeat; and one active Rider online/available, accepting jobs, with a recent heartbeat (~210 seconds at check time) and no current delivery assignment.
 - The global Admin role is active. The one available Rider meets the database's current freshness, role, branch, and no-active-assignment prerequisites. No order/task/rider rows were modified.
 - The single Main branch was confirmed from `public.branches`; no second branch was present.
-- Production Delivery API was observed ACTIVE at version **5**, `verify_jwt=false`. It was not redeployed during this investigation.
+- Production Delivery API was deployed from this reviewed branch on 2026-12-01 and verified ACTIVE at version **6**, `verify_jwt=false`. The live source contains the safe delivery-error allowlist, preserves known business codes/messages, and sanitizes unexpected SQL/PostgREST errors.
 
 ## Confirmed error-formatting defect
 
@@ -37,15 +37,17 @@ The separate work branch contains:
 
 No SQL migration, new branch record, production order write, rider-profile write, offer creation, rider assignment, payment, or deployment is part of this change.
 
-## Release status and batching
+## Deployment status — 2026-12-01
 
-- Not merged.
-- Not deployed.
-- No active Production function version changed.
-- Keep the fix grouped with the previously queued POS work: the draft/receipt final-confirmation checkout flow and Manager access to the Flame Hour out-of-hours override.
-- At the next coordinated release, deploy the POS Worker and the Delivery API source together, verify the production function version, then check Main dispatch with a controlled approved test. Do not create a Production order solely for testing without explicit authorization.
+- The Delivery API portion is deployed and verified: function `flame-chick-delivery-api` is ACTIVE at version **6**, `verify_jwt=false` remains unchanged, and the deployed source contains the safe error-code allowlist and sanitized fallback.
+- The POS static asset portion is **not deployed**. The active Cloudflare Worker remains at production version **17** (`flamechickpos.itsfahadahmed1234.workers.dev`).
+- The Cloudflare static-assets direct-upload sequence was inspected. It requires a short-lived upload JWT in a custom `Authorization: Bearer` header for each asset upload. The available Cloudflare connection supports request paths, query, body and content type but does not expose custom headers, so it cannot complete that authenticated asset-upload step. No Worker asset version was created or traffic switched.
+- PR #22 remains open and draft; it was not merged. The GitHub merge/ready-for-review actions returned repository-not-found errors.
+- No SQL migration, production order/task/rider/offer/payment mutation, or second branch was created.
+- The POS changes remain queued: 10-minute heartbeat picker eligibility and 3-minute offer messaging. They should be deployed through the existing Wrangler project (`apps/flame-chick-pos/wrangler.jsonc`) from an authenticated deployment environment, preserving `ASSETS`, `QZ_SIGNING_PRIVATE_KEY`, `/api/qz/sign` worker-first routing, `compatibility_date=2026-11-27`, and existing observability settings.
+- Keep unrelated receipt-checkout and Manager Flame Hour schedule override changes out of this release.
 - Do not use Supabase Logs Explorer, log-query APIs, or Log Ingestion.
 
 ## Verification status
 
-Source inspection and read-only production metadata/state checks completed. The repository includes source-regression coverage, but a passing Actions run has not yet been verified in this handoff. Do not report tests as passed until the corresponding workflow result is confirmed.
+Source inspection and read-only Production metadata/state checks completed. Regression coverage is committed, but a passing Actions run has not yet been verified. Production Delivery API version 6 was inspected after deployment; no real staff assignment or delivery offer was created as a smoke test.
