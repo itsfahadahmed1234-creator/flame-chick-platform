@@ -297,3 +297,114 @@
   }
   .fcv3-editor-modal .fcv3-editor-head{top:0}
 }
+
+
+/* Primary catalog: explain product choices and deal availability in plain language. */
+.fcv3-guidance{
+  padding:13px 15px;border:1px solid #e9dfd5;border-left:4px solid #d89b25;
+  border-radius:11px;background:#fffaf3;color:#51483f;font-size:12px;line-height:1.55
+}
+.fcv3-guidance strong{display:block;color:#27221e;font-size:13px;margin-bottom:4px}
+.fcv3-guidance p{margin:0}
+.fcv3-variant-intro{max-width:690px;line-height:1.55}
+.fcv3-default-variant-row{display:grid;gap:10px}
+.fcv3-single-price{display:grid;grid-template-columns:minmax(210px,360px) minmax(0,1fr);gap:16px;align-items:end}
+.fcv3-single-price label{font-size:12px;color:#5e554e}
+.fcv3-single-price input{width:100%;margin-top:6px}
+.fcv3-single-price p{margin:0;color:#756d67;font-size:11px;line-height:1.5}
+.fcv3-advanced-variant{border-top:1px solid var(--line);padding-top:10px}
+.fcv3-advanced-variant summary{cursor:pointer;color:#665d56;font-weight:700;font-size:11px}
+.fcv3-advanced-variant .fcv3-variant-grid{margin-top:12px}
+.fcv3-variant-row .fcv3-check{align-items:center}
+.fcv3-schedule-builder{
+  border:1px solid #e8e1db;border-radius:14px;padding:16px;background:#fcfbfa;display:grid;gap:13px
+}
+.fcv3-schedule-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.fcv3-schedule-heading h4{margin:0;font-size:15px;color:#26211e}
+.fcv3-schedule-heading p,.fcv3-schedule-note{margin:5px 0 0;color:#756d67;font-size:11px;line-height:1.55}
+.fcv3-schedule-enable{display:flex!important;align-items:center!important;gap:9px!important;padding:11px 12px;border:1px solid #e8e1db;border-radius:10px;background:#fff;color:#302b27!important;font-weight:700!important}
+.fcv3-schedule-enable input,.fcv3-schedule-all-day input{width:auto!important;min-width:0!important;margin:0}
+.fcv3-schedule-content[hidden]{display:none!important}
+.fcv3-schedule-content{display:grid;gap:12px}
+.fcv3-schedule-windows,.fcv3-schedule-oneoffs{display:grid;gap:10px}
+.fcv3-schedule-row{padding:13px;border:1px solid #e8e1db;border-radius:12px;background:#fff;display:grid;gap:12px;min-width:0}
+.fcv3-schedule-row-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.fcv3-schedule-row-head strong{font-size:12px;color:#302b27}
+.fcv3-schedule-row-head .fcv3-button{white-space:nowrap}
+.fcv3-day-picker{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.fcv3-day-picker label{display:block!important;position:relative;min-width:0}
+.fcv3-day-picker input{position:absolute;opacity:0;pointer-events:none}
+.fcv3-day-picker span{display:grid;place-items:center;min-height:38px;padding:6px;border:1px solid #e7e0da;border-radius:8px;background:#faf8f6;color:#665d56;font-size:11px;font-weight:800;cursor:pointer}
+.fcv3-day-picker input:checked+span{background:#fff0f1;border-color:#d80008;color:#a90008}
+.fcv3-day-picker input:focus-visible+span{outline:3px solid rgba(216,0,8,.2);outline-offset:2px}
+.fcv3-schedule-time-grid,.fcv3-schedule-date-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.fcv3-schedule-time-grid label,.fcv3-schedule-date-grid label{min-width:0}
+.fcv3-schedule-all-day{display:flex!important;align-items:center!important;gap:8px!important;color:#534a43!important;font-weight:700!important}
+.fcv3-schedule-row small{color:#7b726b;font-size:10px;line-height:1.5}
+.fcv3-schedule-actions{display:flex;gap:8px;flex-wrap:wrap}
+.fcv3-schedule-actions .fcv3-button{min-height:38px}
+.fcv3-schedule-note{padding:10px 12px;border:1px solid #e9e3dc;border-radius:9px;background:#fff}
+@media(max-width:760px){
+  .fcv3-single-price{grid-template-columns:1fr}
+  .fcv3-day-picker{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .fcv3-schedule-builder{padding:12px}
+}
+@media(max-width:520px){
+  .fcv3-schedule-time-grid,.fcv3-schedule-date-grid{grid-template-columns:1fr}
+  .fcv3-schedule-row-head{align-items:flex-start}
+  .fcv3-schedule-row-head .fcv3-button{font-size:10px;padding:7px 8px}
+  .fcv3-schedule-actions{display:grid;grid-template-columns:1fr}
+  .fcv3-schedule-actions .fcv3-button{width:100%}
+  .fcv3-schedule-enable{align-items:flex-start!important;line-height:1.4}
+}
+
+/* Guided, restaurant-wide catalog authoring */
+.fcv3-product-wizard{display:grid;gap:18px}
+.fcv3-wizard-section{min-width:0;border:1px solid #e8e1db;border-radius:14px;background:#fff;padding:16px;display:grid;gap:13px}
+.fcv3-wizard-step-title{display:flex;align-items:flex-start;gap:11px;min-width:0}
+.fcv3-wizard-step-title>span{flex:0 0 28px;width:28px;height:28px;border-radius:9px;background:#fff0f1;color:#b00008;display:grid;place-items:center;font-size:12px;font-weight:900}
+.fcv3-wizard-step-title>div{min-width:0}
+.fcv3-wizard-step-title h4{margin:0;color:#28221e;font-size:15px;line-height:1.3}
+.fcv3-wizard-step-title p{margin:4px 0 0;color:#766d66;font-size:11px;line-height:1.5}
+.fcv3-product-kind-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.fcv3-product-kind-card{min-width:0;min-height:112px;padding:12px;border:1px solid #e6ded7;border-radius:11px;background:#fff;color:#332c27;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:6px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.fcv3-product-kind-card>span{font-size:21px;line-height:1.1}
+.fcv3-product-kind-card strong{font-size:12px;line-height:1.25}
+.fcv3-product-kind-card small{font-size:10px;line-height:1.45;color:#786f68}
+.fcv3-product-kind-card:hover:not(:disabled){border-color:#c7a39e;background:#fffafa}
+.fcv3-product-kind-card.selected{border-color:#c60009;background:#fff5f5;box-shadow:0 0 0 2px rgba(198,0,9,.08)}
+.fcv3-product-kind-card:focus-visible{outline:3px solid rgba(198,0,9,.25);outline-offset:2px}
+.fcv3-product-kind-card:disabled{cursor:not-allowed;background:#f8f6f4;opacity:.72;border-style:dashed}
+.fcv3-kind-summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px;border-radius:9px;background:#faf7f4;color:#4f463f;font-size:11px}
+.fcv3-kind-summary strong{color:#302923;font-size:12px}
+.fcv3-product-wizard .fcv3-form-grid{align-items:start}
+.fcv3-product-wizard .fcv3-subhead{margin-top:4px}
+.fcv3-product-modifier-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fcv3-product-modifier-choice{min-width:0;display:flex!important;align-items:flex-start!important;gap:9px!important;padding:11px;border:1px solid #e9e2dc;border-radius:10px;background:#fff}
+.fcv3-product-modifier-choice input{width:auto!important;min-width:0!important;margin-top:2px}
+.fcv3-product-modifier-choice span{display:grid;gap:3px;min-width:0}
+.fcv3-product-modifier-choice strong{font-size:12px;color:#302923}
+.fcv3-product-modifier-choice small{font-size:10px;color:#776e67;line-height:1.4}
+.fcv3-drink-option{display:grid;gap:10px;padding:12px;border:1px solid #dce8e8;border-radius:10px;background:#f8fbfb}
+.fcv3-drink-option>strong{font-size:12px;color:#30494a}
+.fcv3-drink-option>small{font-size:10px;line-height:1.5;color:#687878}
+.fcv3-deal-type-section{margin-bottom:4px}
+.fcv3-deal-kind-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fcv3-deal-kind-grid .fcv3-product-kind-card{min-height:120px}
+.fcv3-product-wizard .fcv3-editor-actions{position:sticky;bottom:0;z-index:2;padding:12px 0 2px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff 20%)}
+@media(max-width:760px){
+ .fcv3-product-kind-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fcv3-product-modifier-list{grid-template-columns:1fr}
+ .fcv3-wizard-section{padding:12px}
+}
+@media(max-width:460px){
+ .fcv3-product-kind-grid,.fcv3-deal-kind-grid{grid-template-columns:1fr 1fr;gap:7px}
+ .fcv3-product-kind-card{min-height:102px;padding:9px}
+ .fcv3-product-kind-card small{font-size:9px}
+ .fcv3-wizard-step-title h4{font-size:14px}
+ .fcv3-product-wizard .fcv3-editor-actions{display:grid;grid-template-columns:1fr}
+ .fcv3-product-wizard .fcv3-editor-actions .fcv3-button{width:100%}
+}
+
+.fcv3-schedule-fields{min-width:0;border:0;padding:0;margin:0;display:grid;gap:12px}
+.fcv3-schedule-fields:disabled{opacity:.65}

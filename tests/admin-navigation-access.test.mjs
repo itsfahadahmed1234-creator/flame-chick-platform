@@ -12,7 +12,9 @@ test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 
   assert.match(bootstrap, /!\["admin","owner"\]\.includes\(context\.actor_role\)/);
   assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   assert.match(bootstrap, /nav\("dashboard"\)/);
-  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
+  assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /if\(S\.primaryCatalogMounted&&S\.primaryCatalogWorkspace&&!S\.primaryCatalogWorkspace\.canSwitch\(p\)\)/);
   assert.match(adminSource, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
   assert.match(adminSource, /if\(p==="dashboard"\)loadDashboard\(\)\.catch/);
 });
@@ -26,7 +28,7 @@ test("orders, promotional website images and website settings remain gated", () 
 
 test("main catalog tabs share the primary page root, not the Catalog V3 Draft root", () => {
   const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
-  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+  assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
   assert.match(html, /id="primaryCatalogRoot"/);
   assert.match(html, /id="page-catalog-v3"/);
   assert.match(html, /data-page="catalog-v3"[^>]*>.*Catalog V3 draft/);
@@ -63,6 +65,7 @@ test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner boo
   const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
   assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
   assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
-  assert.match(adminSource, /if\(\["menu","categories","deals","modifiers"\]\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(adminSource, /const pageId=\["menu","categories","deals","modifiers"\]\.includes\(p\)\?"menu":p/);
+  assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
+  assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
+  assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
 });
