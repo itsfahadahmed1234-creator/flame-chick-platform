@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import contract from '../apps/flame-chick-website/js/catalog-v3.js';
 import view from '../apps/flame-chick-website/js/catalog-v3-view.js';
+import dealView from '../apps/flame-chick-website/js/catalog-v3-deal-view.js';
 import fixture from './fixtures/catalog-v3-fixture.cjs';
 
 const { IDS, createSnapshot } = fixture;
+globalThis.FlameChickCatalogV3DealView = dealView;
 
 test('builds menu categories and products only from validated stable IDs', () => {
   const snapshot = createSnapshot();
@@ -22,6 +24,64 @@ test('builds menu categories and products only from validated stable IDs', () =>
   assert.equal(burgerCategory.products[0].variants[0].priceMinor, 55000);
   assert.equal(drinkCategory.products[0].id, IDS.drinkProduct);
   assert.equal(drinkCategory.products[0].variants[0].id, IDS.drinkVariant);
+});
+
+test('renders drink volume metadata and saved product kind', () => {
+  const snapshot = createSnapshot();
+  snapshot.products[1].productKind = 'DRINK';
+  const result = view.buildMenuViewModel(snapshot, {}, contract);
+  assert.equal(result.ok, true);
+  const drink = result.categories.find(category => category.id === IDS.drinkCategory).products[0];
+  assert.equal(drink.productKind, 'DRINK');
+  assert.equal(drink.variants[0].label, 'Cola 500 ml');
+  assert.equal(drink.variants[0].volumeKey, '500ML');
+  assert.equal(drink.variants[0].volumeMl, 500);
+});
+
+test('hides a product outside its assigned global schedule using trusted database time', () => {
+  const snapshot = createSnapshot();
+  snapshot.productScheduleAssignments = [{
+    assignmentId: '16000000-0000-4000-8000-000000000001',
+    productId: IDS.drinkProduct,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  }];
+  snapshot.scheduleSets[0].windows.forEach(window => { window.effectiveFrom = '2027-01-01'; });
+  const result = view.buildMenuViewModel(snapshot, {
+    databaseNow: '2026-12-01T06:00:00.000Z'
+  }, contract);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.categories.map(category => category.id), [IDS.menuCategory]);
+});
+
+test('branch product schedule overrides the global schedule', () => {
+  const snapshot = createSnapshot();
+  const branchScheduleId = '16000000-0000-4000-8000-000000000002';
+  snapshot.scheduleSets.push({
+    scheduleSetId: branchScheduleId,
+    name: 'Branch closed window',
+    timezone: 'Asia/Karachi',
+    windows: snapshot.scheduleSets[0].windows.map((window, index) => ({
+      ...window,
+      windowId: '17000000-0000-4000-8000-00000000000' + String(index + 1),
+      effectiveFrom: '2027-01-01'
+    }))
+  });
+  snapshot.productScheduleAssignments = [
+    {
+      assignmentId: '16000000-0000-4000-8000-000000000003',
+      productId: IDS.drinkProduct, branchId: null, scheduleSetId: IDS.schedule
+    },
+    {
+      assignmentId: '16000000-0000-4000-8000-000000000004',
+      productId: IDS.drinkProduct, branchId: IDS.branch, scheduleSetId: branchScheduleId
+    }
+  ];
+  const result = view.buildMenuViewModel(snapshot, {
+    databaseNow: '2026-12-01T06:00:00.000Z'
+  }, contract);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.categories.map(category => category.id), [IDS.menuCategory]);
 });
 
 test('requires explicit branch choice when multiple branches exist', () => {
