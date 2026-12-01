@@ -169,9 +169,8 @@
   }
 
   function resolveProductSchedule(snapshot, branchId, productId) {
-    var assignments = snapshot.productScheduleAssignments.filter(function (item) {
-      return item.productId === productId;
-    });
+    var assignments = (Array.isArray(snapshot.productScheduleAssignments) ? snapshot.productScheduleAssignments : [])
+      .filter(function (item) { return item.productId === productId; });
     var branchAssignment = find(assignments, 'branchId', branchId);
     var globalAssignment = find(assignments, 'branchId', null);
     var assignment = branchAssignment || globalAssignment;
