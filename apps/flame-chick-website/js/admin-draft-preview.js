@@ -215,22 +215,21 @@
     setConnection('loading', 'Reading the current unpublished catalog through authenticated Admin commands…');
     try {
       var first = await Promise.all([
-        staffAction('catalog_categories_list', { limit: 100 }),
-        staffAction('catalog_subcategories_list', { limit: 100 }),
+        readAllPages('catalog_categories_list', {}, 100, null),
+        readAllPages('catalog_subcategories_list', {}, 100, null),
         readAllPages('catalog_products_list', {}, 50, null),
         readAllPages('catalog_modifier_groups_list', {}, 50, null),
         readAllPages('catalog_deal_collections_list', {}, 50, null),
         readAllPages('catalog_schedule_sets_list', {}, 50, null),
         readAllPages('catalog_drink_options_list', {}, 50, null)
       ]);
-      var revision = first[0].draft_revision;
+      var revision = first[0].revision;
       if (!Number.isSafeInteger(revision) || revision < 0 ||
-          first[1].draft_revision !== revision ||
-          [first[2],first[3],first[4],first[5],first[6]].some(function (r) { return r.revision !== revision; })) {
+          first.some(function (r) { return r.revision !== revision; })) {
         throw new Error('The Admin draft changed during loading. Press Refresh draft to load one consistent revision.');
       }
       var collections = first[4].items;
-      var dealPages = await Promise.all(collections.filter(function (c) { return c && c.is_active !== false; }).map(function (collection) {
+      var dealPages = await Promise.all(collections.map(function (collection) {
         return readAllPages('catalog_deals_list', { collection_id: collection.id }, 50, revision);
       }));
       if (dealPages.some(function (r) { return r.revision !== revision; })) {
@@ -244,8 +243,8 @@
       state.schedules = first[5].items;
       state.drinkOptions = first[6].items;
       state.deals = [];
-      collections.filter(function (c) { return c && c.is_active !== false; }).forEach(function (collection, index) {
-        dealPages[index].items.forEach(function (deal) { state.deals.push(Object.assign({ collection_name: collection.name_en }, deal)); });
+      collections.forEach(function (collection, index) {
+        dealPages[index].items.forEach(function (deal) { state.deals.push(Object.assign({ collection_name: collection.name_en, collection_active: collection.is_active }, deal)); });
       });
       state.draftRevision = revision;
       state.loaded = true;
@@ -400,6 +399,19 @@
     var right=document.createElement('strong');right.textContent=value;
     row.appendChild(left);row.appendChild(right);parent.appendChild(row);
   }
+  function scheduleWindowNode(window) {
+    var node=document.createElement('div');node.className='schedule-window';
+    if(window.window_kind==='ONE_OFF'){
+      node.textContent='One-time · '+text(window.starts_at)+' → '+text(window.ends_at);
+    }else{
+      var days=['','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+      var day=days[Number(window.weekday_iso)]||'Weekly';
+      node.textContent=day+' · '+(window.is_all_day?'All day':text(window.local_start)+'–'+text(window.local_end))+
+        (window.effective_from||window.effective_to?' · '+text(window.effective_from||'Any date')+' to '+text(window.effective_to||'No end date'):'');
+    }
+    return node;
+  }
+
   function openDialog(title,kicker) {
     ui.dialogTitle.textContent=title;ui.dialogKicker.textContent=kicker || 'DRAFT DETAILS';
     ui.dialogBody.replaceChildren();
@@ -441,7 +453,10 @@
         if(!groupDoc.modifier_group)return;
         var g=groupDoc.modifier_group;
         detailRow(mods,g.name_en,g.selection_mode+' · '+g.min_select+'–'+g.max_select+' choices');
-        (groupDoc.modifiers||[]).forEach(function(m){detailRow(mods,'  '+m.name_en,m.price_mode+(m.fixed_price==null?'':' · '+money(m.fixed_price)));});
+        (groupDoc.modifiers||[]).forEach(function(m){
+          detailRow(mods,'  '+m.name_en,m.price_mode+(m.fixed_price==null?'':' · '+money(m.fixed_price)));
+          (m.price_rules||[]).forEach(function(rule){detailRow(mods,'    '+rule.size_label,money(rule.price));});
+        });
       });
       ui.dialogBody.appendChild(mods);
     }else{
@@ -459,7 +474,13 @@
     var assignments=Array.isArray(results[2].assignments)?results[2].assignments:[];
     var schedule=createDetailSection('Time availability');
     if(!assignments.length)detailRow(schedule,'Schedule','No product schedule assigned');
-    assignments.forEach(function(a){detailRow(schedule,a.branch_name||'All branches',a.schedule_name+' · '+a.timezone+' · '+(a.is_active?'Active':'Inactive'));});
+    var scheduleDetails=await Promise.all(assignments.map(function(a){return staffAction('catalog_schedule_detail_read',{schedule_set_id:a.schedule_set_id});}));
+    scheduleDetails.forEach(function(detail,index){
+      var assignment=assignments[index];
+      if(detail.draft_revision!==state.draftRevision)throw new Error('A product schedule changed since this preview was loaded. Refresh the draft.');
+      detailRow(schedule,assignment.branch_name||'All branches',assignment.schedule_name+' · '+assignment.timezone+' · '+(assignment.is_active?'Active':'Inactive'));
+      (detail.windows||[]).forEach(function(window){schedule.appendChild(scheduleWindowNode(window));});
+    });
     ui.dialogBody.appendChild(schedule);
   }
 
@@ -489,7 +510,13 @@
     var schedules=Array.isArray(result.schedule_assignments)?result.schedule_assignments:[];
     var schedule=createDetailSection('Deal availability');
     if(!schedules.length)detailRow(schedule,'Schedule','No direct deal schedule assignment');
-    schedules.forEach(function(a){detailRow(schedule,a.branch_id||'All branches',a.schedule_set_id+(a.is_active?' · Active':' · Inactive'));});
+    var scheduleDetails=await Promise.all(schedules.map(function(a){return staffAction('catalog_schedule_detail_read',{schedule_set_id:a.schedule_set_id});}));
+    scheduleDetails.forEach(function(detail,index){
+      var assignment=schedules[index];
+      if(detail.draft_revision!==state.draftRevision)throw new Error('A deal schedule changed since this preview was loaded. Refresh the draft.');
+      detailRow(schedule,assignment.branch_id||'All branches',(detail.schedule_set&&detail.schedule_set.name||assignment.schedule_set_id)+(assignment.is_active?' · Active':' · Inactive'));
+      (detail.windows||[]).forEach(function(window){schedule.appendChild(scheduleWindowNode(window));});
+    });
     ui.dialogBody.appendChild(schedule);
     if(result.branch_availability&&result.branch_availability.length){
       var br=createDetailSection('Branch availability');
@@ -502,11 +529,15 @@
     showPreview();
     ui.loginMessage.textContent = '';
   }
-  function signOut() {
+  async function signOut() {
+    var token=state.accessToken;
     state.accessToken=null;state.refreshToken=null;state.expiresAt=0;state.loaded=false;
     state.categories=[];state.subcategories=[];state.products=[];state.deals=[];state.modifiers=[];state.collections=[];state.schedules=[];state.drinkOptions=[];
     ui.loginPanel.hidden=false;ui.previewPanel.hidden=true;ui.loginEmail.value='';ui.loginPassword.value='';
     ui.loginMessage.textContent='You have been signed out.';
+    if(token&&cfg.supabaseUrl){
+      try{await requestJson(cfg.supabaseUrl.replace(/\\/+$/, '')+'/auth/v1/logout',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token,Accept:'application/json'}});}catch(_){}
+    }
   }
 
   ui.loginForm.addEventListener('submit',async function(event){
