@@ -145,3 +145,102 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     }
   }
 });
+
+
+Deno.test("Delivery API preserves safe staff assignment errors and sanitizes unknown database failures", async () => {
+  const envNames = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_PUBLISHABLE_KEYS"];
+  const previous = new Map(envNames.map(name => [name, Deno.env.get(name)]));
+  const baseUrl = "https://flame-chick-disposable.supabase.co";
+  const publishableKey = "sb_publishable_test_key";
+  const serviceKey = "server-only-test-service-key";
+  const userId = "aa000000-0000-4000-8000-000000000099";
+  const branchId = "bb000000-0000-4000-8000-000000000099";
+  const restaurantId = "cc000000-0000-4000-8000-000000000099";
+  const taskId = "dd000000-0000-4000-8000-000000000099";
+  const riderId = "ee000000-0000-4000-8000-000000000099";
+  const validToken = "synthetic-valid-staff-token";
+  const originalFetch = globalThis.fetch;
+  let rpcResult: Record<string, unknown> = {
+    ok: false,
+    error: {
+      code: "RIDER_NOT_AVAILABLE",
+      message: "The selected Rider is not online and available for a new delivery.",
+    },
+  };
+
+  try {
+    Deno.env.set("SUPABASE_URL", baseUrl);
+    Deno.env.set("SUPABASE_PUBLISHABLE_KEYS", JSON.stringify({ default: publishableKey }));
+    Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: serviceKey }));
+
+    const { handleDeliveryApiRequest } = await import("./index.ts");
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl);
+      if (url.pathname.endsWith("/auth/v1/user")) {
+        const headers = new Headers(init?.headers);
+        const token = (headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+        if (token !== validToken) return new Response(JSON.stringify({ message: "Invalid user token" }), { status: 401 });
+        return new Response(JSON.stringify({ id: userId }), { status: 200 });
+      }
+      if (url.pathname.endsWith("/rpc/flame_chick_get_staff_context")) {
+        return new Response(JSON.stringify({
+          restaurant_id: restaurantId,
+          role_rows: [{ restaurant_id: restaurantId, role_key: "cashier", branch_id: branchId, is_active: true }],
+          branches: [{ id: branchId, branch_code: "main", is_active: true }],
+        }), { status: 200 });
+      }
+      if (url.pathname.endsWith("/rpc/flame_chick_manage_delivery")) {
+        const headers = new Headers(init?.headers);
+        if (headers.get("apikey") !== serviceKey) throw new Error("Delivery RPC must use the server-only service key.");
+        return new Response(JSON.stringify(rpcResult), { status: 200 });
+      }
+      return new Response(JSON.stringify({ message: "Unexpected mocked request: " + url.pathname }), { status: 500 });
+    }) as typeof fetch;
+
+    const sendAssignment = () => handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method: "POST",
+      headers: {
+        apikey: publishableKey,
+        authorization: "Bearer " + validToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        action: "assign",
+        delivery_task_id: taskId,
+        rider_user_id: riderId,
+      }),
+    }));
+
+    const businessFailure = await sendAssignment();
+    const businessBody = await businessFailure.json();
+    if (businessFailure.status !== 409 ||
+        businessBody?.error?.code !== "RIDER_NOT_AVAILABLE" ||
+        businessBody?.error?.message !== "The selected Rider is not online and available for a new delivery.") {
+      throw new Error("The safe Rider availability error must reach the POS intact: " + JSON.stringify(businessBody));
+    }
+
+    rpcResult = {
+      ok: false,
+      error: {
+        code: "23505",
+        message: "duplicate key value reveals internal database details",
+      },
+    };
+    const unexpectedFailure = await sendAssignment();
+    const unexpectedBody = await unexpectedFailure.json();
+    if (unexpectedFailure.status !== 409 ||
+        unexpectedBody?.error?.code !== "DELIVERY_API_ERROR" ||
+        unexpectedBody?.error?.message !== "The delivery action could not be completed." ||
+        JSON.stringify(unexpectedBody).includes("internal database details")) {
+      throw new Error("Unknown database errors must remain sanitized: " + JSON.stringify(unexpectedBody));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of envNames) {
+      const value = previous.get(name);
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
+});
