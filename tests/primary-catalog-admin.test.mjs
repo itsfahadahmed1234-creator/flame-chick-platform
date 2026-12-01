@@ -12,8 +12,8 @@ const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
 const drinkBranchMigration = readFileSync("supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
-const guidedProductMigration = readFileSync("supabase/migrations/20261201090000_flame_chick_guided_product_types_v1.sql", "utf8");
-const productScheduleMigration = readFileSync("supabase/migrations/20261201093000_flame_chick_product_schedule_assignments_v1.sql", "utf8");
+const guidedProductMigration = readFileSync("supabase/migrations/20261201054658_flame_chick_guided_product_types_v1.sql", "utf8");
+const productScheduleMigration = readFileSync("supabase/migrations/20261201054712_flame_chick_product_schedule_assignments_v1.sql", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
