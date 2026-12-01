@@ -327,7 +327,7 @@ body{background:var(--bg);color:var(--text)}
 .receipt-payment{display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:800;margin-top:6px}
 .receipt-paid{text-align:center;font-size:14px;font-weight:1000;letter-spacing:1px;margin-top:5px}
 .receipt-notes{margin-top:6px;font-size:8px;line-height:1.3;border:1px dashed #888;padding:4px}
-.receipt-actions{flex:0 0 auto;padding:9px 12px;border-top:1px solid var(--line);background:#fff;display:flex;justify-content:flex-end;gap:8px}
+.receipt-actions{flex:0 0 auto;padding:9px 12px;border-top:1px solid var(--line);background:#fff;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .receipt-actions .print-btn{min-width:210px;min-height:42px}
 .receipt-sync-note{display:none}
 
@@ -1614,7 +1614,7 @@ html,body{background:var(--bg);overflow:hidden}
   <div class="modal receipt-modal">
     <div class="receipt-head"><div><h3>Order Receipt</h3><p id="receiptStatusText">Saved locally first · ready to print</p></div><button class="close-btn" type="button" onclick="handleReceiptClose()" aria-label="Close receipt">×</button></div>
     <div id="receiptBody" class="receipt-scroll"></div>
-    <div class="receipt-actions"><button id="backToOrderBtn" class="btn" type="button" style="display:none">Back to Order</button><button id="printThermalBtn" class="btn primary print-btn" type="button">Print Thermal Receipt</button></div>
+    <div class="receipt-actions"><button id="cancelDraftBtn" class="btn" type="button" style="display:none">Cancel Draft</button><button id="backToOrderBtn" class="btn" type="button" style="display:none">Back to Edit</button><button id="printThermalBtn" class="btn primary print-btn" type="button">Print Thermal Receipt</button></div>
   </div>
 </div>
 <div id="printPreviewModal" class="modal-wrap">
@@ -3638,7 +3638,7 @@ function renderPizzaCard(pizza){
 function posDealScheduleOverrideAvailable(deal){
   const model=deal?.model||deal;
   const role=String(flameChickStaffProfile?.role||'').trim().toLowerCase();
-  return Boolean(['admin','owner','cashier'].includes(role)&&model&&model.branchAvailable===true&&
+  return Boolean(['admin','owner','cashier','manager'].includes(role)&&model&&model.branchAvailable===true&&
     model.scheduleValid===true&&model.scheduleAvailable===false&&
     ['branch','global','collection'].includes(String(model.scheduleSource||''))&&
     typeof model.scheduleSetId==='string'&&model.scheduleSetId.trim());
@@ -4061,7 +4061,7 @@ function renderPOSDealChoice(){
   const valid=!!variant&&(variant.groups||[]).every(g=>posDealGroupValid(g,st.selections[g.id]));
   const estimate=posDealEstimatedPrice(st);
   const scheduleWarning=st.outsideScheduleOverride
-    ?'<div class="pos-deal-time-warning" role="status"><strong>Outside Flame Hour.</strong> This deal is outside its scheduled hours. An authorized cashier, owner or admin can still add it; Website ordering remains time-restricted.</div>'
+    ?'<div class="pos-deal-time-warning" role="status"><strong>Outside Flame Hour.</strong> This deal is outside its scheduled hours. An authorized manager, cashier, owner or admin can still add it; Website ordering remains time-restricted.</div>'
     :'';
   $('choiceBody').innerHTML=scheduleWarning+'<div class="choice-sub">'+esc(st.deal.description||'Choose the items included in this published deal.')+'</div>'+variantHtml+groupsHtml+
     '<div class="picker-bottom" style="margin-top:16px"><div><div style="font-size:11px;color:var(--muted)">Estimated deal price</div><strong>Rs. '+money(estimate||0)+'</strong></div><button type="button" class="btn primary" id="posDealAddBtn" data-pos-deal-add="true" '+(!valid?'disabled':'')+'>Add Deal</button></div>';
@@ -4720,12 +4720,10 @@ async function saveLocalOrder(){
   window.editingLocalOrderId=order.localOrderId;
   await put(STORES.orders,order);
   if(type==='Delivery'){
-    await put(STORES.queue,order);
     await updateSyncBox();
-    if(navigator.onLine&&flameChickStaffSession?.access_token)await syncPending();
-    const latest=await get(STORES.orders,order.localOrderId)||order;
-    openLocalReceipt(latest,{editable:!latest.serverOrderId});
-    showToast(latest.serverOrderId?'Delivery order synced to Production · awaiting rider dispatch':'Delivery order saved offline/locally and queued for automatic sync');
+    renderCart();
+    openLocalReceipt(order,{editable:true});
+    showToast('Delivery draft saved locally · not sent to Online Orders');
     return;
   }
   // Takeaway waits for cashier receipt confirmation; confirmation records any
@@ -4733,7 +4731,7 @@ async function saveLocalOrder(){
   await del(STORES.queue,order.localOrderId);
   renderCart();await updateSyncBox();
   openLocalReceipt(order,{editable:true});
-  showToast('Takeaway saved locally — confirm the receipt to sync it to Production');
+  showToast('Takeaway draft saved locally — confirm the receipt to commit and sync it to Production');
 }
 async function reconcileLocalOrderOnServer(localOrderId){
   if(FLAME_CHICK_ORDER_API_READY)return null;
@@ -5263,24 +5261,56 @@ function openLocalReceipt(order,options={}){
   if(!order)return;
   const isDelivery=String(order.fulfillmentType||'').toLowerCase()==='delivery';
   const alreadySubmitted=Boolean(order.serverOrderId);
-  receiptEditContext=options.editable?{localOrderId:order.localOrderId,order:JSON.parse(JSON.stringify(order))}:null;
+  const isDraft=order.checkoutPending===true&&!alreadySubmitted;
+  receiptEditContext=options.editable&&isDraft?{localOrderId:order.localOrderId,order:JSON.parse(JSON.stringify(order))}:null;
   $('receiptBody').innerHTML=buildReceiptHtml(order);
   const receiptStatus=$('receiptStatusText');
   const sendError=String(order.lastSyncError||'').trim();
   receiptStatus.textContent=alreadySubmitted
     ? 'Sent to Online Orders · '+(order.serverOrderNumber||order.serverOrderId)
-    : (isDelivery&&sendError
-      ? 'NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry or go back to edit.'
-      : (isDelivery?'Saved on this device · not yet in Online Orders':'Saved locally · ready to print'));
+    : (isDraft
+      ? (isDelivery?'DRAFT · Not sent to Online Orders':'DRAFT · Not sent to Production')
+      : (isDelivery&&sendError
+        ? 'COMMITTED · NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry synchronization from the POS.'
+        : (order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print')));
   receiptStatus.classList.toggle('receipt-status-error',Boolean(isDelivery&&sendError&&!alreadySubmitted));
-  $('backToOrderBtn').style.display=options.editable?'inline-flex':'none';
-  $('printThermalBtn').textContent=options.editable?(isDelivery?'Send to Online Orders & Print':'Print & Complete'):'Print Thermal Receipt';
-  $('printThermalBtn').onclick=()=>guardedOrderAction('printThermalBtn',()=>options.editable?finalizeReceiptOrder(order):printReceiptFromModal(order));
+  $('cancelDraftBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
+  $('backToOrderBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
+  $('backToOrderBtn').textContent='Back to Edit';
+  $('printThermalBtn').textContent=options.editable&&isDraft?(isDelivery?'Print Receipt & Send Order':'Print & Complete'):'Print Thermal Receipt';
+  $('printThermalBtn').onclick=()=>guardedOrderAction('printThermalBtn',()=>options.editable&&isDraft?finalizeReceiptOrder(order):printReceiptFromModal(order));
   $('backToOrderBtn').onclick=()=>returnReceiptToOrder();
+  $('cancelDraftBtn').onclick=()=>guardedOrderAction('cancelDraftBtn',cancelReceiptDraft);
   openModal('receiptModal');
   requestAnimationFrame(()=>fitReceiptToViewport());
 }
+async function cancelReceiptDraft(){
+  const ctx=receiptEditContext;
+  if(!ctx?.localOrderId){showToast('This receipt is already committed and cannot be discarded.');return false;}
+  const current=await get(STORES.orders,ctx.localOrderId);
+  if(!current){
+    receiptEditContext=null;window.editingLocalOrderId='';
+    closeModal('receiptModal');resetNewOrderMode();
+    showToast('The local draft is no longer available.');
+    return false;
+  }
+  const queued=await get(STORES.queue,ctx.localOrderId);
+  if(current.serverOrderId||current.checkoutPending!==true||queued){
+    openLocalReceipt(current,{editable:false});
+    showToast('This order has already been committed or queued for Production and cannot be cancelled here.');
+    return false;
+  }
+  if(typeof window.confirm!=='function'||!window.confirm('Discard this draft? It has not been sent to Production.'))return false;
+  await del(STORES.orders,ctx.localOrderId);
+  receiptEditContext=null;window.editingLocalOrderId='';
+  closeModal('receiptModal');
+  resetNewOrderMode();
+  await updateSyncBox();
+  showToast('Draft discarded · nothing was sent to Production');
+  return true;
+}
 async function handleReceiptClose(){
+  if(orderActionInProgress){showToast('Please wait for the current receipt action to finish.');return;}
   const ctx=receiptEditContext;
   if(ctx?.localOrderId){
     await returnReceiptToOrder();
@@ -5293,7 +5323,12 @@ async function returnReceiptToOrder(){
   if(!ctx?.localOrderId){closeModal('receiptModal');return}
   const order=await get(STORES.orders,ctx.localOrderId);
   if(!order){showToast('Local order is no longer available');closeModal('receiptModal');return}
-  if(order.fulfillmentType==='Delivery'&&order.serverOrderId){showToast('This delivery order is already in Online Orders and can no longer be edited here.');return}
+  const queued=await get(STORES.queue,order.localOrderId);
+  if(order.serverOrderId||order.checkoutPending!==true||queued){
+    openLocalReceipt(order,{editable:false});
+    showToast('This order has already been committed or queued for Production and can no longer be edited here.');
+    return false;
+  }
   window.editingLocalOrderId=order.localOrderId;
   if(order.fulfillmentType==='Dine-in'){
     activeDineCheckId=order.localOrderId;selectedTableId=order.tableId||'';$('orderType').value='Dine-in';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();
@@ -5421,6 +5456,56 @@ async function finalizeReceiptOrder(order){
       return false;
     }
     closeModal('receiptModal');resetNewOrderMode();return true;
+  }
+  if(type!=='dine-in'&&current.checkoutPending===true&&!current.serverOrderId){
+    if(type!=='delivery'&&(String(current.paymentStatus||'').toLowerCase()==='paid'||current.pendingPayment)){
+      const method=String(order.paymentMethod||current.paymentMethod||'Cash');
+      current=window.FlameChickPosPaymentCollection.attachPendingPayment(current,{
+        requestId:crypto.randomUUID(),amount:Number(current.total),method
+      });
+    }
+    current.checkoutPending=false;
+    current.updatedAt=new Date().toISOString();
+    current.syncStatus='pending';
+    current.lastSyncError='';
+    current.nextSyncAt=0;
+    current.status='Pending';
+    if(!current.pendingPayment)current.paymentStatus='Unpaid';
+    await put(STORES.orders,current);
+    await put(STORES.queue,current);
+
+    // This is the irreversible commit boundary: after the queue write, the
+    // receipt becomes print-only and cannot be edited or cancelled.
+    window.editingLocalOrderId='';
+    receiptEditContext=null;
+    resetNewOrderMode();
+    openLocalReceipt(current,{editable:false});
+    await updateSyncBox();
+    if(navigator.onLine&&flameChickStaffSession?.access_token){
+      try{await syncPending();}
+      catch(syncError){console.warn('Order was committed locally but could not be synchronized yet.',syncError);}
+    }
+    const latest=await get(STORES.orders,current.localOrderId)||current;
+    openLocalReceipt(latest,{editable:false});
+    const printOpened=await printThermalReceipt({
+      ...latest,
+      paymentStatus:latest.pendingPayment?'Paid':'Unpaid',
+      status:latest.pendingPayment?'Completed':latest.status
+    });
+    if(!printOpened){
+      const syncState=latest.serverOrderId?'sent to Online Orders':'committed and queued for Production sync';
+      setReceiptPrintError((lastReceiptPrintError||'The printer did not confirm completion.')+' The order is '+syncState+' and cannot be edited or cancelled here.','receiptStatusText');
+      await updateSyncBox();
+      return false;
+    }
+    closeModal('receiptModal');
+    resetNewOrderMode();
+    const synced=latest.syncStatus==='synced'&&!!latest.serverOrderId;
+    if(synced)showToast(type==='delivery'?'Delivery order sent to Online Orders · awaiting rider dispatch':'Order synchronized to Production');
+    else if(latest.syncStatus==='needs_review')showToast('Order committed; staff review is required: '+(latest.lastSyncError||'Production needs review.'));
+    else showToast(latest.lastSyncError||'Order committed locally and remains in the Production sync queue.');
+    await updateSyncBox();
+    return true;
   }
   // Use one immutable request ID for the payment + order command. A lost
   // response can be retried without creating a second payment ledger entry.

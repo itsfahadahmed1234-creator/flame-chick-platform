@@ -150,9 +150,9 @@ test('POS offers a schedule-only override only when the deal remains available a
   `, roleState);
   const managerResult = vm.runInNewContext(helper + `posDealScheduleOverrideAvailable({branchAvailable:true,scheduleValid:true,scheduleAvailable:false,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'});`, {flameChickStaffProfile:{role:'manager'}});
   assert.deepEqual({...result}, {outside:true,branchOff:false,invalidSchedule:false,withinHours:false});
-  assert.equal(managerResult,false);
+  assert.equal(managerResult,true);
   assert.ok(source.includes('Outside Flame Hour · POS only'));
-  assert.ok(source.includes('This deal is outside its scheduled hours. An authorized cashier, owner or admin can still add it; Website ordering remains time-restricted.'));
+  assert.ok(source.includes('This deal is outside its scheduled hours. An authorized manager, cashier, owner or admin can still add it; Website ordering remains time-restricted.'));
   assert.ok(source.includes('const orderable=deal.BranchAvailable===true&&(deal.available===true||outsideHours)'));
 });
 
