@@ -12,6 +12,8 @@ const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
 const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
 const drinkBranchMigration = readFileSync("supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
+const guidedProductMigration = readFileSync("supabase/migrations/20261201090000_flame_chick_guided_product_types_v1.sql", "utf8");
+const productScheduleMigration = readFileSync("supabase/migrations/20261201093000_flame_chick_product_schedule_assignments_v1.sql", "utf8");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
@@ -748,4 +750,133 @@ test("editing custom deal times clones a schedule and reassigns only the edited 
   assert.match(source, /priorAssignment\?\{id:priorAssignment\}:\{\}/);
   assert.match(source, /Changes are saved to a separate schedule for this deal/);
   assert.doesNotMatch(source, /ensureFlameHourSchedule/);
+});
+
+
+test("guided product kinds normalize and persist as saved catalog metadata", () => {
+  const product = primary.normalizeProductDraft({
+    product_kind: "PIZZA",
+    category_id: id,
+    name_en: "Regression Pizza",
+    sort_order: 1,
+    is_active: true,
+    is_available: true,
+    variants: [{
+      size_key: "SMALL",
+      size_label: "Small",
+      price: "850",
+      variant_kind: "standard",
+      pack_quantity: null,
+      pack_unit: null,
+      is_standalone_sellable: true,
+      is_active: true,
+      is_available: true
+    }]
+  });
+  assert.equal(product.product_kind, "PIZZA");
+  assert.equal(product.variants[0].size_key, "SMALL");
+  assert.throws(() => primary.normalizeProductDraft({
+    product_kind: "UNKNOWN_KIND",
+    category_id: id,
+    name_en: "Invalid",
+    variants: [{
+      size_key: "REGULAR",
+      size_label: "Regular",
+      price: "100",
+      variant_kind: "standard",
+      is_standalone_sellable: true
+    }]
+  }), /valid product type/i);
+});
+
+test("drink and shake metadata stays attached to exact product variants and never replaces variant sale prices", () => {
+  const drink = primary.normalizeProductDraft({
+    product_kind: "DRINK", category_id: id, name_en: "Cola",
+    variants: [{
+      size_key: "ONE_L",
+      size_label: "1 L",
+      price: "320",
+      variant_kind: "volume",
+      pack_quantity: null,
+      pack_unit: null,
+      is_standalone_sellable: true,
+      is_active: true,
+      is_available: true
+    }]
+  });
+  assert.equal(drink.product_kind, "DRINK");
+  assert.equal(drink.variants[0].price, 320);
+  assert.match(source, /product_variant_id:variant\.id,display_name:displayName/);
+  assert.match(source, /volume_ml:volumeMl/);
+  assert.match(source, /The sale price is configured above on this exact variant/);
+});
+
+test("product save pipeline persists product, drink metadata, modifier assignments and schedule in order", () => {
+  const start = source.indexOf("if(type==='product'){");
+  const end = source.indexOf("if(type==='deal'){", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+  const productSave = block.indexOf("await write(WRITE.product,payload)");
+  const drinkSave = block.indexOf("await saveProductDrinkOptions");
+  const modifierSave = block.indexOf("await saveProductModifierAssignments");
+  const scheduleSave = block.indexOf("await persistProductSchedule");
+  assert.ok(productSave >= 0 && drinkSave > productSave && modifierSave > drinkSave && scheduleSave > modifierSave);
+  assert.match(source, /modifierSetupAvailable!==true/);
+  assert.match(source, /available:false/);
+  assert.match(source, /Saved time availability could not be verified/);
+});
+
+test("saved product variants are archived and restored rather than omitted or hard deleted", () => {
+  assert.match(source, /data-action="variant-toggle"/);
+  assert.match(source, /else if\(a==='variant-toggle'\)/);
+  assert.match(source, /current\[index\]=\{\.\.\.current\[index\],is_active:current\[index\]\.is_active===false\}/);
+  assert.doesNotMatch(source, /else if\(a==='variant-remove'\)/);
+});
+
+test("product and time-limited deal wizard formats are explicit and unsupported deal pricing formats stay disabled", () => {
+  assert.match(source, /What type of item are you adding\?/);
+  assert.match(source, /data-action="product-kind-select"/);
+  assert.match(source, /What type of deal are you adding\?/);
+  assert.match(source, /data-action="deal-kind-select"/);
+  assert.match(source, /TIME_LIMITED_BUNDLE/);
+  assert.match(source, /Customer-choice deal/);
+  assert.match(source, /Discount \/ promotion/);
+  assert.match(source, /disabled aria-disabled="true"/);
+});
+
+test("product schedule assignment commands use the authenticated finite catalog RPC allow-list", () => {
+  const read = buildCatalogRpcCall({ action: "catalog_product_schedule_assignment_read", product_id: id });
+  assert.equal(read.kind, "read");
+  assert.equal(read.rpc, "flame_chick_catalog_product_schedule_assignment_read");
+  assert.deepEqual(read.args, { p_product_id: id });
+
+  const write = buildCatalogRpcCall({
+    action: "catalog_product_schedule_assignment_upsert",
+    payload: { product_id: id, branch_id: null, schedule_set_id: variantId, is_active: true },
+    expected_revision: 17,
+    request_id: "33333333-3333-4333-8333-333333333333"
+  });
+  assert.equal(write.kind, "mutation");
+  assert.equal(write.rpc, "flame_chick_catalog_product_schedule_assignment_upsert");
+  assert.equal(write.args.p_expected_revision, 17);
+  assert.equal(write.args.p_request_id, "33333333-3333-4333-8333-333333333333");
+  assert.throws(() => buildCatalogRpcCall({
+    action: "catalog_product_schedule_assignment_upsert",
+    payload: { product_id: id, schedule_set_id: variantId, arbitrary_table: "products" },
+    expected_revision: 17,
+    request_id: "33333333-3333-4333-8333-333333333333"
+  }), /invalid/i);
+});
+
+test("product type and scheduling migrations enforce server-owned metadata and direct-table denial", () => {
+  assert.match(guidedProductMigration, /ALTER TABLE public\.products[\s\S]*product_kind text NOT NULL DEFAULT 'STANDARD'/);
+  assert.match(guidedProductMigration, /CATALOG_PRODUCT_KIND_INVALID/);
+  assert.match(guidedProductMigration, /product_kind = v_product_kind/);
+  assert.match(productScheduleMigration, /CREATE TABLE IF NOT EXISTS public\.product_schedule_assignments/);
+  assert.match(productScheduleMigration, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(productScheduleMigration, /REVOKE ALL ON TABLE public\.product_schedule_assignments FROM PUBLIC,anon,authenticated,service_role/);
+  assert.match(productScheduleMigration, /flame_chick_catalog_command_context/);
+  assert.match(productScheduleMigration, /flame_chick_catalog_command_finish/);
+  assert.match(productScheduleMigration, /PRODUCT_GLOBAL_SCHEDULE_TIMEZONE_MISMATCH/);
+  assert.match(productScheduleMigration, /PRODUCT_BRANCH_SCHEDULE_TIMEZONE_MISMATCH/);
 });
