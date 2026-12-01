@@ -1291,9 +1291,17 @@
       const schedule=s.dealDraft&&s.dealDraft.schedule?s.dealDraft.schedule:{enabled:false,weekly_windows:[],one_off_windows:[]};
       const weekly=Array.isArray(schedule.weekly_windows)?schedule.weekly_windows:[];
       const oneOff=Array.isArray(schedule.one_off_windows)?schedule.one_off_windows:[];
+      const dealType=s.dealDraft&&s.dealDraft.deal_type||(schedule.enabled?'TIME_LIMITED_BUNDLE':'FIXED_BUNDLE');
       return '<form class="fcv3-editor" data-form="deal" data-deal-id="'+esc(dealId)+'">'+
         (editing?'<input type="hidden" name="deal_id" value="'+esc(dealId)+'"><div class="fcv3-warning"><strong>Editing: '+esc(s.dealDraft.title)+'</strong><small>Confirm this exact deal before saving. Deal ID: '+esc(dealId)+'</small></div>':'')+
-        '<div class="fcv3-guidance"><strong>How this deal works</strong><p>This is a fixed-price bundle. You choose the exact included products, variants and quantities. Customers cannot replace included items unless a separate choice feature is added later.</p></div>'+
+        '<section class="fcv3-wizard-section fcv3-deal-type-section"><div class="fcv3-wizard-step-title"><span>1</span><div><h4>What type of deal are you adding?</h4><p>Choose a deal format before configuring the included items. Time limits can be changed later.</p></div></div>'+
+        '<div class="fcv3-product-kind-grid fcv3-deal-kind-grid">'+
+        '<button type="button" class="fcv3-product-kind-card'+(dealType==='FIXED_BUNDLE'?' selected':'')+'" data-action="deal-kind-select" data-kind="FIXED_BUNDLE" aria-pressed="'+(dealType==='FIXED_BUNDLE'?'true':'false')+'"><span>🍱</span><strong>Fixed bundle</strong><small>Exact products and quantities for one set deal price. Available all day unless you add a schedule.</small></button>'+
+        '<button type="button" class="fcv3-product-kind-card'+(dealType==='TIME_LIMITED_BUNDLE'?' selected':'')+'" data-action="deal-kind-select" data-kind="TIME_LIMITED_BUNDLE" aria-pressed="'+(dealType==='TIME_LIMITED_BUNDLE'?'true':'false')+'"><span>⏰</span><strong>Time-limited bundle</strong><small>The same fixed bundle, offered only on selected days, hours or dates.</small></button>'+
+        '<button type="button" class="fcv3-product-kind-card" disabled aria-disabled="true"><span>🧩</span><strong>Customer-choice deal</strong><small>Not enabled yet. Choice pricing and customer order validation need full Website/POS support.</small></button>'+
+        '<button type="button" class="fcv3-product-kind-card" disabled aria-disabled="true"><span>🏷️</span><strong>Discount / promotion</strong><small>Not enabled yet. No discount engine is being applied by this editor.</small></button></div>'+
+        '<div class="fcv3-kind-summary"><strong>'+(dealType==='TIME_LIMITED_BUNDLE'?'⏰ Time-limited fixed bundle':'🍱 Fixed bundle')+'</strong><span>Included items remain exact product variants and quantities. No substitutions or unverified discount calculations are applied.</span></div></section>'+
+        '<div class="fcv3-guidance"><strong>How the fixed bundle works</strong><p>You choose the exact included products, variants and quantities. The customer receives exactly these items for the deal price.</p></div>'+
         '<div class="fcv3-form-grid"><label>Deal title<input name="title" maxlength="160" required value="'+esc(s.dealDraft&&s.dealDraft.title)+'"></label>'+
         '<label>Deal price (PKR)<input name="base_price" type="number" min="0" step="0.01" required value="'+esc(s.dealDraft&&s.dealDraft.base_price)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="3000" rows="2">'+esc(s.dealDraft&&s.dealDraft.description_en)+'</textarea></label>'+
@@ -1530,7 +1538,7 @@
     }
     function openDeal(){
       if(!s.products.some(p=>p.is_active!==false&&p.variants.some(v=>v.is_active!==false))){s.error='Add active products and variants before creating a deal.';render();return;}
-      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,is_active:true,is_available:true,schedule:{enabled:false,id:null,name:'',timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[]}};s.notice=null;s.error=null;s.partial=null;render();
+      s.editor={type:'deal'};s.dealRecord=null;s.editorRevision=s.revision;s.components=[{display_name:'Included item',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]}];s.dealDraft={deal_type:'FIXED_BUNDLE',title:'',description_en:'',base_price:'',sort_order:s.deals.length+1,is_active:true,is_available:true,schedule:{enabled:false,id:null,name:'',timezone:'Asia/Karachi',weekly_windows:[],one_off_windows:[],existingWindows:[]}};s.notice=null;s.error=null;s.partial=null;render();
     }
     async function openDealEdit(dealId,expectedTitle){
       if(s.editorLoadingDealId)return;
@@ -1547,7 +1555,8 @@
         if(detail.component_groups.some(doc=>doc&&doc.group&&doc.group.is_active===true&&(doc.options||[]).filter(option=>option&&option.is_active===true).length!==1))throw Error('This deal has multiple selectable choices. The fixed-composition primary editor will not rewrite it.');
         const draft=buildFixedDealEditDraft(detail,s.schedules,scheduleDetail,selectedId,title);
         if(s.editorLoadingDealId!==selectedId)return;
-        s.editor={type:'deal',deal:true};s.dealRecord=detail.deal;s.editorRevision=s.revision;s.components=draft.components;s.dealDraft=draft.dealDraft;
+        s.editor={type:'deal',deal:true};s.dealRecord=detail.deal;s.editorRevision=s.revision;s.components=draft.components;
+        s.dealDraft={...draft.dealDraft,deal_type:draft.dealDraft.schedule&&draft.dealDraft.schedule.enabled?'TIME_LIMITED_BUNDLE':'FIXED_BUNDLE'};
       }finally{
         if(s.editorLoadingDealId===selectedId)s.editorLoadingDealId=null;
         render();
@@ -2059,6 +2068,19 @@
           else if(a==='category-edit'){const category=s.categories.find(c=>c.id===b.dataset.id);if(!category)throw Error('Category could not be found.');s.editor={type:'category',category};s.editorRevision=s.revision;render();}
           else if(a==='subcategory-add'){if(!s.categories.some(c=>c.category_kind==='menu'&&c.is_active!==false))throw Error('Create an active menu category before adding a subcategory.');s.editor={type:'subcategory'};s.editorRevision=s.revision;render();}
            else if(a==='subcategory-edit'){const subcategory=s.subcategories.find(x=>x.id===b.dataset.id);if(!subcategory)throw Error('Subcategory could not be found.');s.editor={type:'subcategory',subcategory};s.editorRevision=s.revision;render();}
+           else if(a==='deal-kind-select'){
+             const form=el.querySelector('form[data-form="deal"]');
+             if(!form||!['FIXED_BUNDLE','TIME_LIMITED_BUNDLE'].includes(b.dataset.kind))throw Error('Choose a supported deal format.');
+             const enabled=b.dataset.kind==='TIME_LIMITED_BUNDLE';
+             const checkbox=form.querySelector('[name="schedule_enabled"]'),content=form.querySelector('[data-schedule-content]');
+             if(!checkbox)throw Error('The deal availability control could not be found.');
+             checkbox.checked=enabled;if(content)content.hidden=!enabled;
+             s.dealDraft={...(s.dealDraft||{}),deal_type:b.dataset.kind};
+             form.querySelectorAll('[data-action="deal-kind-select"]').forEach(card=>{
+               const selected=card.dataset.kind===b.dataset.kind;
+               card.classList.toggle('selected',selected);card.setAttribute('aria-pressed',selected?'true':'false');
+             });
+           }
            else if(a==='product-kind-select'){
              const form=el.querySelector('form[data-form="product"]');
              if(!form||!PRODUCT_KINDS.some(item=>item.key===b.dataset.kind))throw Error('Choose a valid product type.');
@@ -2178,7 +2200,12 @@
         }
         if(event.target.matches('[data-field="category_id"]')){const selected=event.target.value,sub=el.querySelector('[data-field="subcategory_id"]');if(sub){const old=sub.value;sub.innerHTML='<option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&x.category_id===selected).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name_en)+'</option>').join('');if(Array.from(sub.options).some(o=>o.value===old))sub.value=old;}}
         if(event.target.matches('[data-field="variant_kind"]')){const row=event.target.closest('[data-variant-row]'),pack=event.target.value==='pack';row.querySelector('[data-field="pack_quantity"]').disabled=!pack;row.querySelector('[data-field="pack_unit"]').disabled=!pack;}
-        if(event.target.matches('[name="schedule_enabled"]')){const content=el.querySelector('[data-schedule-content]');if(content)content.hidden=!event.target.checked;}
+        if(event.target.matches('[name="schedule_enabled"]')){
+          const content=el.querySelector('[data-schedule-content]');if(content)content.hidden=!event.target.checked;
+          const kind=event.target.checked?'TIME_LIMITED_BUNDLE':'FIXED_BUNDLE';
+          if(s.dealDraft)s.dealDraft.deal_type=kind;
+          el.querySelectorAll('[data-action="deal-kind-select"]').forEach(card=>{const selected=card.dataset.kind===kind;card.classList.toggle('selected',selected);card.setAttribute('aria-pressed',selected?'true':'false');});
+        }
         if(event.target.matches('[name="product_schedule_enabled"]')){const content=el.querySelector('[data-product-schedule-content]');if(content)content.hidden=!event.target.checked;}
         if(event.target.matches('[data-field="is_all_day"]')){const row=event.target.closest('[data-schedule-window]');row.querySelector('[data-field="local_start"]').disabled=event.target.checked;row.querySelector('[data-field="local_end"]').disabled=event.target.checked;}
       };
