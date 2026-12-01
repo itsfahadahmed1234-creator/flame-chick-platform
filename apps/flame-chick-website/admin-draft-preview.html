@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="theme-color" content="#8f000a">
+  <title>Flame Chick — Admin Draft Preview</title>
+  <meta name="description" content="Private, read-only preview of the current Flame Chick Admin catalog draft.">
+  <link rel="icon" href="assets/flame-chick-logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700;800&family=Titan+One&display=swap">
+  <link rel="stylesheet" href="css/admin-draft-preview.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Flame Chick website"><img src="assets/flame-chick-logo.svg" alt="Flame Chick"></a>
+    <div class="topbar-label"><span class="lock-dot"></span>Private Admin preview</div>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">LIVE ADMIN CATALOG DRAFT</p>
+      <h1>See your menu <em>before</em> it goes live.</h1>
+      <p class="intro-copy">This page reads the actual unpublished catalog saved by Flame Chick Admin. Changes appear after you save in Admin and refresh this preview.</p>
+      <div class="draft-warning"><strong>Unpublished draft · Read-only</strong><span>Only an authorized Admin or Owner can open this preview. Customers continue to see the currently published menu.</span></div>
+    </section>
+
+    <section id="login-panel" class="auth-panel" aria-labelledby="login-heading">
+      <div class="section-title">
+        <div><p class="eyebrow">SECURE STAFF SIGN-IN</p><h2 id="login-heading">Sign in to view the draft</h2></div>
+        <span class="status-pill pending">Private</span>
+      </div>
+      <p class="muted">Use the same Flame Chick Admin or Owner account you use at the Admin panel.</p>
+      <form id="login-form" class="login-form">
+        <label>Email address<input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label>Password<input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+        <button id="login-button" class="button primary" type="submit">Sign in and load draft</button>
+      </form>
+      <p id="login-message" class="message" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="preview-panel" hidden>
+      <div class="status-panel">
+        <div class="section-title">
+          <div><p class="eyebrow">CONNECTED TO FLAME CHICK ADMIN</p><h2>Unpublished catalog</h2></div>
+          <span id="connection-pill" class="status-pill pending">Not loaded</span>
+        </div>
+        <div class="status-row">
+          <p id="connection-message" class="muted" role="status" aria-live="polite">Sign in to load the current Admin draft.</p>
+          <div class="actions"><span id="revision-pill" class="revision-pill">Draft revision —</span><button id="refresh-draft" class="button secondary" type="button">Refresh draft</button><button id="sign-out" class="button quiet" type="button">Sign out</button></div>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Draft catalog sections">
+        <button type="button" class="tab active" data-tab="products" aria-pressed="true">Products</button>
+        <button type="button" class="tab" data-tab="categories" aria-pressed="false">Categories</button>
+        <button type="button" class="tab" data-tab="deals" aria-pressed="false">Deals & offers</button>
+      </nav>
+
+      <section class="catalog-toolbar">
+        <div><p id="section-kicker" class="eyebrow">MENU DRAFT</p><h2 id="section-heading">Products</h2><p id="section-description" class="muted">Every item, variant and selling price saved in Admin.</p></div>
+        <label class="search-box">Search draft<input id="catalog-search" type="search" placeholder="Search names or descriptions…" autocomplete="off"></label>
+      </section>
+
+      <section id="products-section" class="catalog-section">
+        <div id="product-category-nav" class="category-chips" aria-label="Filter products by category"></div>
+        <div id="product-list" class="product-grid"></div>
+        <p id="products-empty" class="empty-state" hidden>No products in this draft.</p>
+      </section>
+      <section id="categories-section" class="catalog-section" hidden>
+        <div id="category-list" class="category-grid"></div>
+        <p id="categories-empty" class="empty-state" hidden>No menu categories in this draft.</p>
+      </section>
+      <section id="deals-section" class="catalog-section" hidden>
+        <div id="deal-list" class="deal-list"></div>
+        <p id="deals-empty" class="empty-state" hidden>No deals in this draft.</p>
+      </section>
+      <p class="footer-note">Read-only preview · No cart, checkout, quote, payment or order submission is available here.</p>
+    </section>
+  </main>
+
+  <dialog id="detail-dialog" class="detail-dialog">
+    <div class="dialog-head"><div><p id="detail-kicker" class="eyebrow">DRAFT DETAILS</p><h2 id="detail-title">Item details</h2></div><button id="detail-close" class="button quiet" type="button">Close</button></div>
+    <div id="detail-body" class="detail-body"></div>
+  </dialog>
+
+  <script src="js/config.js"></script>
+  <script src="js/admin-draft-preview.js"></script>
+</body>
+</html>
