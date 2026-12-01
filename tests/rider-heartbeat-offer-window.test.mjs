@@ -71,3 +71,14 @@ test("Offer creation, acceptance and expiry use the database as the authority, n
   assert.match(rider, /const expires=Date\.parse\(offer\.expires_at\|\|''\)/);
   assert.match(rider, /el\.textContent=left>0\?left\+'s':'Checking'/);
 });
+
+
+test("POS rider dispatch matches the server's freshness and offer windows", () => {
+  const pos = read("apps/flame-chick-pos/index.html");
+  assert.match(pos, /\(now-seen\)<=600000/);
+  assert.doesNotMatch(pos, /\(now-seen\)<=240000/);
+  assert.match(pos, /No response within 3 minutes/);
+  assert.match(pos, /waiting up to 3 minutes/);
+  assert.match(pos, /has 3 minutes to accept/);
+  assert.doesNotMatch(pos, /60 seconds to accept|waiting up to 60 seconds|No response within 60 seconds/);
+});
