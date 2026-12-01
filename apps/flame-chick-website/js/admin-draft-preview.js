@@ -70,8 +70,10 @@
   }
   function imageUrl(path) {
     if (typeof path !== 'string' || !path || path.startsWith('/') || path.includes('..') || /[?#]/.test(path)) return null;
+    var supabase = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
     var base = String(cfg.imagesBaseUrl || '').replace(/\/+$/, '');
-    if (!/^https:\/\/[a-z0-9.-]+$/i.test(base)) return null;
+    var expected = supabase + '/storage/v1/object/public/flame-chick-media';
+    if (!/^https:\/\/[a-z0-9.-]+\.supabase\.co$/i.test(supabase) || base !== expected) return null;
     return base + '/' + path.split('/').map(encodeURIComponent).join('/');
   }
   function setConnection(status, message) {
@@ -536,7 +538,7 @@
     ui.loginPanel.hidden=false;ui.previewPanel.hidden=true;ui.loginEmail.value='';ui.loginPassword.value='';
     ui.loginMessage.textContent='You have been signed out.';
     if(token&&cfg.supabaseUrl){
-      try{await requestJson(cfg.supabaseUrl.replace(/\\/+$/, '')+'/auth/v1/logout',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token,Accept:'application/json'}});}catch(_){}
+      try{await requestJson(cfg.supabaseUrl.replace(/\/+$/, '')+'/auth/v1/logout',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token,Accept:'application/json'}});}catch(_){}}catch(_){}
     }
   }
 
