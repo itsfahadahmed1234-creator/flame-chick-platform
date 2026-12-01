@@ -100,7 +100,7 @@ test('Online Orders status and refresh controls live directly beneath the existi
   assert.ok(header.includes('id="inboxLiveText"'));
   assert.ok(header.includes('id="refreshInboxBtn"'));
   assert.ok(header.includes('class="refresh-glyph" aria-hidden="true">↻'));
-  assert.ok(page.includes('id="ordersMeta" class="orders-meta-live-region"'));
+  assert.equal(page.includes('ordersMeta'), false);
   assert.ok(page.includes('id="kanban" class="kanban"'));
   assert.equal(page.includes('orders-toolbar-row'), false);
   assert.equal(page.includes('inboxLiveStatus'), false);
@@ -110,6 +110,17 @@ test('Online Orders status and refresh controls live directly beneath the existi
   assert.ok(source.includes('.inbox-live[data-state="offline"] .mini-dot,.inbox-live[data-state="error"] .mini-dot{background:#dc2626'));
   assert.equal(source.includes('Realtime active · event-driven updates'), false);
   assert.equal(source.includes('Connected · manual refresh available'), false);
+});
+
+test('Online Orders has no active-order summary wording anywhere in its page or code', () => {
+  const page = source.slice(source.indexOf('<section id="ordersPage"'), source.indexOf('<section id="historyPage"'));
+  assert.equal(page.includes('ordersMeta'), false);
+  assert.equal(page.includes('active Flame Chick orders'), false);
+  assert.equal(page.includes('live updates'), false);
+  assert.equal(source.includes("ordersMeta"), false);
+  assert.ok(page.includes('id="kanban" class="kanban"'));
+  assert.ok(source.includes('id="inboxLiveStatus"'));
+  assert.ok(source.includes('id="refreshInboxBtn"'));
 });
 
 test('the existing navigation height is unchanged and desktop columns fill the available page height', () => {

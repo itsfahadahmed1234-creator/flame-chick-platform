@@ -1550,7 +1550,7 @@ html,body{background:var(--bg);overflow:hidden}
     </div>
   </div>
 </aside></div></section>
-<section id="ordersPage" class="page orders-page"><span id="ordersMeta" class="orders-meta-live-region" aria-live="polite">Delivery orders only · Website and POS</span><div id="kanban" class="kanban"></div></section>
+<section id="ordersPage" class="page orders-page"><div id="kanban" class="kanban"></div></section>
 <section id="historyPage" class="page history-page">
   <div class="history-modal history-workspace">
     <div class="history-head"><div><h3>Order History</h3><p>POS sales and website orders in one searchable history.</p></div><button class="btn history-back-btn" id="historyBackBtn" type="button">Back to POS</button></div>
@@ -2446,7 +2446,7 @@ async function fetchWebsiteOrders(cursor,limit=100){
 
 async function loadInitialOnlineInbox(){
   if(!FLAME_CHICK_ORDER_API_READY)return;
-  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Staff sign-in required to receive orders.');$('ordersMeta').textContent='Sign in with your Flame Chick staff account to see incoming orders.';inboxOrders.clear();deliveryTasksByOrder.clear();dispatchRiders=[];renderKanban();return;}
+  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Staff sign-in required to receive orders.');inboxOrders.clear();deliveryTasksByOrder.clear();dispatchRiders=[];renderKanban();return;}
   if(inboxInitialLoadPromise)return inboxInitialLoadPromise;
   inboxInitialLoadPromise=(async()=>{
     try{
@@ -2803,7 +2803,6 @@ function renderKanban(){
   }).join('');
 
   const active=orders.filter(o=>['Pending','Accepted','Preparing','Ready','Out for Delivery','Delivered','Served'].includes(String(o.Status||'Pending')));
-  $('ordersMeta').textContent=`${active.length} active Flame Chick orders · live updates`;
   $('onlineNavBadge').textContent=orders.filter(o=>['Pending','Accepted'].includes(String(o.Status||'Pending'))).length;
 
   $('kanban').onclick=(e)=>{
@@ -3341,7 +3340,6 @@ async function init(){
   window.addEventListener('offline',()=>{
     updateNetworkStatus(); updateSystemPanel();
     setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders.');
-    $('ordersMeta').textContent='Offline — showing last known website orders';
   });
 
   startScheduledOrderChecker();
