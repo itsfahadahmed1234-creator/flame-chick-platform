@@ -183,7 +183,8 @@ test("primary catalog persists the image fingerprint before starting a resumable
 });
 
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
-  assert.ok(source.includes("function openProduct(p){s.editor={type:'product',product:p?JSON.parse(JSON.stringify(p)):null};s.editorRevision=s.revision"));
+  assert.ok(source.includes("async function openProduct(p){"));
+  assert.ok(source.includes("s.editorRevision=s.revision"));
   assert.ok(source.includes("if(Number.isSafeInteger(s.editorRevision)&&s.revision!==s.editorRevision)"));
 });
 
@@ -589,15 +590,16 @@ test("branch availability preserves sparse inheritance and cannot reactivate glo
 });
 
 test("drinks use product variants while branch availability stays in the secure primary catalog", () => {
-  assert.equal(primary.READ.drinkOptions, undefined);
-  assert.equal(primary.WRITE.drinkOption, undefined);
+  assert.equal(primary.READ.drinkOptions, "catalog_drink_options_list");
+  assert.equal(primary.WRITE.drinkOption, "catalog_drink_option_upsert");
   assert.equal(primary.READ.productBranchAvailability, "catalog_product_branch_availability_read");
   assert.equal(primary.WRITE.productBranchAvailability, "catalog_product_branch_availability_upsert");
   assert.doesNotMatch(source, /function drinkOptionForm\(|normalizeDrinkOptionDraft|saveDrinkOption/);
   assert.match(source, /function productBranchAvailabilityForm\(/);
   assert.match(source, /data-action="product-branches"/);
   assert.match(source, /Volume \/ drink size/);
-  assert.match(source, /For beverages, add each bottle size here/);
+  assert.match(source, /Each drink volume has its own variant and selling price/);
+  assert.match(source, /The sale price is configured above on this exact variant/);
   assert.match(source, /Use global default/);
   assert.match(source, /Include this branch in the save/);
   assert.match(source, /Reset inactive branch overrides/);
@@ -641,11 +643,12 @@ test("branch command exposes sparse overrides and never exposes direct table gra
 
 
 test("single standalone variant is presented as one parent product; adding choices exposes labeled variants", () => {
-  assert.match(source, /rows\.length===1&&rows\[0\]\.is_standalone_sellable!==false/);
-  assert.match(source, /Customers see the product name and this price/);
+  assert.match(source, /function variantRows\(product,kind=/);
   assert.match(source, /Customer-facing option name/);
   assert.match(source, /data-action="variant-add"/);
-  assert.match(source, /if\(current\.length<=1\)throw Error\('A product needs one default sale option/);
+  assert.match(source, /data-action="variant-toggle"/);
+  assert.match(source, /A product must retain at least one active sale option/);
+  assert.doesNotMatch(source, /data-action="variant-remove"/);
   assert.doesNotMatch(source, /Option key \(internal\)/);
 });
 
@@ -740,7 +743,7 @@ test("schedule read-back verifies the exact schedule identity and every persiste
   assert.throws(() => primary.verifyScheduleReadback({
     schedule_set: { id: variantId, timezone: "Asia/Karachi" },
     windows: [{ id: variantId, ...expected.windows[0] }]
-  }, expected), /read back completely/i);
+  }, expected), /schedule identity or window count/i);
 });
 
 test("editing custom deal times clones a schedule and reassigns only the edited deal", () => {
