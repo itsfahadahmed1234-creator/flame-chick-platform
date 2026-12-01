@@ -5,8 +5,10 @@ on:
     branches:
       - feature/rider-heartbeat-offer-window-2026-11-29
       - release/pos-rider-delivery-optimization-2026-11-28
+      - fix/delivery-assignment-error-2026-12-01
     paths:
       - "apps/flame-chick-rider/index.html"
+      - "apps/flame-chick-pos/index.html"
       - "supabase/functions/flame-chick-delivery-api/**"
       - "supabase/migrations/20261129163000_flame_chick_rider_heartbeat_offer_window_v1.sql"
       - "supabase/tests/flame_chick_delivery_commands_v1.sql"
@@ -35,5 +37,5 @@ jobs:
           deno-version: "2.x"
       - name: Rider heartbeat and offer-window source regressions
         run: node --test tests/rider-heartbeat-offer-window.test.mjs
-      - name: Mocked Delivery API Auth, presence and sync regression
+      - name: Mocked Delivery API Auth, presence, sync and assignment-error regression
         run: deno test --allow-env --allow-read supabase/functions/flame-chick-delivery-api/index_test.ts

@@ -20,6 +20,23 @@
 
 
 ---
+
+# CURRENT CONTINUATION — MAIN BRANCH DELIVERY ASSIGNMENT FAILURE (2026-12-01)
+
+**Partial production release completed 2026-12-01; POS Worker update being released through the production Wrangler workflow.** Full record: `docs/handoffs/2026-12-01-delivery-assignment-diagnosis.md`.
+
+- Operational branch scope: **Main only** (`branch_code=main`, `Asia/Karachi`). No second branch exists. Keep all defaults on Main; do not create second-branch selection/setup work.
+- Read-only production check found one `dispatch_pending` delivery linked to a `ready` order, with no current assignment or active offer. Main had one active/accepting/available Rider with a recent heartbeat (~210 seconds) and no current assignment; one other active Rider was offline. Active global Admin role was present. No order/task/rider data was changed.
+- Confirmed source defect: Delivery API `callDeliveryRpc()` receives separate database `error.code` and plain-language `error.message`, but the response formatter incorrectly derives the code from the message and strips its text. This converts safe business errors into a generic failure.
+- Work branch: `fix/delivery-assignment-error-2026-12-01`; source fix allowlists known safe delivery business errors and sanitizes unknown internal DB errors.
+- POS dispatch chooser freshness is aligned to the database's 10-minute heartbeat tolerance; POS offer copy is aligned to the database's 3-minute offer lifetime.
+- A mocked Delivery API regression and POS source regression were added. Do not claim they passed until CI results are verified.
+- Production Delivery API is deployed and verified ACTIVE at version **6** (`verify_jwt=false` preserved). Safe delivery business errors are passed through; unexpected database errors remain sanitized. The POS Worker update is being deployed through the existing release workflow; verify its new version before calling the POS portion live.
+- The reviewed Rider assignment/heartbeat changes are the current POS release. The separate draft/receipt commit-boundary checkout work and Manager Flame Hour schedule override remain queued for a later deployment. No production order, task, rider, offer, or payment mutation was performed.
+- Absolute prohibition on Supabase Logs Explorer, log queries, and Log Ingestion remains unchanged.
+
+
+---
 ---
 ---
 

@@ -1914,9 +1914,9 @@ function renderDeliveryDispatchAction(order){
   if(task.status==='dispatch_pending'||task.status==='offering'){
     if(['owner','admin','manager','cashier'].includes(role)){
       const declined=latest&&latest.status==='reassigned'&&latest.is_current!==true
-        ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 60 seconds')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined the offer'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
+        ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 3 minutes')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined the offer'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
         : '';
-      return `<div class="dispatch-pending-wrap">${task.status==='offering'?'<small class="dispatch-offer-note">Offer sent to the selected rider · waiting up to 60 seconds</small>':''}<button class="btn primary dispatch-assign-btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign rider'}</button>${declined}</div>`;
+      return `<div class="dispatch-pending-wrap">${task.status==='offering'?'<small class="dispatch-offer-note">Offer sent to the selected rider · waiting up to 3 minutes</small>':''}<button class="btn primary dispatch-assign-btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign rider'}</button>${declined}</div>`;
     }
     return '<span class="pill pending">Ready for rider dispatch</span>';
   }
@@ -2011,7 +2011,7 @@ async function openRiderAssignment(orderId){
   const now=Date.now();
   const available=dispatchRiders.filter(r=>{
     const seen=Date.parse(r.last_seen_at||'');
-    const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=240000;
+    const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=600000;
     return r.is_active===true&&r.accepting_jobs===true&&r.availability_status==='available'&&fresh;
   });
   $('assignRiderBody').innerHTML=available.length?available.map(r=>`<button type="button" class="dispatch-rider-option" data-rider-user="${esc(r.user_id)}"><span><strong>${esc(r.display_name||r.rider_code||'Flame Chick Rider')}</strong><small>${esc(r.phone||r.rider_code||'Online now')}</small></span><span class="pill synced">Online · Available</span></button>`).join(''):'<div class="dispatch-no-riders"><strong>No riders are currently online and available</strong><p>Ask the rider to open the Flame Chick Rider Portal and keep it online. Riders on an active delivery remain busy, and profiles without a recent heartbeat are not offered.</p></div>';
@@ -2030,7 +2030,7 @@ async function assignRiderToOrder(orderId,riderUserId,button){
     await flameChickDeliveryRequest('POST',null,{action:'assign',delivery_task_id:task.id,rider_user_id:riderUserId});
     closeModal('assignRiderModal');
     scheduleFlameChickRealtimeRefresh('delivery');
-    showToast('Offer sent. The selected rider has 60 seconds to accept. The order stays Ready until pickup.');
+    showToast('Offer sent. The selected rider has 3 minutes to accept. The order stays Ready until pickup.');
   }catch(e){
     showToast(e?.message||'Rider assignment failed.');
     if(button){button.disabled=false;button.removeAttribute('aria-busy');}
