@@ -23,7 +23,7 @@
 
 # CURRENT CONTINUATION — MAIN BRANCH DELIVERY ASSIGNMENT FAILURE (2026-12-01)
 
-**Partial production release completed 2026-12-01; POS Worker update being released through the production Wrangler workflow.** Full record: `docs/handoffs/2026-12-01-delivery-assignment-diagnosis.md`.
+**Production deployment completed and verified 2026-12-01.** Full record: `docs/handoffs/2026-12-01-delivery-assignment-diagnosis.md`.
 
 - Operational branch scope: **Main only** (`branch_code=main`, `Asia/Karachi`). No second branch exists. Keep all defaults on Main; do not create second-branch selection/setup work.
 - Read-only production check found one `dispatch_pending` delivery linked to a `ready` order, with no current assignment or active offer. Main had one active/accepting/available Rider with a recent heartbeat (~210 seconds) and no current assignment; one other active Rider was offline. Active global Admin role was present. No order/task/rider data was changed.
@@ -31,8 +31,12 @@
 - Work branch: `fix/delivery-assignment-error-2026-12-01`; source fix allowlists known safe delivery business errors and sanitizes unknown internal DB errors.
 - POS dispatch chooser freshness is aligned to the database's 10-minute heartbeat tolerance; POS offer copy is aligned to the database's 3-minute offer lifetime.
 - A mocked Delivery API regression and POS source regression were added. Do not claim they passed until CI results are verified.
-- Production Delivery API is deployed and verified ACTIVE at version **6** (`verify_jwt=false` preserved). Safe delivery business errors are passed through; unexpected database errors remain sanitized. The POS Worker update is being deployed through the existing release workflow; verify its new version before calling the POS portion live.
-- The reviewed Rider assignment/heartbeat changes are the current POS release. The separate draft/receipt commit-boundary checkout work and Manager Flame Hour schedule override remain queued for a later deployment. No production order, task, rider, offer, or payment mutation was performed.
+- Production Delivery API `flame-chick-delivery-api`: **ACTIVE version 6**, `verify_jwt=false` preserved. Known safe delivery business errors retain their code/message; unknown SQL/PostgREST errors remain sanitized.
+- Cloudflare POS Worker `flamechickpos`: **version 18**, deployment `a2b1b2a2-d007-4977-b816-119f81574c91`, **100% production traffic**; Worker version ID `7e4beddb-6e31-4151-8a05-66bd3cbd13b3`. Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings, compatibility date `2026-11-27`, Standard usage model, and observability settings are preserved.
+- Release commit: `e812a57ba58a7fd169abd6038819dd927e9819d1` on `release/pos-rider-delivery-optimization-2026-11-28`. POS now uses the 10-minute Rider freshness check and 3-minute offer messaging.
+- All five associated GitHub Actions workflows passed: [Rider/Delivery API regression](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672363658), [Rider heartbeat/offer regression](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362335), [POS history regression](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362168), [POS arrival/live status regression](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362126), and [POS Cloudflare production deployment](https://github.com/itsfahadah1234-creator/flame-chick-platform/actions/runs/46672362237). Wrangler tests, allowlisted asset build, dry-run and deployment all passed.
+- PR #22 remains open/draft (not merged); its reviewed changes were copied directly to the production POS release branch in commit `e812a57ba58a7fd169abd6038819dd927e9819d1`.
+- The separate draft/receipt final-confirmation checkout work and Manager Flame Hour schedule override remain queued for a later deployment. No production order, task, rider, offer, customer, or payment mutation was performed.
 - Absolute prohibition on Supabase Logs Explorer, log queries, and Log Ingestion remains unchanged.
 
 
