@@ -89,8 +89,8 @@ test("the production Edge Function imports and enforces the tested origin policy
 
 test("production Admin and pinned preview origins remain allowed when optional env allowlist is unset", () => {
   const configured = parseStaffAdminOrigins("");
-  assert.deepEqual([...configured], [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]);
-  for (const origin of [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]) {
+  assert.deepEqual([...configured], [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]);
+  for (const origin of [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]) {
     assert.equal(isAllowedRequestOrigin(origin, configured), true);
     assert.equal(staffCorsHeaders(origin, configured)["Access-Control-Allow-Origin"], origin);
   }
@@ -187,11 +187,12 @@ test("Cloudflare and legacy app origins remain CORS-allowed, but invitation redi
   assert.equal(isSafeInviteRedirect(CLOUDFLARE_PRODUCTION_RIDER_ORIGIN + "/accept-invitation.html", configured), false);
   assert.equal(isSafeInviteRedirect(CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN + "/", configured), false);
 
+  assert.equal(isAllowedRequestOrigin("https://flamechick.pages.dev", configured), true);
+  assert.equal(isSafeInviteRedirect("https://flamechick.pages.dev/accept-invitation.html", configured), false);
   for (const origin of [
     "https://flamechickadmin.pages.dev.evil.test",
     "https://evil-flamechickadmin.pages.dev",
     "https://flamechickadmin.pages.dev.attacker.invalid",
-    "https://flamechick.pages.dev",
     "https://flamechickrider.pages.dev.evil.test",
     "https://evil.example.test"
   ]) {
