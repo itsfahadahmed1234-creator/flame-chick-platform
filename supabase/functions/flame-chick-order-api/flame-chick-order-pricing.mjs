@@ -6,7 +6,7 @@ const MAX_MINOR_UNITS = 999999999999;
 const MAX_ORDER_LINES = 100;
 const MAX_COMPONENTS_PER_DEAL = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const POS_SCHEDULE_OVERRIDE_ROLES = new Set(["admin", "owner", "manager", "cashier"]);
+const POS_SCHEDULE_OVERRIDE_ROLES = new Set(["admin", "owner", "cashier"]);
 
 /** @typedef {{ok:false,error:{code:string,message:string}}} PricingFailure */
 
@@ -178,6 +178,7 @@ function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, con
   const canOverrideOutsideSchedule = !!deal &&
     POS_SCHEDULE_OVERRIDE_ROLES.has(staffPosRole) &&
     deal.branchAvailable === true &&
+    deal.scheduleValid === true &&
     deal.scheduleAvailable === false &&
     ["branch", "global", "collection"].includes(String(deal.scheduleSource || "")) &&
     isUuid(deal.scheduleSetId);
@@ -341,6 +342,7 @@ function validateDealLine(snapshot, branchId, item, quantity, dealViewModel, con
             reasonCode: "OUTSIDE_DEAL_HOURS",
             scheduleSource: deal.scheduleSource,
             scheduleSetId: deal.scheduleSetId,
+            scheduleTimezone: deal.scheduleTimezone || null,
             authorizedRole: staffPosRole,
             authorizedAt: dealViewModel.databaseNow
           }

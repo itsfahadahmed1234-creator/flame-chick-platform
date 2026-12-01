@@ -502,6 +502,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
           scheduleOverride?.authorizedRole !== "cashier" ||
           scheduleOverride?.authorizedAt !== initialNow ||
           !["branch", "global", "collection"].includes(scheduleOverride?.scheduleSource) ||
+          scheduleOverride?.scheduleTimezone !== "Asia/Karachi" ||
           typeof scheduleOverride?.scheduleSetId !== "string") {
         throw new Error("Authenticated POS sync did not record the cashier's trusted out-of-hours deal override.");
       }

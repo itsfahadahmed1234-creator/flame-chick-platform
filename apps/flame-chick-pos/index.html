@@ -3637,7 +3637,9 @@ function renderPizzaCard(pizza){
 }
 function posDealScheduleOverrideAvailable(deal){
   const model=deal?.model||deal;
-  return Boolean(model&&model.branchAvailable===true&&model.scheduleAvailable===false&&
+  const role=String(flameChickStaffProfile?.role||'').trim().toLowerCase();
+  return Boolean(['admin','owner','cashier'].includes(role)&&model&&model.branchAvailable===true&&
+    model.scheduleValid===true&&model.scheduleAvailable===false&&
     ['branch','global','collection'].includes(String(model.scheduleSource||''))&&
     typeof model.scheduleSetId==='string'&&model.scheduleSetId.trim());
 }
@@ -4059,7 +4061,7 @@ function renderPOSDealChoice(){
   const valid=!!variant&&(variant.groups||[]).every(g=>posDealGroupValid(g,st.selections[g.id]));
   const estimate=posDealEstimatedPrice(st);
   const scheduleWarning=st.outsideScheduleOverride
-    ?'<div class="pos-deal-time-warning" role="status"><strong>Outside Flame Hour.</strong> This deal is outside its scheduled hours. POS staff can still add it; Website ordering remains time-restricted.</div>'
+    ?'<div class="pos-deal-time-warning" role="status"><strong>Outside Flame Hour.</strong> This deal is outside its scheduled hours. An authorized cashier, owner or admin can still add it; Website ordering remains time-restricted.</div>'
     :'';
   $('choiceBody').innerHTML=scheduleWarning+'<div class="choice-sub">'+esc(st.deal.description||'Choose the items included in this published deal.')+'</div>'+variantHtml+groupsHtml+
     '<div class="picker-bottom" style="margin-top:16px"><div><div style="font-size:11px;color:var(--muted)">Estimated deal price</div><strong>Rs. '+money(estimate||0)+'</strong></div><button type="button" class="btn primary" id="posDealAddBtn" data-pos-deal-add="true" '+(!valid?'disabled':'')+'>Add Deal</button></div>';
