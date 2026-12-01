@@ -136,6 +136,7 @@
           available: deal.available === true,
           SortOrder: Number(deal.model && deal.model.sortOrder) || 0,
           BranchAvailable: deal.branchAvailable === true,
+          ScheduleValid: deal.scheduleValid === true,
           ScheduleAvailable: deal.scheduleAvailable === true,
           ScheduleSource: String(deal.scheduleSource || 'unknown'),
           Active: true,

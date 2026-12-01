@@ -829,7 +829,7 @@ async function buildStaffPosSyncPayload(
     items:body.items
   };
   const priced = calculateWebsiteOrder(snapshot,pricingRequest,{
-    contract,dealView,databaseNow:snapshot.databaseNow,staffPos:true
+    contract,dealView,databaseNow:snapshot.databaseNow,staffPos:true,staffPosRole:context.role
   });
   if (!isObject(priced)) return websiteError("POS_PRICING_INVALID","The POS cart could not be priced safely.",400);
   if (priced.ok !== true) {

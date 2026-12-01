@@ -455,6 +455,8 @@
           featured: deal.featured,
           scheduleSource: schedule.ok ? schedule.source : 'invalid',
           scheduleSetId: schedule.ok ? schedule.scheduleSetId : null,
+          scheduleValid: schedule.ok === true && scheduleResult.ok === true,
+          scheduleTimezone: schedule.ok && schedule.scheduleSet ? String(schedule.scheduleSet.timezone || '') : null,
           scheduleAvailable: schedule.ok && scheduleResult.ok && scheduleResult.available,
           branchAvailable: branchAvailable,
           available: isAvailable,

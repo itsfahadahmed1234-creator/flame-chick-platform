@@ -136,6 +136,26 @@ test('the existing navigation height is unchanged and desktop columns fill the a
   assert.ok(source.includes('height:70vh!important;'));
 });
 
+
+test('POS offers a schedule-only override only when the deal remains available at the branch', () => {
+  const helper = extractFunction('posDealScheduleOverrideAvailable');
+  const roleState = {flameChickStaffProfile:{role:'cashier'}};
+  const result = vm.runInNewContext(helper + `
+    ({
+      outside: posDealScheduleOverrideAvailable({branchAvailable:true,scheduleValid:true,scheduleAvailable:false,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'}),
+      branchOff: posDealScheduleOverrideAvailable({branchAvailable:false,scheduleValid:true,scheduleAvailable:false,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'}),
+      invalidSchedule: posDealScheduleOverrideAvailable({branchAvailable:true,scheduleValid:false,scheduleAvailable:false,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'}),
+      withinHours: posDealScheduleOverrideAvailable({branchAvailable:true,scheduleValid:true,scheduleAvailable:true,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'})
+    });
+  `, roleState);
+  const managerResult = vm.runInNewContext(helper + `posDealScheduleOverrideAvailable({branchAvailable:true,scheduleValid:true,scheduleAvailable:false,scheduleSource:'global',scheduleSetId:'a1000000-0000-4000-8000-000000000001'});`, {flameChickStaffProfile:{role:'manager'}});
+  assert.deepEqual({...result}, {outside:true,branchOff:false,invalidSchedule:false,withinHours:false});
+  assert.equal(managerResult,false);
+  assert.ok(source.includes('Outside Flame Hour · POS only'));
+  assert.ok(source.includes('This deal is outside its scheduled hours. An authorized cashier, owner or admin can still add it; Website ordering remains time-restricted.'));
+  assert.ok(source.includes('const orderable=deal.BranchAvailable===true&&(deal.available===true||outsideHours)'));
+});
+
 test('connection indicator has distinct states and the refresh control exposes busy state', () => {
   const statusFn = extractFunction('setOnlineInboxStatus');
   const busyFn = extractFunction('setInboxRefreshBusy');
