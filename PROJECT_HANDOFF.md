@@ -20,6 +20,23 @@
 
 
 ---
+
+# CURRENT CONTINUATION — MAIN BRANCH DELIVERY ASSIGNMENT FAILURE (2026-12-01)
+
+**Diagnosis and fix staged; NOT merged or deployed.** Full record: `docs/handoffs/2026-12-01-delivery-assignment-diagnosis.md`.
+
+- Operational branch scope: **Main only** (`branch_code=main`, `Asia/Karachi`). No second branch exists. Keep all defaults on Main; do not create second-branch selection/setup work.
+- Read-only production check found one `dispatch_pending` delivery linked to a `ready` order, with no current assignment or active offer. Main had one active/accepting/available Rider with a recent heartbeat (~210 seconds) and no current assignment; one other active Rider was offline. Active global Admin role was present. No order/task/rider data was changed.
+- Confirmed source defect: Delivery API `callDeliveryRpc()` receives separate database `error.code` and plain-language `error.message`, but the response formatter incorrectly derives the code from the message and strips its text. This converts safe business errors into a generic failure.
+- Work branch: `fix/delivery-assignment-error-2026-12-01`; source fix allowlists known safe delivery business errors and sanitizes unknown internal DB errors.
+- POS dispatch chooser freshness is aligned to the database's 10-minute heartbeat tolerance; POS offer copy is aligned to the database's 3-minute offer lifetime.
+- A mocked Delivery API regression and POS source regression were added. Do not claim they passed until CI results are verified.
+- Production Delivery API was last observed ACTIVE at version 5 (`verify_jwt=false)); no function deployment or POS Worker deployment was performed.
+- Keep this fix with the next coordinated POS release, alongside the previously queued draft/receipt commit-boundary work and Manager Flame Hour schedule override. Do not merge/deploy early. No production order, task, rider, offer, or payment mutation was performed.
+- Absolute prohibition on Supabase Logs Explorer, log queries, and Log Ingestion remains unchanged.
+
+
+---
 ---
 ---
 
