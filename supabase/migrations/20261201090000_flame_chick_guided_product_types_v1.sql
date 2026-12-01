@@ -93,8 +93,38 @@ BEGIN
     v_definition := pg_catalog.replace(v_definition, v_old, v_new);
   END IF;
 
+  -- New products must receive the selected kind too; relying on the
+  -- STANDARD column default would silently lose Pizza/Drink/Shake selection.
+  IF pg_catalog.strpos(v_definition, 'v_is_available, v_product_kind') = 0 THEN
+    v_old := $old$    INSERT INTO public.products (
+      restaurant_id, category_id, subcategory_id, category_kind, legacy_id,
+      name_en, name_ur, description_en, description_ur, featured,
+      sort_order, is_active, is_available
+    )
+    VALUES (
+      v_restaurant, v_category_id, v_subcategory_id, 'menu', v_legacy_id,
+      v_name_en, v_name_ur, v_description_en, v_description_ur, v_featured,
+      v_sort_order, v_is_active, v_is_available
+    )$old$;
+    v_new := $new$    INSERT INTO public.products (
+      restaurant_id, category_id, subcategory_id, category_kind, legacy_id,
+      name_en, name_ur, description_en, description_ur, featured,
+      sort_order, is_active, is_available, product_kind
+    )
+    VALUES (
+      v_restaurant, v_category_id, v_subcategory_id, 'menu', v_legacy_id,
+      v_name_en, v_name_ur, v_description_en, v_description_ur, v_featured,
+      v_sort_order, v_is_active, v_is_available, v_product_kind
+    )$new$;
+    IF pg_catalog.strpos(v_definition, v_old) = 0 THEN
+      RAISE EXCEPTION 'PRODUCT_KIND_UPSERT_INSERT_PATCH_FAILED';
+    END IF;
+    v_definition := pg_catalog.replace(v_definition, v_old, v_new);
+  END IF;
+
   IF pg_catalog.strpos(v_definition, 'v_product_kind') = 0
-     OR pg_catalog.strpos(v_definition, 'product_kind = v_product_kind') = 0 THEN
+     OR pg_catalog.strpos(v_definition, 'product_kind = v_product_kind') = 0
+     OR pg_catalog.strpos(v_definition, 'v_is_available, v_product_kind') = 0 THEN
     RAISE EXCEPTION 'PRODUCT_KIND_UPSERT_PATCH_INCOMPLETE';
   END IF;
 
