@@ -100,7 +100,7 @@ test('Online Orders status and refresh controls live directly beneath the existi
   assert.ok(header.includes('id="inboxLiveText"'));
   assert.ok(header.includes('id="refreshInboxBtn"'));
   assert.ok(header.includes('class="refresh-glyph" aria-hidden="true">↻'));
-  assert.ok(page.includes('id="ordersMeta" class="orders-meta-live-region"'));
+  assert.equal(page.includes('ordersMeta'), false);
   assert.ok(page.includes('id="kanban" class="kanban"'));
   assert.equal(page.includes('orders-toolbar-row'), false);
   assert.equal(page.includes('inboxLiveStatus'), false);
