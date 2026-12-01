@@ -338,6 +338,12 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
   source.publicationNumber = publicationNumber;
   source.versionId = "sha256:" + snapshotSha256;
   source.databaseNow = initialNow;
+  source.scheduleSets = (source.scheduleSets || []).map((set: any) => ({
+    ...set,
+    windows: (set.windows || []).map((window: any) => ({
+      ...window, localStart: "10:00:00", localEnd: "11:00:00", isAllDay: false
+    }))
+  }));
 
   const burgerGroupId = ids.componentGroup;
   const drinkGroupId = ids.drinkComponentGroup;
@@ -491,6 +497,14 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         throw new Error("POS Free Delivery did not preserve the configured fee and apply a zero delivery charge.");
       }
       const canonicalDeal = posSyncPayloads[index]?.items?.[0];
+      const scheduleOverride = canonicalDeal?.item_snapshot?.posScheduleOverride;
+      if (scheduleOverride?.reasonCode !== "OUTSIDE_DEAL_HOURS" ||
+          scheduleOverride?.authorizedRole !== "cashier" ||
+          scheduleOverride?.authorizedAt !== initialNow ||
+          !["branch", "global", "collection"].includes(scheduleOverride?.scheduleSource) ||
+          typeof scheduleOverride?.scheduleSetId !== "string") {
+        throw new Error("Authenticated POS sync did not record the cashier's trusted out-of-hours deal override.");
+      }
       const normalizedBurger = canonicalDeal?.components?.filter((row: any) => row.deal_component_id === burgerGroupId) || [];
       if (normalizedBurger.length !== 3 || normalizedBurger.some((row: any) => Number(row.unit_price_snapshot) !== 0)) {
         throw new Error("The canonical POS order did not retain three INCLUDED zero-surcharge Burger components.");
@@ -510,7 +524,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         }
       }
     }
-    console.log("Authenticated POS Delivery sync: Burger pricing, standard delivery, authenticated Free Delivery waiver and strict flag validation passed.");
+    console.log("Authenticated POS Delivery sync: closed-schedule Flame Hour override audit, Burger pricing, Free Delivery waiver and strict flag validation passed.");
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -265,6 +265,57 @@ test("rejects malformed quantities, missing DB time and oversized order lines", 
 });
 
 
+
+test("only authenticated POS staff can override a closed deal schedule, without bypassing branch availability", () => {
+  const source = snapshot();
+  source.scheduleSets[0].windows = source.scheduleSets[0].windows.map(window => ({
+    ...window, localStart: "10:00:00", localEnd: "11:00:00", isAllDay: false
+  }));
+  const payload = request([{
+    kind: "deal", dealId: IDS.deal, dealVariantId: IDS.dealVariant, quantity: 1,
+    componentGroups: [
+      { componentGroupId: IDS.componentGroup, components: [{
+        componentOptionId: IDS.componentOption, productId: IDS.product,
+        productVariantId: IDS.variant, modifiers: []
+      }] },
+      { componentGroupId: IDS.drinkComponentGroup, components: [{
+        componentOptionId: IDS.drinkComponentOption, productId: IDS.drinkProduct,
+        productVariantId: IDS.drinkVariant, modifiers: []
+      }] }
+    ]
+  }]);
+
+  const website = price(payload, source);
+  assert.equal(website.ok, false);
+  assert.equal(website.error.code, "DEAL_UNAVAILABLE");
+
+  const noRole = price(payload, source, { staffPos: true });
+  assert.equal(noRole.ok, false);
+  assert.equal(noRole.error.code, "DEAL_UNAVAILABLE");
+
+  const rider = price(payload, source, { staffPos: true, staffPosRole: "rider" });
+  assert.equal(rider.ok, false);
+  assert.equal(rider.error.code, "DEAL_UNAVAILABLE");
+
+  const cashier = price(payload, source, { staffPos: true, staffPosRole: "cashier" });
+  assert.equal(cashier.ok, true, JSON.stringify(cashier));
+  assert.equal(cashier.data.items[0].item_snapshot.posScheduleOverride.reasonCode, "OUTSIDE_DEAL_HOURS");
+  assert.equal(cashier.data.items[0].item_snapshot.posScheduleOverride.authorizedRole, "cashier");
+  assert.equal(cashier.data.items[0].item_snapshot.posScheduleOverride.authorizedAt, databaseNow);
+  assert.equal(cashier.data.subtotal, 750);
+
+  const branchUnavailable = snapshot();
+  branchUnavailable.scheduleSets[0].windows = branchUnavailable.scheduleSets[0].windows.map(window => ({
+    ...window, localStart: "10:00:00", localEnd: "11:00:00", isAllDay: false
+  }));
+  branchUnavailable.branchDealAvailability.push({
+    branchId: IDS.branch, dealId: IDS.deal, isAvailable: false
+  });
+  const denied = price(payload, branchUnavailable, { staffPos: true, staffPosRole: "cashier" });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error.code, "DEAL_UNAVAILABLE");
+});
+
 test('prices category-selected burger variants from the published Chicken Burgers category at zero deal surcharge', () => {
   const source = createCategoryBurgerSnapshot({ quantity: 2, allowRepeat: true });
   const result = price(request([{

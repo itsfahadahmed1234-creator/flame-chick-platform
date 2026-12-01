@@ -728,6 +728,9 @@ html,body{background:var(--bg);overflow:hidden}
 #menuGrid .pizza-card h3:before{content:"🔥";margin-right:7px;font-size:13px}
 #menuGrid .pizza-menu-hint{margin-top:5px;color:#91786f;font-size:10px;font-weight:650}
 #menuGrid .deal-card{border-color:#f1dfb3;background:linear-gradient(145deg,#fff 0%,#fffaf0 100%)}
+#menuGrid .deal-pos-override-note{display:inline-flex;align-items:center;margin-top:5px;padding:4px 7px;border:1px solid #f0d28b;border-radius:7px;background:#fff7df;color:#865b08;font-size:10px;font-weight:850}
+.modal.pizza-choice .pos-deal-time-warning{margin:0 0 10px;padding:10px 12px;border:1px solid #efcf83;border-radius:10px;background:#fff7df;color:#785109;font-size:12px;line-height:1.45}
+.modal.pizza-choice .pos-deal-time-warning strong{font-weight:950}
 #menuGrid .item .add{min-height:38px;padding:8px 13px;border:1px solid #c8102e;border-radius:10px;background:#c8102e;color:#fff;font-size:11px;font-weight:900;box-shadow:0 3px 8px rgba(200,16,46,.13)}
 #menuGrid .item .add:hover,#menuGrid .item .add:focus-visible{background:#a00d24;border-color:#a00d24;outline:2px solid rgba(200,16,46,.14);outline-offset:2px}
 #menuGrid .item .add:active{transform:scale(.97)}
@@ -3632,6 +3635,12 @@ function renderPizzaCard(pizza){
   const minPrice=Math.min(...pizza.options.map(x=>Number(x.Price)||0));
   return '<article class="item product-card pizza-card"><div class="product-card-main">'+posProductImage(first,pizza.name)+'<div class="product-card-copy"><h3>'+esc(pizza.name)+'</h3><p>Choose a size and optional extras</p></div></div><div class="row"><span class="pizza-from">From Rs. '+money(minPrice)+'</span><button class="add" type="button" data-pizza-name="'+esc(pizza.name)+'">Choose Size</button></div></article>';
 }
+function posDealScheduleOverrideAvailable(deal){
+  const model=deal?.model||deal;
+  return Boolean(model&&model.branchAvailable===true&&model.scheduleAvailable===false&&
+    ['branch','global','collection'].includes(String(model.scheduleSource||''))&&
+    typeof model.scheduleSetId==='string'&&model.scheduleSetId.trim());
+}
 function renderDealCard(deal){
   const imagePath=String(deal.ImagePath||'').trim();
   let src='';
@@ -3642,13 +3651,15 @@ function renderDealCard(deal){
   const title=String(deal.Title||'Deal');
   const description=String(deal.Description||'').trim();
   const art=src?'<div class="item-thumb"><img src="'+esc(src)+'" alt="'+esc(title)+'" loading="lazy" decoding="async" onerror="this.parentElement.classList.add(String.fromCharCode(110,111,45,112,104,111,116,111));this.remove()"></div>':'<div class="item-thumb no-photo"><span>🎁</span></div>';
-  const orderable=deal.Available===true&&deal.available===true;
+  const outsideHours=posDealScheduleOverrideAvailable(deal);
+  const orderable=deal.BranchAvailable===true&&(deal.available===true||outsideHours);
   const status='Currently outside deal hours or unavailable at this branch';
   const action=orderable
     ?'<button class="add" type="button" data-pos-deal="'+esc(deal.DealID)+'">Choose Deal</button>'
     :'<span class="deal-status" role="status" title="'+esc(status)+'">Unavailable now</span>';
+  const timingNote=outsideHours?'<span class="deal-pos-override-note">Outside Flame Hour · POS only</span>':'';
   const price=Number.isFinite(Number(deal.BundlePrice))?'Rs. '+money(deal.BundlePrice):'Price unavailable';
-  return '<article class="item product-card deal-card '+(orderable?'':'deal-unavailable')+'"><div class="product-card-main">'+art+'<div class="product-card-copy"><h3>'+esc(title)+'</h3>'+(description?'<p>'+esc(description)+'</p>':'')+'</div></div><div class="product-card-footer '+(orderable?'':'is-unavailable')+'"><span class="price">'+price+'</span>'+action+'</div></article>';
+  return '<article class="item product-card deal-card '+(orderable?'':'deal-unavailable')+'"><div class="product-card-main">'+art+'<div class="product-card-copy"><h3>'+esc(title)+'</h3>'+(description?'<p>'+esc(description)+'</p>':'')+timingNote+'</div></div><div class="product-card-footer '+(orderable?'':'is-unavailable')+'"><span class="price">'+price+'</span>'+action+'</div></article>';
 }
 function setupCategoryObserver(){if(window._categoryObserver){window._categoryObserver.disconnect();window._categoryObserver=null;}}
 function groupPizzas(rows){
@@ -3947,7 +3958,8 @@ function getPOSDealModel(dealId){
 }
 function openPOSDeal(dealId){
   const deal=getPOSDealModel(dealId);
-  if(!deal||deal.available!==true){showToast('This deal is unavailable for the selected fulfilment type or branch.');return;}
+  const outsideScheduleOverride=posDealScheduleOverrideAvailable(deal);
+  if(!deal||(deal.available!==true&&!outsideScheduleOverride)){showToast('This deal is unavailable for the selected fulfilment type or branch.');return;}
   const variants=(deal.variants||[]).filter(v=>v.branchSatisfiable===true);
   if(!variants.length){showToast('No valid published deal option is available.');return;}
   const variant=variants.length===1?variants[0]:null;
@@ -3961,7 +3973,7 @@ function openPOSDeal(dealId){
       burgerSlots[group.id]=Array.from({length:Math.max(Number(group.maxUnits)||0,Number(group.minUnits)||0)},()=> '');
     }
   }
-  posDealChoice={deal,variants,variantId:variant?.id||'',groups,selections,burgerSlots,expandedBurgerGroupId:''};
+  posDealChoice={deal,variants,variantId:variant?.id||'',groups,selections,burgerSlots,expandedBurgerGroupId:'',outsideScheduleOverride};
   $('choiceTitle').textContent=deal.title+' — Configure Deal';
   renderPOSDealChoice();openModal('choiceModal');
 }
@@ -4046,7 +4058,10 @@ function renderPOSDealChoice(){
   }).join('');
   const valid=!!variant&&(variant.groups||[]).every(g=>posDealGroupValid(g,st.selections[g.id]));
   const estimate=posDealEstimatedPrice(st);
-  $('choiceBody').innerHTML='<div class="choice-sub">'+esc(st.deal.description||'Choose the items included in this published deal.')+'</div>'+variantHtml+groupsHtml+
+  const scheduleWarning=st.outsideScheduleOverride
+    ?'<div class="pos-deal-time-warning" role="status"><strong>Outside Flame Hour.</strong> This deal is outside its scheduled hours. POS staff can still add it; Website ordering remains time-restricted.</div>'
+    :'';
+  $('choiceBody').innerHTML=scheduleWarning+'<div class="choice-sub">'+esc(st.deal.description||'Choose the items included in this published deal.')+'</div>'+variantHtml+groupsHtml+
     '<div class="picker-bottom" style="margin-top:16px"><div><div style="font-size:11px;color:var(--muted)">Estimated deal price</div><strong>Rs. '+money(estimate||0)+'</strong></div><button type="button" class="btn primary" id="posDealAddBtn" data-pos-deal-add="true" '+(!valid?'disabled':'')+'>Add Deal</button></div>';
   $('choiceBody').querySelectorAll('[data-pos-deal-variant]').forEach(btn=>btn.onclick=()=>{
     const next=st.variants.find(v=>String(v.id)===String(btn.dataset.posDealVariant));if(!next)return;
