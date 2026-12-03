@@ -1,7 +1,7 @@
 # Flame Chick Admin Menu Simplification — CI Fix Checkpoint
 
 **Date:** 2026-12-03  
-**Status:** Source-only cleanup complete for this review slice; CI green; PR remains a draft and is not merged or deployed.
+**Status:** Admin simplification and Burger-choice restoration are source-only changes on the review branch; CI green (217/217); PR remains a draft and is not merged or deployed.
 
 ## Controlling user direction
 
@@ -13,11 +13,11 @@ The customer Website must continue to display the currently published catalog. D
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Work branch: `work/admin-menu-simplification-2026-12-01`
-- Latest Admin implementation/test commit: `a45bd506d0e9cc0de23eec5fbec0f983a3879a2c`.
-- Latest branch HEAD after documentation updates: `98f39da73fc569a1510d40750d50d89884e8953b`.
-- Production base branch: `cloudflare/admin-production`
-- Production base / merge base: `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`
-- Compare: 12 commits ahead, 0 behind; no rebase is currently needed.
+- Latest Admin implementation commit (Burger-choice editor): `2924ad69105348ba28cc7211a85894bb56eb6239`.
+- Latest Admin regression-test commit / PR head: `20260c37686dd54aff927725d66d661e63dafa23`.
+- Production base branch: `cloudflare/admin-production`.
+- Production base / merge base: `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`.
+- PR #28 remains open and draft. The code/test workflow is green on the exact current PR head; no merge or deployment has occurred.
 - Pull request: [#28 — Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28)
 - PR state: open, draft, mergeable. Keep it unmerged until the user has reviewed/accepted the simplified Admin and a separate release decision is made.
 
@@ -46,18 +46,16 @@ The tests were updated to describe the current source rather than weakening secu
 
 ## Verified checks
 
-- PR workflow run **#461** on the implementation/test commit: [successful](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47134306195).
-- Push workflow run **#460** on the same implementation/test commit: [successful](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47134285343).
-- A fresh PR workflow was triggered by the final documentation-only handoff update; verify its result before treating the PR branch's latest head as fully green.
-- **213 tests passed, 0 failed.**
+- PR workflow run **#477** on current PR head `20260c37686dd54aff927725d66d661e63dafa23`: [successful](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47143115902).
+- **217 tests passed, 0 failed.**
 - JavaScript syntax checks passed.
 - Admin static asset and invitation wiring checks passed.
 - POS and Rider inline browser scripts parsed successfully.
-- Both the PR and push workflow jobs completed with conclusion `success`.
+- Burger-choice-specific tests passed, including multiple allowed options, `INCLUDED`/zero-surcharge mappings, edit/read-back preservation, and repeat behavior.
 
 ## Production and data boundary
 
-No change was made to `main` or `cloudflare/admin-production`. No PR merge, Cloudflare Pages deployment, Staff Admin Edge Function deployment, database migration, catalog save, product/deal/image mutation, publication, order/payment change, or Storage write occurred in this cleanup/CI correction.
+No change was made to `main` or `cloudflare/admin-production`. No PR merge, Cloudflare Pages deployment, Staff Admin Edge Function deployment, database migration, catalog save, product/deal/image mutation, publication, order/payment change, or Storage write occurred in the cleanup or Burger-choice restoration. Manual browser acceptance remains outstanding.
 
 Do not access Supabase Logs Explorer, log-query APIs, Log Ingestion or log drains. Keep the Supabase Free plan. GST remains deferred.
 
@@ -65,18 +63,17 @@ Do not access Supabase Logs Explorer, log-query APIs, Log Ingestion or log drain
 
 The cleanup PR explicitly does not add a Publish/Rollback UI. The current primary catalog writes remain draft-only. A proper publication action must be designed against the existing publication validator/snapshot model and the Website/POS consumer contracts; never publish as part of this cleanup.
 
-Flexible customer-choice deal pricing is not implemented by this PR. Existing fixed bundle deals remain the supported current deal model. Before adding customer-choice/surcharge deal types, trace the Admin command contract, Website deal presentation, checkout price validation, and POS order snapshots end-to-end. Do not enable a deal mode merely by changing a UI option.
+**Customer-selectable Burger choices inside fixed-price bundles are now represented in the primary Admin editor.** A Burger component group may contain a list of active allowed product variants; the customer chooses the required Burger slot(s) from that allow-list. The bundle base price and required quantity remain fixed, and every configured option maps to `INCLUDED` with zero surcharge. Non-Burger component groups still allow only one exact product/variant.
+
+The Admin restricts multi-choice Burger options to active, standalone-sellable variants in the active `Chicken Burgers` menu category. Existing single-option deal-only Burger placeholders remain fixed until the restaurant explicitly changes that group to customer-choice. The Website V3 deal view/configurator, trusted Order API pricing and POS deal path already contain allowed-option selection/validation support; existing source tests cover category-backed burger selection and zero-surcharge order pricing. This Admin patch does not change any actual deal/catalog records or publish a menu.
+
+**Still disabled:** paid burger upgrades, selection-dependent price changes, discount/promotion deals, and arbitrary customer-choice pricing. These require a separate end-to-end pricing/quote/order/POS design and must not be enabled through Admin UI alone.
 
 The current primary catalog includes product variants/prices, reusable modifiers, category/subcategory management, fixed deals, drink-volume metadata, and availability controls. Any further simplification must preserve the current menu's actual data and the exact six deal compositions in the authoritative menu specification.
 
 ## Next step
 
-Keep PR #28 in draft for review. The next implementation slice should be a focused, source-backed gap review of the current primary Menu editor against the actual Flame Chick menu and the user's required deal configuration. Distinguish:
-- already working and to be preserved;
-- current-menu capability that is incomplete or broken;
-- future flexibility that requires coordinated Website/Order API/POS pricing work.
-
-Do not start a second editor or add advanced features before that gap review. Do not merge or deploy without the separate release decision.
+Keep PR #28 in draft for review. Next perform manual Admin browser acceptance of the simplified Menu editor, especially creating/editing a Burger group, adding/removing allowed choices, choosing Chicken Burgers variants, verifying repeat constraints, saving and reopening without losing choices. Then review the current six deal compositions against the authoritative menu source. Do not change Production deal data, publish, merge or deploy as part of this review. Paid upgrades and variable-price deals remain a separate future scope.
 
 ## Required handoff reading
 
