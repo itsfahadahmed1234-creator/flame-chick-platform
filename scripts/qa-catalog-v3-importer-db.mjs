@@ -3,10 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import importer from '../apps/flame-chick-admin/catalog-v3-importer.js';
+import importer from './lib/catalog-v3-importer.js';
 import contract from '../apps/flame-chick-website/js/catalog-v3.js';
 import { buildCatalogRpcCall } from '../supabase/functions/flame-chick-staff-admin/catalog-actions.mjs';
-import admin from '../apps/flame-chick-admin/catalog-v3-admin.js';
+import admin from './lib/catalog-v3-admin.js';
 
 const DATABASE_URL = process.env.FLAME_CHICK_QA_DATABASE_URL ||
   'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
