@@ -1,3 +1,22 @@
+# CURRENT EXECUTION CHECKPOINT — 2026-12-03 — SIMPLIFIED ADMIN MENU (CI GREEN)
+
+**Controlling current direction:** continue the existing Flame Chick Admin application. Keep one simple Menu workspace for Products, Categories/Subcategories, Deals and Extras/Modifiers; preserve product variants/prices, current fixed deals, secure catalog commands, media recovery, Dashboard, Delivery Areas and Staff & Riders. Do not reconstruct the platform or create a second menu editor.
+
+- Focused handoff: [docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md](docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md).
+- Current review PR: [#28 — Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28).
+- Work branch: `work/admin-menu-simplification-2026-12-01`.
+- Latest source commit: `a45bd506d0e9cc0de23eec5fbec0f983a3879a2c`.
+- Base: `cloudflare/admin-production` at `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`; branch is 10 commits ahead and 0 behind.
+- PR remains OPEN + DRAFT. It is not merged or deployed.
+- Latest CI: PR run #461 and push run #460 both SUCCESS; 213 tests passed, 0 failed; JS syntax, Admin asset/invitation wiring, and POS/Rider inline-script checks all passed.
+- The first CI's three stale test assertions were corrected in `tests/admin-dashboard-api.test.mjs`, `tests/catalog-v3-admin.test.mjs`, and `tests/primary-catalog-admin.test.mjs`. Implementation source was not changed for this fix.
+- Production, database, catalog records, images, publication pointer, Website, POS and Rider were not changed by this cleanup or test fix.
+- Next: focused review of the primary Menu editor against the authoritative current menu, especially ensuring the existing six fixed deals and their component choices remain correctly editable. Treat customer-choice/surcharge deals and publication as separate future scope requiring end-to-end Website/Order API/POS contract review.
+- Preserve all historical notes below as historical context only. This checkpoint supersedes older conflicting "next task" directions further down this file.
+- Absolute zero-use ban remains: do not access Supabase Logs Explorer, log-query APIs, Log Ingestion or log drains. Free plan; GST deferred.
+
+---
+
 # CURRENT EXECUTION CHECKPOINT — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR (ISOLATED REVIEW)
 
 The main Admin Catalog Editor first implementation slice + Admin boot guard is on `work/admin-primary-catalog-editor`, latest verified commit `32e432d85afa1701b9006e8788bf9e5fc474ae85`. Admin Static Checks run [46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) passed (159 tests, 0 failures). The main Menu & Products, Categories/Subcategories and Deals & Offers navigation now uses the distinct primary catalog editor; Catalog V3 Draft remains separate. Product/category/subcategory and fixed-deal editing use existing authenticated/revisioned catalog commands. The removed legacy product-form event bindings are guarded so they cannot interrupt startup. Switching catalog sections preserves any open unsaved editor; reopening the same section does not force a refresh. Media writes are locked; modifier, drink-option metadata and branch overlays remain follow-up scope. No Production migration/data/Storage write, import/publication, Edge Function or Pages deployment occurred. Production branch and other apps remain unchanged. Read `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md` for full details and remaining gates.
