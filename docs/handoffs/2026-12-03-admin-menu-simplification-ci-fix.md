@@ -37,7 +37,7 @@
 - Products, Categories/Subcategories, Deals, and Extras/Modifiers are sections inside the single Menu workspace.
 - The separate Catalog V3 Draft page, obsolete Orders placeholder, Website Images, and Website Settings screens are removed from the served Admin shell.
 - Legacy direct-browser catalog CRUD handlers are removed from the app shell. Catalog reads/writes continue through the authenticated Staff Admin command/RPC path.
-- Product/category/deal image editing continues through the authenticated `catalog-media.js` client and per-user mutation-recovery flow. Accepted source image types are JPG, PNG and WebP, up to 5 MB.
+- Product/category/deal image editing continues through the authenticated `catalog-media.js` client and per-user mutation-recovery flow. Accepted source image types are JPG, PNG and WebP, up to 5 MB. Important Website scope: the current public Website consumes product and deal image paths but does not render category artwork; category image uploads alone will not make category photos visible to customers.
 - Fixed-price deals support multiple approved choices in a Burger group. The choices are constrained to active, standalone-sellable product variants in the active Chicken Burgers category. The required quantity and base deal price remain fixed; choices map to `INCLUDED` with zero surcharge. Non-Burger groups remain fixed to one exact variant.
 - The three known Chicken Burgers (OG Crunch, The Injector, Nashville Fire) are available as choices only when their relevant active catalog records satisfy the editor's eligibility rules. This merge did not change any actual deal composition or catalog record.
 
@@ -60,10 +60,10 @@ No Supabase migration, Edge Function deployment, catalog record mutation, Storag
 
 ## Next execution
 
-1. Perform a fresh-load visual/Admin acceptance on https://flamechickadmin.pages.dev (or the deployment URL above). If the old layout remains after a hard refresh, investigate routing/cache before any further code or data changes.
-2. Verify the Menu sections read current catalog data and inspect existing product/category/deal configurations without saving.
-3. Exercise the Admin/Owner-only media flow only after the user supplies the intended image files and explicitly authorizes the first real Storage write. Keep a simple reversible/reviewable change and confirm recovery/read-back.
-4. Review current deal compositions before configuring the Burger allow-lists. Do not edit catalog records or publish without the corresponding approval.
-5. Once image upload and draft preview are accepted, address the explicit catalog publication path, then validate the Website's published image rendering. Website visual/UI refinements remain a separate grouped task after the catalog workflow is working.
+1. Complete the blocked fresh-load visual/Admin acceptance: hard-refresh `https://flamechickadmin.pages.dev`; if the old navigation persists, open `https://8afca35d.flamechickadmin.pages.dev` directly. Confirm the four destinations are Dashboard, Menu, Delivery Areas and Staff & Riders, with Products/Categories/Deals/Extras inside Menu. Do not change catalog or media data before this mismatch is isolated.
+2. Inspect existing Menu data and compare all six current deal compositions with the authoritative menu specification, without saving or editing production records.
+3. Once the user supplies the intended assets and expressly approves the first Production Storage write, test a controlled **product image** upload and a **deal image** upload through draft save/read-back and the private Website draft preview. The current Website does not render category artwork; adding that rendering is a separate Website task.
+4. Treat publication as a separate gate; draft save alone does not make an image customer-visible. Validate the normal Website only after an explicit catalog publication.
+5. After product/deal photos are visible on the published Website, deliver the user's Website UI tweaks as one grouped, reviewed pass.
 
 Read this checkpoint together with `PROJECT_HANDOFF.md`, `docs/handoffs/2026-11-28-admin-catalog-and-media-continuation.md`, `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md`, `docs/handoffs/2026-11-23-newly-published-menu-catalog-spec.md`, and `docs/handoffs/2026-12-01-admin-guided-product-wizard-production-release.md`.
