@@ -45,6 +45,17 @@ test("all Admin popups use opaque backgrounds and bounded scrollable surfaces", 
   assert.ok(html.includes('<dialog id="staffDialog" class="editor-dialog staff-dialog">'));
 });
 
+test("Burger choice UI is available only for Burger groups and does not enable surcharge or discount modes", () => {
+  assert.match(source, /data-action="component-choice-add"/);
+  assert.match(source, /data-action="component-choice-remove"/);
+  assert.match(source, /Customers choose from these approved Chicken Burgers/);
+  assert.match(source, /pricing_treatment:'INCLUDED',unit_surcharge:0/);
+  assert.match(source, /Only Burger groups may contain customer-selectable choices/);
+  assert.doesNotMatch(source, /multiple selectable choices\. The fixed-composition primary editor will not rewrite it/);
+  assert.match(source, /Variable-priced deal/);
+  assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
+});
+
 test("Primary Menu editor is the only Admin catalog workspace",()=>{
  assert.equal(typeof primary.createWorkspace,"function");
  assert.equal(primary.READ.subcategories,"catalog_subcategories_list");
@@ -108,7 +119,7 @@ test("deal-only variants may remain NULL-priced, while standalone variants requi
   }), /price is required/i);
 });
 
-test("fixed deal groups accept one exact linked variant and reject multi-choice Burger groups", () => {
+test("fixed deal Burger groups support multiple allowed choices while non-Burger groups stay fixed", () => {
   const fixed = primary.buildFixedComponentGroups([{
     display_name: "Burger",
     quantity: 3,
@@ -119,16 +130,105 @@ test("fixed deal groups accept one exact linked variant and reject multi-choice 
   assert.equal(fixed.groups[0].options.length, 1);
   assert.equal(fixed.groups[0].min_units, 3);
   assert.equal(fixed.groups[0].max_units, 3);
-  assert.throws(() => primary.buildFixedComponentGroups([{
+
+  const selectable = primary.buildFixedComponentGroups([{
     display_name: "Burger",
     quantity: 3,
     allow_repeat_option: true,
     max_units_per_option: 3,
     options: [
       { product_variant_id: variantId },
+      { product_variant_id: "33333333-3333-4333-8333-333333333333" }
+    ]
+  }]);
+  assert.equal(selectable.groups[0].options.length, 2);
+  assert.equal(selectable.groups[0].allow_repeat_option, true);
+  assert.equal(selectable.groups[0].max_units_per_option, 3);
+  assert.deepEqual(selectable.groups[0].options.map(option => option.is_active), [true, true]);
+
+  assert.throws(() => primary.buildFixedComponentGroups([{
+    display_name: "Classic Nuggets",
+    quantity: 2,
+    allow_repeat_option: true,
+    max_units_per_option: 2,
+    options: [
+      { product_variant_id: variantId },
       { product_variant_id: id }
     ]
-  }]), /exactly one fixed product-variant choice/i);
+  }]), /Only Burger groups may contain customer-selectable choices/i);
+});
+
+test("multiple configured Burger choices each receive a fixed INCLUDED zero-surcharge mapping", () => {
+  const firstOptionId = "44444444-4444-4444-8444-444444444444";
+  const secondOptionId = "55555555-5555-4555-8555-555555555555";
+  const detail = {
+    component_groups: [{
+      group: {
+        id,
+        name_en: "Burger",
+        min_units: 2,
+        max_units: 2,
+        allow_repeat_option: true,
+        max_units_per_option: 2,
+        is_active: true
+      },
+      options: [
+        { id: firstOptionId, product_variant_id: variantId, is_active: true },
+        { id: secondOptionId, product_variant_id: "33333333-3333-4333-8333-333333333333", is_active: true }
+      ]
+    }],
+    variants: [{
+      variant: { id: "66666666-6666-4666-8666-666666666666", pricing_mode: "FIXED_BUNDLE", base_price: 999 },
+      allowed_options: []
+    }]
+  };
+  const mapped = primary.buildIncludedMappings(detail);
+  assert.equal(mapped.options.length, 2);
+  assert.deepEqual(mapped.options.map(option => option.component_option_id), [firstOptionId, secondOptionId]);
+  assert.ok(mapped.options.every(option =>
+    option.pricing_treatment === "INCLUDED" &&
+    option.unit_surcharge === 0 &&
+    option.max_quantity_per_deal === 2 &&
+    option.is_active === true
+  ));
+});
+
+test("editing a saved Burger group preserves every active allowed choice and its INCLUDED mapping", () => {
+  const firstOptionId = "44444444-4444-4444-8444-444444444444";
+  const secondOptionId = "55555555-5555-4555-8555-555555555555";
+  const firstProductId = "77777777-7777-4777-8777-777777777777";
+  const secondProductId = "88888888-8888-4888-8888-888888888888";
+  const firstVariantId = "99999999-9999-4999-8999-999999999999";
+  const secondVariantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const detail = {
+    deal: { id, collection_id: id, title: "Burger Choice Deal", description_en: "", sort_order: 1, is_active: true, is_available: true },
+    component_groups: [{
+      group: { id: variantId, name_en: "Burger", min_units: 2, max_units: 2, allow_repeat_option: true,
+        max_units_per_option: 2, sort_order: 1, is_active: true },
+      options: [
+        { id: firstOptionId, product_id: firstProductId, product_variant_id: firstVariantId, is_active: true },
+        { id: secondOptionId, product_id: secondProductId, product_variant_id: secondVariantId, is_active: true }
+      ]
+    }],
+    variants: [{
+      variant: { id: "66666666-6666-4666-8666-666666666666", pricing_mode: "FIXED_BUNDLE", base_price: 999, is_active: true },
+      allowed_options: [
+        { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", component_option_id: firstOptionId, product_variant_id: firstVariantId,
+          pricing_treatment: "INCLUDED", unit_surcharge: 0, max_quantity_per_deal: 2, is_active: true },
+        { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", component_option_id: secondOptionId, product_variant_id: secondVariantId,
+          pricing_treatment: "INCLUDED", unit_surcharge: 0, max_quantity_per_deal: 2, is_active: true }
+      ]
+    }],
+    schedule_assignments: []
+  };
+  const draft = primary.buildFixedDealEditDraft(detail);
+  assert.equal(draft.components.length, 1);
+  assert.equal(draft.components[0].display_name, "Burger");
+  assert.equal(draft.components[0].quantity, 2);
+  assert.equal(draft.components[0].options.length, 2);
+  assert.deepEqual(draft.components[0].options.map(option => option.product_variant_id), [firstVariantId, secondVariantId]);
+  assert.equal(draft.components[0].allow_repeat_option, true);
+  assert.equal(draft.components[0].max_units_per_option, 2);
 });
 
 test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
