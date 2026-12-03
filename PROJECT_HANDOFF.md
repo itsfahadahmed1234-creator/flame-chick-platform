@@ -1,26 +1,21 @@
-# CURRENT EXECUTION CHECKPOINT — 2026-12-03 — SIMPLIFIED ADMIN MENU + BURGER CHOICES
+# CURRENT EXECUTION CHECKPOINT — 2026-12-03 — ADMIN MENU SIMPLIFICATION MERGED + DEPLOYED
 
 **Controlling direction:** Continue the existing Flame Chick platform. Keep one straightforward Admin Menu workspace for Products, Categories/Subcategories, Deals and Extras/Modifiers. Do not reconstruct the platform or create a second menu editor.
 
-- Focused handoff: [docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md](docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md).
-- Review PR: [#28 — Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28).
-- Work branch: `work/admin-menu-simplification-2026-12-01`.
-- Production base: `cloudflare/admin-production`, merge base `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`.
-- Burger-choice source change: `2924ad69105348ba28cc7211a85894bb56eb6239`.
-- Burger-choice regression-test change / CI-green PR head: `20260c37686dd54aff927725d66d661e63dafa23`.
-- Follow-up handoff documentation commit: `47c02cb7484531ee4bbf84ed246dee53e5a1e6a9`. A subsequent checkpoint-only update will advance the branch head again.
-- PR #28 remains OPEN + DRAFT. It has not been merged or deployed.
-- Admin Static Checks PR run [#477](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47143115902) passed on the code/test head: **217 tests passed, 0 failed**. JavaScript syntax, Admin static asset/invitation wiring, and POS/Rider inline-script parsing passed.
-- The latest source restores customer-selectable Burger choices inside fixed-price deals. A Burger group may contain multiple approved product variants; customers choose the required Burger slots from the allow-list. The group quantity and deal base price remain fixed, and each allowed choice is mapped as `INCLUDED` with zero surcharge. Non-Burger component groups still require one exact product/variant.
-- New multi-choice Burger choices are limited in the Admin editor to active standalone variants in the active `Chicken Burgers` menu category. Existing saved choices are retained and verified when the deal is reopened/saved. A legacy deal-only `Burger` placeholder is preserved until staff explicitly configure customer-choice options.
-- Website V3 deal presentation/configuration, trusted Order API pricing and POS already have the corresponding allowed-option selection/validation paths. This Admin slice does not change those apps or their pricing logic.
-- Paid upgrades, selection-dependent prices/surcharges and discount/promotion deal types remain disabled. Do not enable them through an Admin UI toggle; they require separate end-to-end Website/Order API/POS pricing design and tests.
-- Manual Admin browser acceptance remains outstanding: create/edit a Burger group, add/remove choices, verify eligible Chicken Burgers variants and repeat rules, then save/reopen and verify choices remain intact.
-- After manual acceptance, compare all six current deal compositions with the authoritative menu specification. Do not invent product choices or alter deal compositions without the source/catalog review.
-- No Production branch, database, catalog record, image/Storage object, publication pointer, Website, POS, Rider, order or payment was changed by this source-only work. No migration, catalog save, publication, merge or deployment occurred.
-- Absolute logging restriction remains: zero use of Supabase Logs Explorer, log-query APIs, Log Ingestion or log drains. Keep Supabase Free. GST remains deferred.
-- Preserve all historical notes below as historical context only. This checkpoint supersedes older conflicting next-step and deal-capability descriptions.
-
+- Current focused release handoff: [docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md](docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md).
+- PR #28 — [Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28) — **merged**.
+- Production branch: `cloudflare/admin-production`; verified current HEAD is merge commit `80ad28c110ae780b431165fdc3e31d9cb758af86`. The `main` branch was not modified.
+- Merge method: squash; the merge request was guarded by the exact reviewed PR head SHA `05541430ae92aa17aa76c8d1c29233e952296840`.
+- Cloudflare Pages project `flamechickadmin` automatically deployed the merge commit to Production. Deployment ID: `8afca35d-3c5d-4595-ad89-d4fdbcbee0f5`; deployment URL: https://8afca35d.flamechickadmin.pages.dev; customer/admin domain remains https://flamechickadmin.pages.dev. Cloudflare confirmed all deployment stages successful and the Pages check passed for the exact merge SHA.
+- PR checks reported **217 tests passed, 0 failed**; post-merge Static Checks passed on merge commit `80ad28c` (run [#47158597055](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47158597055)).
+- Admin sidebar now has Dashboard, Menu, Delivery Areas, Staff & Riders. Products, Categories, Deals and Extras live inside the single Menu workspace. The separate Catalog V3 Draft, obsolete Orders placeholder, Website Images and Website Settings screens have been removed from the served Admin shell.
+- Secure catalog data paths remain authenticated Staff Admin command/RPC routes. Product/category/deal image editing uses the secure `catalog-media.js` client and recovery path; no actual image files were uploaded in this release.
+- Fixed-price deals now support multiple customer-selectable Burger choices from eligible active standalone variants in the Chicken Burgers category. Choices remain INCLUDED with zero surcharge; quantity and base price remain fixed. No actual catalog/deal records were changed.
+- **Manual fresh-load browser acceptance remains outstanding.** An already-open browser tab still extracted old navigation labels and V3 remnants after the deployment; treat it as a potentially stale tab/cache, not as proof of the latest page. Hard-refresh/open the deployment URL and confirm the four destinations and Menu sections before interactive acceptance. If the fresh page remains old, investigate the production alias/cache before making data edits.
+- Draft saves remain draft-only. No Publish/Rollback UI is added; the ordinary customer Website continues to consume the published catalog. No catalog record, publication pointer, migration, Edge Function, Storage object, order or payment changed in this release.
+- Next grouped task: fresh-load/manual Admin acceptance; inspect existing catalog without writes; compare all six deal compositions against the authoritative menu; then, with supplied images and explicit first-upload approval, complete a controlled product/category/deal image upload-to-draft-to-preview workflow. Publication and Website image visibility require their own confirmed path. Website UI refinements follow when this end-to-end catalog workflow is working.
+- Absolute logging restriction: zero use of Supabase Logs Explorer, log-query APIs, Log Ingestion or log drains. Keep Supabase Free. GST remains deferred.
+- Preserve all historical notes below as historical context only. This checkpoint supersedes older conflicting next-step and Admin merge/deployment statements.
 
 ---
 
