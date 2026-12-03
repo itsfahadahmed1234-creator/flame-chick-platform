@@ -54,7 +54,7 @@ jobs:
           node --check scripts/qa-catalog-v3-importer-db.mjs
           test -s scripts/lib/catalog-v3-importer.js
           test -s scripts/lib/catalog-v3-admin.js
-test -s scripts/lib/catalog-v3-admin.css
+          test -s scripts/lib/catalog-v3-admin.css
           test -s ops/catalog-drafts/flame-chick-published-menu-2026-11-23.v3-draft.json
           grep -q "buildCatalogRpcCall" scripts/qa-catalog-v3-importer-db.mjs
           grep -q "createWorkspace" scripts/qa-catalog-v3-importer-db.mjs
