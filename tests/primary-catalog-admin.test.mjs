@@ -262,6 +262,16 @@ test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
   assert.equal(mapped.options[0].max_quantity_per_deal, 6);
 });
 
+test("Burger choices retain their repeat setting and update dynamically when a component is named Burger", () => {
+  assert.match(source, /data-field="allow_repeat_option"/);
+  assert.match(source, /data-field="max_units_per_option"/);
+  assert.match(source, /data-repeat-option/);
+  assert.match(source, /group\.querySelector\('\[data-field="allow_repeat_option"\]'\)/);
+  assert.match(source, /group\.querySelector\('\[data-field="max_units_per_option"\]'\)/);
+  assert.match(source, /if\(repeatLabel\)repeatLabel\.hidden=!burger/);
+  assert.match(source, /if\(group\.querySelector\('\[data-field="allow_repeat_option"\]'\)\.checked&&\/burger\/i\.test/);
+});
+
 test("primary catalog enables secure image controls for saved products, categories and deals", () => {
   const start = source.indexOf("function mediaEditor(");
   const end = source.indexOf("function currentMediaRecord(", start);
@@ -934,7 +944,8 @@ test("product and time-limited deal wizard formats are explicit and unsupported 
   assert.match(source, /What type of deal are you adding\?/);
   assert.match(source, /data-action="deal-kind-select"/);
   assert.match(source, /TIME_LIMITED_BUNDLE/);
-  assert.match(source, /Customer-choice deal/);
+  assert.match(source, /Variable-priced deal/);
+  assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
   assert.match(source, /Discount \/ promotion/);
   assert.match(source, /disabled aria-disabled="true"/);
 });
