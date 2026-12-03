@@ -2197,7 +2197,17 @@
              const index=Number(b.closest('[data-component-group]')?.dataset.groupIndex),group=s.components[index];
              if(!group||!/burger/i.test(group.display_name))throw Error('Multiple customer choices are supported only for a Burger component group.');
              if(group.options.length>=40)throw Error('A Burger group can contain at most 40 allowed choices.');
-             group.options.push({});render();
+             if(group.options.length===1){
+               const current=group.options[0],product=s.products.find(item=>item&&item.id===current.product_id);
+               const variant=product&&product.variants.find(item=>item&&item.id===current.product_variant_id);
+               const category=s.categories.find(item=>item&&item.is_active===true&&item.category_kind==='menu'&&
+                 String(item.name_en||'').trim().toLowerCase()==='chicken burgers');
+               const isSelectableBurger=!!(category&&product&&product.category_id===category.id&&variant&&
+                 variant.is_active===true&&variant.is_standalone_sellable===true);
+               if(!isSelectableBurger)group.options=[{},{}];
+               else group.options.push({});
+             }else group.options.push({});
+             render();
            }
            else if(a==='component-choice-remove'){
              const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
