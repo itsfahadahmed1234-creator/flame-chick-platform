@@ -1266,10 +1266,8 @@
         (group.group_id?'<input type="hidden" data-field="group_id" value="'+esc(group.group_id)+'">':'')+
         '<div class="fcv3-component-grid"><label>Included item label<input data-field="display_name" maxlength="120" required value="'+esc(group.display_name)+'"></label>'+
         '<label>Fixed quantity<input data-field="quantity" type="number" min="1" max="100" step="1" required value="'+esc(quantity)+'"></label></div>'+
-        (burger?'<label class="fcv3-check"><input type="checkbox" data-field="allow_repeat_option"'+(repeat?' checked':'')+'> Allow the same burger more than once</label>'+
-          '<input type="number" data-field="max_units_per_option" min="1" max="'+esc(quantity)+'" value="'+esc(maxPer||'')+'"'+(repeat?'':' disabled')+' hidden>':
-          '<input type="checkbox" data-field="allow_repeat_option"'+(repeat?' checked':'')+' hidden>'+
-          '<input type="number" data-field="max_units_per_option" value="'+esc(maxPer)+'"'+(repeat?'':' disabled')+' hidden>')+
+        '<label class="fcv3-check" data-repeat-option'+(burger?'':' hidden')+'><input type="checkbox" data-field="allow_repeat_option"'+(repeat?' checked':'')+'> Allow the same burger more than once</label>'+
+        '<input type="number" data-field="max_units_per_option" min="1" max="'+esc(quantity)+'" value="'+esc(maxPer||'')+'"'+(repeat?'':' disabled')+' hidden>'+
         '<div class="fcv3-choice-list">'+choiceRows+'</div>'+
         (burger?'<div class="fcv3-choice-actions"><button type="button" class="fcv3-button" data-action="component-choice-add">+ Add burger choice</button><small>Customers can choose each required burger from the configured list. Choices are included at no extra charge.</small></div>':'')+
         '<button type="button" class="fcv3-button fcv3-danger" data-action="component-remove">Remove component group</button></article>';
@@ -1309,9 +1307,9 @@
         const quantity=Number(group.querySelector('[data-field="quantity"]').value);
         const displayName=group.querySelector('[data-field="display_name"]').value;
         const burger=/burger/i.test(displayName);
-        const repeatControl=group.querySelector('[data-field="allow_repeat_option]');
+        const repeatControl=group.querySelector('[data-field="allow_repeat_option"]');
         const repeat=burger?!!(repeatControl&&repeatControl.checked):quantity>1;
-        const maxControl=group.querySelector('[data-field="max_units_per_option]');
+        const maxControl=group.querySelector('[data-field="max_units_per_option"]');
         const maxPer=repeat&&maxControl&&maxControl.value!==''?Number(maxControl.value):(repeat&&!burger&&maxControl?null:repeat?quantity:null);
         if(validate&&(!choices.length||(!burger&&choices.length!==1)))
           throw Error(burger?'Add at least one Burger choice.':'Every non-Burger component must contain exactly one fixed product variant.');
@@ -2311,6 +2309,8 @@
           const group=event.target.closest('[data-component-group]');
           if(group){
             const burger=/burger/i.test(event.target.value),actions=group.querySelector('.fcv3-choice-actions');
+            const repeatLabel=group.querySelector('[data-repeat-option]');
+            if(repeatLabel)repeatLabel.hidden=!burger;
             if(burger&&!actions){
               const wrapper=document.createElement('div');wrapper.className='fcv3-choice-actions';
               const add=document.createElement('button');add.type='button';add.className='fcv3-button';
