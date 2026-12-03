@@ -55,6 +55,8 @@
     {key:'CUSTOM',label:'Other / Custom',hint:'Configure this item without a preset.',icon:'✳️'}
   ]);
   function productKindMeta(kind){return PRODUCT_KINDS.find(item=>item.key===kind)||PRODUCT_KINDS[0];}
+  const PRODUCT_KIND_CHOICES=Object.freeze(['STANDARD','BURGER','SANDWICH','DRINK','SIDE','PLATTER']);
+  function visibleProductKinds(current){return PRODUCT_KINDS.filter(item=>PRODUCT_KIND_CHOICES.includes(item.key)||item.key===current);}
   const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function normalizeBranchAvailabilityDraft(productId,product,branches){
     if(!UUID_RE.test(String(productId||''))||!isObj(product)||product.id!==productId||!Array.isArray(branches)||branches.length<1||branches.length>100)
@@ -1003,18 +1005,18 @@
       const kind=p&&p.product_kind||'STANDARD',meta=productKindMeta(kind);
       const variantCount=p&&Array.isArray(p.variants)&&p.variants.length?p.variants.length:1;
       const hasChoices=variantCount>1;
-      const typeCards=PRODUCT_KINDS.map(item=>'<button type="button" class="fcv3-product-kind-card'+(item.key===kind?' selected':'')+'" data-action="product-kind-select" data-kind="'+item.key+'" aria-pressed="'+(item.key===kind?'true':'false')+'"><span>'+item.icon+'</span><strong>'+item.label+'</strong><small>'+item.hint+'</small></button>').join('');
+      const typeCards=visibleProductKinds(kind).map(item=>'<button type="button" class="fcv3-product-kind-card'+(item.key===kind?' selected':'')+'" data-action="product-kind-select" data-kind="'+item.key+'" aria-pressed="'+(item.key===kind?'true':'false')+'"><span>'+item.icon+'</span><strong>'+item.label+'</strong><small>'+item.hint+'</small></button>').join('');
       const variants=variantRows(p,kind);
       return '<form class="fcv3-editor fcv3-product-wizard" data-form="product">'+(p&&p.id?'<input type="hidden" name="id" value="'+esc(p.id)+'">':'')+
         '<input type="hidden" name="product_kind" value="'+esc(kind)+'">'+
-        '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>1</span><div><h4>What type of item are you adding?</h4><p>Choose the closest match. This sets up the right fields; you can still customize every choice.</p></div></div>'+
+        '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>1</span><div><h4>What type of item are you adding?</h4><p>Choose the closest Flame Chick menu item type. The details and prices can be edited below.</p></div></div>'+
         '<div class="fcv3-product-kind-grid">'+typeCards+'</div>'+
         '<div class="fcv3-kind-summary"><strong>'+meta.icon+' '+meta.label+'</strong><span>'+meta.hint+'</span></div></section>'+
         '<section class="fcv3-wizard-section"><div class="fcv3-wizard-step-title"><span>2</span><div><h4>Basic item details</h4><p>Give the product its menu name and choose where it belongs.</p></div></div>'+
         '<div class="fcv3-form-grid"><label>Menu category<select name="category_id" data-field="category_id" required><option value="">Select category</option>'+
         s.categories.filter(c=>c.category_kind==='menu'&&c.is_active!==false).map(c=>'<option value="'+esc(c.id)+'"'+(p&&p.category_id===c.id?' selected':'')+'>'+esc(c.name_en)+'</option>').join('')+
         '</select></label><label>Subcategory<select name="subcategory_id" data-field="subcategory_id"><option value="">No subcategory</option>'+s.subcategories.filter(x=>x.is_active!==false&&(!p||x.category_id===p.category_id)).map(x=>'<option value="'+esc(x.id)+'"'+(p&&p.subcategory_id===x.id?' selected':'')+'>'+esc(x.name_en)+'</option>').join('')+'</select></label>'+
-        '<label>Product name<input name="name_en" maxlength="120" required value="'+esc(p&&p.name_en)+'" placeholder="e.g. Chicken Tikka Pizza"></label>'+
+        '<label>Product name<input name="name_en" maxlength="120" required value="'+esc(p&&p.name_en)+'" placeholder="e.g. OG Crunch Burger"></label>'+
         '<label>Urdu name<input name="name_ur" maxlength="120" value="'+esc(p&&p.name_ur)+'"></label>'+
         '<label>Sort order<input name="sort_order" type="number" min="0" step="1" value="'+esc(p?p.sort_order:0)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="2000" rows="2">'+esc(p&&p.description_en)+'</textarea></label>'+
@@ -1436,6 +1438,8 @@
         return '<section class="fcv3-collection"><h4>'+esc(c.name_en)+'</h4><div class="fcv3-deals">'+(deals.length?deals.map(d=>'<article class="fcv3-deal-card"><div><strong>'+esc(d.title)+'</strong><small>'+(d.active_variant_count||0)+' active variant(s) · '+(d.is_active?'Active':'Draft / hidden')+'</small></div><div class="fcv3-card-actions"><button class="fcv3-button" data-action="deal-detail" data-id="'+esc(d.id)+'">Inspect</button><button class="fcv3-button" data-action="deal-edit" data-id="'+esc(d.id)+'" data-title="'+esc(d.title)+'"'+(s.editorLoadingDealId?' disabled':'')+'>Edit</button></div></article>').join(''):'<p class="fcv3-empty">No deals in this collection.</p>')+(page&&page.hasMore&&page.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="deals" data-collection-id="'+esc(c.id)+'">Load 50 more deals</button>':'')+'</div></section>';
       }).join('');
       const editorTitle=s.editor&&s.editor.type==='branchAvailability'?'Branch availability · '+esc(s.editor.product.name_en):s.editor&&s.editor.type==='product'?(s.editor.product&&s.editor.product.id?'Edit '+productKindMeta(s.editor.product.product_kind).label.toLowerCase()+' · '+esc(s.editor.product.name_en||'product'):'Add menu item'):s.editor&&s.editor.type==='category'?(s.editor.category?'Edit category':'Add category'):s.editor&&s.editor.type==='subcategory'?(s.editor.subcategory?'Edit subcategory':'Add subcategory'):s.editor&&s.editor.type==='modifierGroup'?(s.editor.group?'Edit modifier group':'Add modifier group'):s.editor&&s.editor.type==='modifierAssignment'?'Assign '+esc(s.editor.group.name_en)+' to '+esc(s.editor.product.name_en):(s.dealDraft&&s.dealDraft.id?'Edit fixed deal · '+esc(s.dealDraft.title):'Create fixed deal');
+      const sectionTabs=[['products','Products'],['categories','Categories'],['deals','Deals'],['modifiers','Extras']];
+      const sectionNav='<nav class="fcv3-section-tabs" aria-label="Menu sections">'+sectionTabs.map(([key,label])=>'<button type="button" class="fcv3-button '+(s.page===key?'fcv3-primary':'')+'" data-action="section-switch" data-section="'+key+'" aria-current="'+(s.page===key?'page':'false')+'">'+label+'</button>').join('')+'</nav>';
       let pageBody='';
       if(s.page==='modifiers'){
         const eligibleProducts=s.products.filter(product=>product&&product.is_active!==false&&(product.variants||[]).some(v=>v&&v.is_active!==false&&v.is_standalone_sellable!==false));
@@ -1480,7 +1484,7 @@
         (s.error?'<div class="fcv3-error" data-editor-error role="alert" aria-live="assertive">'+esc(s.error)+'</div>':'')+
         (s.notice?'<div class="fcv3-notice" data-editor-notice role="status">'+esc(s.notice)+'</div>':'')+pendingMediaHtml):'';
       el.innerHTML='<div class="fcv3-head"><div><span class="fcv3-kicker">SECURE CATALOG EDITOR</span><h2>'+title+'</h2><p>Changes save to the unpublished menu draft through authenticated, revisioned and audited Admin/Owner commands. Product edits and image changes are not automatically live: the customer Website and POS continue using the last published catalog until a separately approved publish and cutover.</p></div><div class="fcv3-head-actions"><span class="fcv3-revision">'+(s.revision==null?'Revision not loaded':'Draft revision '+s.revision)+'</span><button class="fcv3-button" data-action="refresh"'+(s.loading||s.saving?' disabled':'')+'>Refresh</button></div></div>'+
-        pageFeedback+
+        sectionNav+pageFeedback+
         (s.partial&&!s.editor?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+
         '<div class="fcv3-summary-grid"><article><small>Menu categories</small><strong>'+menuCategories.length+'</strong></article><article><small>Products loaded</small><strong>'+s.products.length+'</strong></article><article><small>Subcategories loaded</small><strong>'+s.subcategories.length+'</strong></article><article><small>Deals loaded</small><strong>'+s.deals.length+'</strong></article></div>'+pageBody+
         (s.editor?'<div class="fcv3-editor-overlay"><section class="fcv3-editor-shell fcv3-editor-modal" role="dialog" aria-modal="true" aria-labelledby="fcv3-editor-title"><div class="fcv3-editor-head"><div><span class="fcv3-kicker">UNPUBLISHED DRAFT</span><h3 id="fcv3-editor-title">'+editorTitle+'</h3></div><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel" aria-label="Close editor without saving">Close</button></div>'+editorFeedback+(s.partial?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+(s.editor.type==='branchAvailability'?productBranchAvailabilityForm():s.editor.type==='product'?productForm(s.editor.product):s.editor.type==='category'?categoryForm(s.editor.category):s.editor.type==='subcategory'?subcategoryForm(s.editor.subcategory):s.editor.type==='modifierGroup'?modifierGroupForm(s.editor.group,s.editor.modifiers):s.editor.type==='modifierAssignment'?modifierAssignmentForm(s.editor.group,s.editor.product,s.editor.assignment,s.editor.priceEntries):dealForm())+'</section></div>':'')+
@@ -2048,6 +2052,15 @@
           return;
         }
         const b=event.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;
+        if(a==='section-switch'){
+          const section=normalizePrimaryCatalogSection(b.dataset.section);
+          if(!section||section===s.page)return;
+          if(s.editor){s.notice='Save or close the current editor before switching Menu sections. Unsaved changes have been preserved.';render();return;}
+          if(s.saving||s.mediaBusy||s.editorLoadingDealId)return;
+          s.page=section;s.notice=null;s.error=null;s.search='';
+          try{await refresh();}catch(error){s.error=error&&error.message||'The Menu section could not be loaded.';render();}
+          return;
+        }
         if(a==='editor-cancel'){s.editor=null;s.editorRevision=null;s.notice=null;render();return;}
         if(a==='detail-close'){s.detail=null;render();return;}
         if(b.disabled||s.saving||s.mediaBusy||s.editorLoadingDealId)return;
