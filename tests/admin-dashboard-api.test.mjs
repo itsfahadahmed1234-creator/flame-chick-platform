@@ -57,8 +57,8 @@ test("Staff Admin route invokes the dashboard with caller JWT and no service sec
   assert.doesNotMatch(edge.slice(start, end), /SECRET_KEY/);
 });
 
-test("Admin dashboard is enabled and loaded through Staff Admin", () => {
-  assert.match(app, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]/);
+test("Admin dashboard remains enabled while navigation is limited to the simplified workspaces", () => {
+  assert.match(app, /const allowed=\["dashboard","staff","delivery","menu"\]\.includes\(button\.dataset\.page\)/);
   assert.match(app, /nav\("dashboard"\)/);
   assert.match(app, /action:"dashboard_summary",payload:body/);
   assert.match(app, /range:"today",dashboardData:null/);
