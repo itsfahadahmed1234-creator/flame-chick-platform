@@ -30,28 +30,29 @@
 
 ## Deliberately unchanged
 
-- Production POS Worker remains at its previously verified v18 deployment; no Worker deployment was performed.
+- Production POS Worker was deployed successfully as **v19** on 2026-12-03. Version ID: `cbc4ec87-650e-4d56-acfe-6c1517340dab`; deployment ID: `5be0741c-46b1-4ce3-9cb9-a524d863ea1d`; deployment time: `2026-12-03T17:16:56.903886Z` (22:16:56 Asia/Karachi). Cloudflare readback confirms this version receives **100% production traffic**.
 - Rider Pages and Delivery API were not changed.
 - Order API entry point was not changed; its existing authenticated role forwarding remains intact. No Edge Function was redeployed.
 - No Supabase migrations, queries, data writes, order/payment/task mutations, or Storage changes.
 - No test orders or physical print jobs were created.
-- QZ signing secret, bindings, compatibility date, Worker configuration and routing were not read or changed.
+- Existing Worker `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings remain present; the secret value was not read, rotated or modified. Compatibility date remains `2026-11-27`, usage model remains `standard`, and the QZ signing route remains on the existing Worker.
 - Absolutely no Supabase Logs Explorer, log queries, log APIs, log sampling, or Log Ingestion access. This prohibition is permanent.
 
-## Verification status
+## Verification and production release
 
-- Source integration commit was created from the exact release parent only.
-- POS Manual Delivery and Receipt UX Regression **passed**: [run 47142845090](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845090). Mocked receipt/UI and business-contract regressions, QZ diagnostics without print dispatch, full POS receipt suite, build and Wrangler dry-run all completed successfully.
-- Edge Function Static Checks **passed**: [run 47142845227](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845227). Deno type-check, synthetic Order API quote/checkout tests, and pricing/authorization contract tests all completed successfully.
-- Automated tests are synthetic/mock-only. No disposable database exists, and no Production transactions should be generated for QA.
-- Physical printer acceptance of the new commit/print flow remains unverified.
-- Do not deploy automatically. Review the integrated branch, check all CI results, then obtain explicit user approval before any production deployment.
+- The integration commit was created directly from the verified release parent; no wholesale merge of the divergent work branch took place.
+- PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29) was squash-merged at `2026-12-03T17:16:28Z`. Production release commit: `b4f0e92e1de95aa60639bf5b69e352942246958d`.
+- Pre-merge POS Manual Delivery and Receipt UX Regression **passed**: [run 47142845090](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845090). Edge Function Static Checks **passed**: [run 47142845227](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845227).
+- Post-merge release workflows all **passed**: [POS Worker production release, v19](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47160491738), [POS arrival/layout regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47160491665), [Rider heartbeat/offer regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47160491736), [POS Rider Delivery release regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47160491663), and [POS offline history regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47160491721).
+- The POS production release workflow reran the POS Worker/refresh tests, rebuilt the allowlisted public assets, passed the Wrangler dry-run, and deployed the existing Worker.
+- Cloudflare readback: Worker `flamechickpos`, version **19**, ID `cbc4ec87-650e-4d56-acfe-6c1517340dab`, deployment ID `5be0741c-46b1-4ce3-9cb9-a524d863ea1d`, **100% traffic**, deployment time `2026-12-03T17:16:56.903886Z` (22:16:56 Asia/Karachi). POS URL remains https://flamechickpos.itsfahadahmed1234.workers.dev.
+- Worker settings readback confirms existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings remain present, `compatibility_date=2026-11-27`, and `usage_model=standard`. The QZ signing secret value was not read, rotated or changed.
+- The failed Cloudflare Builds check observed on the PR was for a separate Worker, `flame-chick-platform`, not the production POS Worker `flamechickpos`. It was not retried or modified. The POS production release was completed by the dedicated, passing GitHub Actions workflow.
 
-## Review and next steps
+## Remaining acceptance and safety boundaries
 
-- Review PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29), targeting `release/pos-rider-delivery-optimization-2026-11-28`. It is open, not merged, and GitHub currently reports it as mergeable. The PR contains the single integration commit atop the exact release base; the release branch is not behind it.
-- Both required CI workflows passed as recorded above.
-- **Release remains deliberately pending.** Do not merge or deploy until the user explicitly approves the release.
-- Physical printer acceptance of the new commit/print flow remains outstanding. CI used mocks/QZ diagnostics only and did not dispatch a printer job. Do not create a Production order to test it.
-- After explicit approval, merge/release the reviewed PR and deploy only the existing POS Worker through its established Cloudflare path, preserving all existing bindings and configuration. Confirm the resulting active Worker version and 100% traffic using read-only deployment metadata.
-- Any server-side order transaction, test-order creation, or Production cleanup requires separate explicit approval and a safe plan.
+- Automated verification was synthetic/mock-only. No disposable Supabase database exists. No new Production order, payment, delivery task, rider assignment, migration or database write was created during this work.
+- **Physical printer acceptance of the new receipt-confirmation flow remains outstanding.** QZ diagnostics in CI did not dispatch a physical print job. Do not generate a real order/payment to test the flow; arrange manual acceptance using a non-production-safe rehearsal path first.
+- The existing QZ secret/bindings and the POS deployment path must be preserved in any future work.
+- Absolutely no Supabase Logs Explorer, Supabase log query, log API, log sampling, or Log Ingestion was accessed. The user's prohibition remains permanent.
+- GitHub `main` was never modified. The Rider Pages project and live Order API deployment were not changed by this release.

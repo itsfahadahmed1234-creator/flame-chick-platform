@@ -5798,6 +5798,8 @@ See `docs/handoffs/2026-11-27-cloudflare-pos-hosting-continuation.md` for the de
 
 ---
 
-## CURRENT CONTINUATION — POS receipt confirmation and Manager Flame Hour integration (2026-12-03)
+## CURRENT CONTINUATION — POS receipt confirmation and Manager Flame Hour production release (2026-12-03)
 
-See `docs/handoffs/2026-12-03-pos-receipt-manager-integration.md` for the detailed integration branch, behavior, safety boundaries and test/deployment status. Integration is on `work/pos-receipt-manager-integration-2026-12-03`, based on release commit `11bc0fd74838ccfa9e1ea4f2ea17859e61a340df`. PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29) is open and verified mergeable, with both required CI workflows passing. It remains unmerged and undeployed. No Supabase data or configuration was changed, and no Supabase logs were accessed.
+See `docs/handoffs/2026-12-03-pos-receipt-manager-integration.md` for the detailed implementation, verification and release record. PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29) was squash-merged into `release/pos-rider-delivery-optimization-2026-11-28` as `b4f0e92e1de95aa60639bf5b69e352942246958d`. The existing POS Worker is now deployed as **v19**, version ID `cbc4ec87-650e-4d56-acfe-6c1517340dab`, with **100% production traffic**. Deployment ID: `5be0741c-46b1-4ce3-9cb9-a524d863ea1d`. Production POS URL remains https://flamechickpos.itsfahadahmed1234.workers.dev.
+
+The receipt-confirmation and Manager Flame Hour changes passed their POS/Edge checks and the production Worker deployment workflow. Rider, order API and website deployments were not changed. No Production orders/payments, migrations or database writes were created. The prohibition on Supabase log queries and all log facilities remains absolute. Physical printer acceptance of the new receipt-confirmation flow is still outstanding.
