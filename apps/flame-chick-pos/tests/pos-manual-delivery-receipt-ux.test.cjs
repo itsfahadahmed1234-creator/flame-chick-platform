@@ -324,3 +324,148 @@ test('unified POS sync includes Free Delivery for listed and Not Listed selectio
   assert.match(syncV3Source, /raw\.delivery_fee_waived===true/);
   assert.match(syncV3Source, /raw\.delivery_fee_before_waiver/);
 });
+
+
+test('Delivery Place Order saves an editable draft without queueing or synchronizing it', () => {
+  const save = functionSource('saveLocalOrder', '\nasync function reconcileLocalOrderOnServer');
+  const persistedAt = save.indexOf('await put(STORES.orders,order);');
+  const branchStart = save.lastIndexOf("if(type==='Delivery'){");
+  assert.notEqual(branchStart, -1, 'Delivery draft branch exists after local persistence');
+  const branchEnd = save.indexOf('\n  }', branchStart);
+  assert.notEqual(branchEnd, -1, 'Delivery draft branch has a closing block');
+  const branch = save.slice(branchStart, branchEnd);
+  assert.match(branch, /openLocalReceipt\(order,\{editable:true\}\)/);
+  assert.doesNotMatch(branch, /STORES\.queue|syncPending\(/);
+  assert.match(source, /DRAFT · Not sent to Online Orders/);
+  assert.match(source, /id="cancelDraftBtn"/);
+});
+
+test('final receipt confirmation commits and syncs a Delivery draft before attempting to print', async () => {
+  const events = [];
+  const records = new Map([
+    ['orders:LOCAL-DRAFT', {
+      localOrderId: 'LOCAL-DRAFT',
+      fulfillmentType: 'Delivery',
+      checkoutPending: true,
+      paymentStatus: 'Unpaid',
+      status: 'Pending',
+      syncStatus: 'pending',
+      total: 900
+    }]
+  ]);
+  const sandbox = {
+    STORES: { orders: 'orders', queue: 'queue' },
+    window: { editingLocalOrderId: 'LOCAL-DRAFT' },
+    receiptEditContext: { localOrderId: 'LOCAL-DRAFT' },
+    orderActionInProgress: false,
+    get: async (store, id) => records.get(store + ':' + id) || null,
+    put: async (store, value) => { records.set(store + ':' + value.localOrderId, value); events.push('put:' + store); },
+    del: async (store, id) => { records.delete(store + ':' + id); events.push('del:' + store); },
+    navigator: { onLine: true },
+    flameChickStaffSession: { access_token: 'mock-staff-token' },
+    syncPending: async () => { events.push('sync'); },
+    openLocalReceipt: (order, options) => events.push('receipt:' + String(options.editable)),
+    updateSyncBox: async () => { events.push('sync-box'); },
+    resetNewOrderMode: () => { sandbox.receiptEditContext = null; events.push('reset'); },
+    printThermalReceipt: async () => { events.push('print'); return false; },
+    setReceiptPrintError: (message) => { events.push('print-error:' + message); },
+    closeModal: () => events.push('close'),
+    showToast: message => events.push('toast:' + message),
+    lastReceiptPrintError: '',
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(functionSource('finalizeReceiptOrder', '\nasync function printThermalReceipt'), sandbox);
+
+  const result = await sandbox.finalizeReceiptOrder({ localOrderId: 'LOCAL-DRAFT' });
+  const saved = records.get('orders:LOCAL-DRAFT');
+  assert.equal(result, false, 'an unconfirmed print remains retryable');
+  assert.equal(saved.checkoutPending, false, 'the explicit final action commits the draft');
+  assert.equal(saved.syncStatus, 'pending');
+  assert.equal(saved.status, 'Pending');
+  assert.equal(saved.paymentStatus, 'Unpaid');
+  assert.ok(records.has('queue:LOCAL-DRAFT'), 'the committed order is durably queued');
+  assert.ok(events.indexOf('sync') >= 0 && events.indexOf('sync') < events.indexOf('print'),
+    'the order sync attempt must precede printing');
+  assert.equal(sandbox.receiptEditContext, null, 'the committed receipt is no longer editable');
+  assert.ok(events.includes('receipt:false'), 'the receipt switches to print-only mode');
+  assert.ok(!events.includes('close'), 'a failed/cancelled print keeps the receipt open for retry');
+});
+
+test('Cancel Draft deletes only a confirmed, unqueued, uncommitted local draft', async () => {
+  const events = [];
+  const records = new Map([
+    ['orders:LOCAL-CANCEL', {
+      localOrderId: 'LOCAL-CANCEL',
+      fulfillmentType: 'Delivery',
+      checkoutPending: true
+    }]
+  ]);
+  const sandbox = {
+    STORES: { orders: 'orders', queue: 'queue' },
+    window: { editingLocalOrderId: 'LOCAL-CANCEL', confirm: () => true },
+    receiptEditContext: { localOrderId: 'LOCAL-CANCEL' },
+    get: async (store, id) => records.get(store + ':' + id) || null,
+    del: async (store, id) => { records.delete(store + ':' + id); events.push('delete:' + store); },
+    closeModal: id => events.push('close:' + id),
+    resetNewOrderMode: () => events.push('reset'),
+    updateSyncBox: async () => events.push('update'),
+    showToast: message => events.push('toast:' + message),
+    openLocalReceipt: (order, options) => events.push('readonly:' + String(options.editable))
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(functionSource('cancelReceiptDraft', '\nasync function handleReceiptClose'), sandbox);
+
+  assert.equal(await sandbox.cancelReceiptDraft(), true);
+  assert.equal(records.has('orders:LOCAL-CANCEL'), false);
+  assert.equal(records.has('queue:LOCAL-CANCEL'), false, 'the function never deletes a queue entry');
+  assert.ok(events.includes('close:receiptModal'));
+  assert.ok(events.includes('reset'));
+});
+
+test('Cancel Draft refuses to remove a queued or already-committed order', async () => {
+  for (const [label, order, queued] of [
+    ['queued', { localOrderId: 'LOCAL-GUARD', checkoutPending: true }, true],
+    ['committed', { localOrderId: 'LOCAL-GUARD', checkoutPending: false, serverOrderId: 'PROD-1' }, false]
+  ]) {
+    const events = [];
+    const records = new Map([['orders:LOCAL-GUARD', order]]);
+    if (queued) records.set('queue:LOCAL-GUARD', order);
+    const sandbox = {
+      STORES: { orders: 'orders', queue: 'queue' },
+      window: { editingLocalOrderId: 'LOCAL-GUARD', confirm: () => true },
+      receiptEditContext: { localOrderId: 'LOCAL-GUARD' },
+      get: async (store, id) => records.get(store + ':' + id) || null,
+      del: async (store, id) => records.delete(store + ':' + id),
+      closeModal() {},
+      resetNewOrderMode() {},
+      updateSyncBox: async () => {},
+      showToast: message => events.push(message),
+      openLocalReceipt: (current, options) => events.push('readonly:' + String(options.editable))
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(functionSource('cancelReceiptDraft', '\nasync function handleReceiptClose'), sandbox);
+    assert.equal(await sandbox.cancelReceiptDraft(), false, label);
+    assert.equal(records.has('orders:LOCAL-GUARD'), true, label + ' order remains intact');
+    assert.equal(events.includes('readonly:false'), true, label + ' receipt becomes print-only');
+  }
+});
+
+test('returning from the receipt to edit is blocked once the order is committed or queued', () => {
+  const fn = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
+  assert.match(fn, /order\.checkoutPending!==true/);
+  assert.match(fn, /get\(STORES\.queue,order\.localOrderId\)/);
+});
+
+
+test('existing Dine-in table receipts remain editable and cannot be discarded as Delivery/Takeaway drafts', () => {
+  const openStart = source.indexOf('function openLocalReceipt(order,options={}){');
+  const openEnd = source.indexOf('\nasync function cancelReceiptDraft', openStart);
+  assert.ok(openStart >= 0 && openEnd > openStart, 'receipt rendering function exists');
+  const open = source.slice(openStart, openEnd);
+  assert.match(open, /const isDineIn=String\(order\.fulfillmentType\|\|''\)\.toLowerCase\(\)==='dine-in'/);
+  assert.match(open, /const isEditable=options\.editable&&\(isDineIn\|\|isDraft\)/);
+  assert.match(open, /cancelDraftBtn'\)\.style\.display=options\.editable&&isDraft/);
+  const back = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
+  assert.match(back, /if\(!isDineIn&&\(order\.serverOrderId\|\|order\.checkoutPending!==true\|\|queued\)\)/);
+});

@@ -298,8 +298,12 @@ test("only authenticated POS staff can override a closed deal schedule, without 
   assert.equal(rider.error.code, "DEAL_UNAVAILABLE");
 
   const manager = price(payload, source, { staffPos: true, staffPosRole: "manager" });
-  assert.equal(manager.ok, false);
-  assert.equal(manager.error.code, "DEAL_UNAVAILABLE");
+  assert.equal(manager.ok, true, JSON.stringify(manager));
+  assert.equal(manager.data.items[0].item_snapshot.posScheduleOverride.reasonCode, "OUTSIDE_DEAL_HOURS");
+  assert.equal(manager.data.items[0].item_snapshot.posScheduleOverride.authorizedRole, "manager");
+  assert.equal(manager.data.items[0].item_snapshot.posScheduleOverride.authorizedAt, databaseNow);
+  assert.equal(manager.data.items[0].item_snapshot.posScheduleOverride.scheduleTimezone, "Asia/Karachi");
+  assert.equal(manager.data.subtotal, 750);
 
   const cashier = price(payload, source, { staffPos: true, staffPosRole: "cashier" });
   assert.equal(cashier.ok, true, JSON.stringify(cashier));
@@ -319,6 +323,9 @@ test("only authenticated POS staff can override a closed deal schedule, without 
   const denied = price(payload, branchUnavailable, { staffPos: true, staffPosRole: "cashier" });
   assert.equal(denied.ok, false);
   assert.equal(denied.error.code, "DEAL_UNAVAILABLE");
+  const managerBranchDenied = price(payload, branchUnavailable, { staffPos: true, staffPosRole: "manager" });
+  assert.equal(managerBranchDenied.ok, false);
+  assert.equal(managerBranchDenied.error.code, "DEAL_UNAVAILABLE");
 
   const invalidSchedule = snapshot();
   invalidSchedule.scheduleSets[0].timezone = "Invalid/Timezone";

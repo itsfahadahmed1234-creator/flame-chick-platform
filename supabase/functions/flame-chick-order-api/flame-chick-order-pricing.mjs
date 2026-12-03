@@ -6,7 +6,7 @@ const MAX_MINOR_UNITS = 999999999999;
 const MAX_ORDER_LINES = 100;
 const MAX_COMPONENTS_PER_DEAL = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const POS_SCHEDULE_OVERRIDE_ROLES = new Set(["admin", "owner", "cashier"]);
+const POS_SCHEDULE_OVERRIDE_ROLES = new Set(["admin", "owner", "cashier", "manager"]);
 
 /** @typedef {{ok:false,error:{code:string,message:string}}} PricingFailure */
 
