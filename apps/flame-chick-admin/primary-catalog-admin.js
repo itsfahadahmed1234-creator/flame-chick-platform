@@ -245,9 +245,9 @@
     const groups=components.map((c,i)=>{
       const label=text(c.display_name,120,'Component label',true),q=Number(c.quantity);
       if(!Number.isSafeInteger(q)||q<1||q>100)throw Error('Component quantity must be a whole number from 1 to 100.');
-      const burger=false,submitted=Array.isArray(c.options)?c.options:[{option_id:c.option_id,product_variant_id:c.product_variant_id}];
+      const burger=/burger/i.test(label),submitted=Array.isArray(c.options)?c.options:[{option_id:c.option_id,product_variant_id:c.product_variant_id}];
       if(!submitted.length||submitted.length>40)throw Error(label+' needs between 1 and 40 active choices.');
-      if(submitted.length!==1)throw Error('Every deal component needs exactly one fixed product-variant choice. Customer substitutions are not supported.');
+      if(!burger&&submitted.length!==1)throw Error('Only Burger groups may contain customer-selectable choices.');
       const repeat=c.allow_repeat_option===undefined?q>1:c.allow_repeat_option===true,maxPer=repeat?Number(c.max_units_per_option??q):null;
       if(repeat&&(!Number.isSafeInteger(maxPer)||maxPer<1||maxPer>q))throw Error(label+' has an invalid per-choice repeat limit.');
       if(burger&&repeat&&maxPer!==q)throw Error(label+' must allow each burger choice up to the required quantity ('+q+').');
@@ -550,10 +550,13 @@
     if(expectedTitle&&deal.title!==expectedTitle)throw Error('The selected deal title did not match the deal card.');
     return true;
   }
-  function eligibleChoiceProducts(products){
+  function eligibleChoiceProducts(products,options={}){
     const rows=Array.isArray(products)?products:[];
-    return rows.filter(product=>product&&product.is_active!==false&&Array.isArray(product.variants)&&
-      product.variants.some(variant=>variant&&variant.is_active!==false));
+    const standaloneOnly=options.standaloneOnly===true,categoryId=options.categoryId||null;
+    return rows.filter(product=>product&&product.is_active===true&&
+      (!categoryId||product.category_id===categoryId)&&Array.isArray(product.variants)&&
+      product.variants.some(variant=>variant&&variant.is_active===true&&
+        (!standaloneOnly||variant.is_standalone_sellable===true)));
   }
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
@@ -1224,34 +1227,72 @@
       s.modifierAssignments=result.items;s.modifierContextRevision=result.draft_revision;s.revision=result.draft_revision;
       s.editor=null;s.editorRevision=null;s.notice='Product modifier assignment and exact-variant prices saved and read back.';render();
     }
-    function componentChoiceForm(option,group){
-      const products=eligibleChoiceProducts(s.products),product=products.find(p=>p.id===option.product_id)||null;
-      const variants=product?product.variants.filter(v=>v.is_active!==false):[],variant=variants.find(v=>v.id===option.product_variant_id)||variants[0]||null;
-      return '<article class="fcv3-choice-row" data-choice-row>'+
-        '<label>Included product<select data-field="product_id" data-choice-product required><option value="">Choose an exact product…</option>'+
+    function componentChoiceForm(option,group,optionIndex){
+      const burger=/burger/i.test(String(group.display_name||''));
+      const burgerCategory=burger?s.categories.find(category=>category&&category.is_active===true&&
+        category.category_kind==='menu'&&String(category.name_en||'').trim().toLowerCase()==='chicken burgers'):null;
+      const product=s.products.find(p=>p&&p.id===option.product_id)||null;
+      const products=burger
+        ?eligibleChoiceProducts(s.products,{standaloneOnly:true,categoryId:burgerCategory?burgerCategory.id:'__missing_chicken_burgers_category__'})
+        :eligibleChoiceProducts(s.products);
+      // Preserve a currently linked fixed Burger component (including a deal-only
+      // generic Burger) so merely opening and saving it cannot silently rewrite it.
+      if(product&&!products.some(item=>item.id===product.id))products.unshift(product);
+      const variants=product?product.variants.filter(v=>v&&v.is_active===true&&
+        (!burger||v.is_standalone_sellable===true||v.id===option.product_variant_id)):[];
+      const variant=variants.find(v=>v.id===option.product_variant_id)||variants[0]||null;
+      const choiceHelp=burger
+        ?(group.options.length>1?'Customers choose from these approved Chicken Burgers for each required Burger slot. Every choice is included in the fixed deal price.':
+          'This Burger is fixed while only one option is configured. Add choices to let customers choose from the Chicken Burgers menu.')
+        :'Fixed included item. Customers are not offered substitutions.';
+      return '<article class="fcv3-choice-row" data-choice-row data-choice-index="'+optionIndex+'">'+
+        '<input type="hidden" data-field="option_id" value="'+esc(option.option_id||'')+'">'+
+        '<label>'+(burger?'Burger choice':'Included product')+'<select data-field="product_id" data-choice-product required><option value="">Choose an exact product…</option>'+
         products.map(p=>'<option value="'+esc(p.id)+'"'+(product&&p.id===product.id?' selected':'')+'>'+esc(p.name_en)+'</option>').join('')+'</select></label>'+
-        '<label>Included variant<select data-field="product_variant_id" data-choice-variant required>'+
+        '<label>Variant<select data-field="product_variant_id" data-choice-variant required>'+
         (variants.length?'<option value="">Choose exact variant…</option>'+variants.map(v=>'<option value="'+esc(v.id)+'"'+(variant&&v.id===variant.id?' selected':'')+'>'+esc(v.size_label)+(v.is_standalone_sellable===false?' · Deal-only':'')+'</option>').join(''):'<option value="">Choose a product first</option>')+
-        '</select></label><small class="fcv3-choice-help">Fixed included item. Customers are not offered substitutions.</small></article>';
+        '</select></label><small class="fcv3-choice-help">'+esc(choiceHelp)+
+        (!burgerCategory&&burger&&group.options.length>1?' Activate the Chicken Burgers category before configuring customer choices.':'')+'</small>'+
+        (burger&&group.options.length>1?'<button type="button" class="fcv3-button fcv3-danger" data-action="component-choice-remove">Remove burger choice</button>':'')+
+        '</article>';
     }
     function componentForm(c,index){
-      const group={...c,options:Array.isArray(c.options)?c.options:[]};
-      if(group.options.length>1)throw Error('This deal has multiple selectable choices. It cannot be edited in the fixed-composition primary editor until its contents are reconciled.');
+      const group={...c,options:Array.isArray(c.options)?c.options:[]},burger=/burger/i.test(String(c.display_name||''));
+      if(group.options.length>1&&!burger)throw Error('Only Burger groups may contain customer-selectable choices.');
+      const choiceRows=(group.options.length?group.options:[{}]).map((option,optionIndex)=>componentChoiceForm(option,group,optionIndex)).join('');
       return '<article class="fcv3-component-row" data-component-group data-group-index="'+index+'">'+
         (group.group_id?'<input type="hidden" data-field="group_id" value="'+esc(group.group_id)+'">':'')+
         '<div class="fcv3-component-grid"><label>Included item label<input data-field="display_name" maxlength="120" required value="'+esc(group.display_name)+'"></label>'+
         '<label>Fixed quantity<input data-field="quantity" type="number" min="1" max="100" step="1" required value="'+esc(group.quantity||1)+'"></label></div>'+
-        '<div class="fcv3-choice-list">'+componentChoiceForm(group.options[0]||{},group)+'</div>'+
+        '<div class="fcv3-choice-list">'+choiceRows+'</div>'+
+        (burger?'<div class="fcv3-choice-actions"><button type="button" class="fcv3-button" data-action="component-choice-add">+ Add burger choice</button><small>Customers can choose each required burger from the configured list. Choices are included at no extra charge.</small></div>':'')+
         '<button type="button" class="fcv3-button fcv3-danger" data-action="component-remove">Remove component group</button></article>';
     }
     function validateFixedDealComponentChoices(groups){
       if(!Array.isArray(groups)||groups.length<1||groups.length>40)throw Error('A fixed deal needs between 1 and 40 component groups.');
       groups.forEach(group=>{
+        const burger=/burger/i.test(String(group.display_name||''));
         if(!Number.isSafeInteger(group.quantity)||group.quantity<1||group.quantity>100)throw Error((group.display_name||'A component group')+' needs a valid fixed quantity.');
-        if(!Array.isArray(group.options)||group.options.length!==1)throw Error((group.display_name||'A component group')+' must contain exactly one fixed product variant.');
-        const option=group.options[0],product=option&&s.products.find(p=>p.id===option.product_id),variant=product&&product.variants.find(v=>v.id===option.product_variant_id);
-        if(!product||product.is_active!==true||!variant||variant.is_active!==true||!isVariantLinkedToProduct(product,variant))
-          throw Error((group.display_name||'A component group')+' must use an active product and one of that product’s active variants.');
+        if(!Array.isArray(group.options)||group.options.length<1||group.options.length>40)
+          throw Error((group.display_name||'A component group')+' needs between 1 and 40 product choices.');
+        if(!burger&&group.options.length!==1)throw Error((group.display_name||'A component group')+' must contain exactly one fixed product variant.');
+        let burgerCategory=null;
+        if(burger&&group.options.length>1){
+          burgerCategory=s.categories.find(item=>item&&item.is_active===true&&item.category_kind==='menu'&&
+            String(item.name_en||'').trim().toLowerCase()==='chicken burgers');
+          if(!burgerCategory)throw Error('Activate the Chicken Burgers category before configuring customer-selectable Burger choices.');
+        }
+        const seen=new Set();
+        group.options.forEach(option=>{
+          const product=option&&s.products.find(p=>p&&p.id===option.product_id);
+          const variant=product&&product.variants.find(v=>v&&v.id===option.product_variant_id);
+          if(!product||product.is_active!==true||!variant||variant.is_active!==true||!isVariantLinkedToProduct(product,variant))
+            throw Error((group.display_name||'A component group')+' must use an active product and one of that product’s active variants.');
+          if(seen.has(variant.id))throw Error((group.display_name||'A component group')+' cannot contain the same product variant more than once.');
+          seen.add(variant.id);
+          if(burgerCategory&&(product.category_id!==burgerCategory.id||variant.is_standalone_sellable!==true))
+            throw Error('Customer-selectable Burger choices must be active standalone variants in the Chicken Burgers category. Deal-only products remain fixed included items.');
+        });
       });
       return true;
     }
@@ -1259,11 +1300,16 @@
       const validate=options.validate!==false;
       const groups=Array.from(form.querySelectorAll('[data-component-group]')).map(group=>{
         const choices=Array.from(group.querySelectorAll('[data-choice-row]'));
-        if(validate&&choices.length!==1)throw Error('Every deal component must contain exactly one fixed product variant.');
-        const row=choices[0],quantity=Number(group.querySelector('[data-field="quantity"]').value);
-        return {group_id:group.querySelector('[data-field="group_id"]')?.value||null,display_name:group.querySelector('[data-field="display_name"]').value,
+        const quantity=Number(group.querySelector('[data-field="quantity"]').value);
+        const displayName=group.querySelector('[data-field="display_name"]').value;
+        const burger=/burger/i.test(displayName);
+        if(validate&&(!choices.length||(!burger&&choices.length!==1)))
+          throw Error(burger?'Add at least one Burger choice.':'Every non-Burger component must contain exactly one fixed product variant.');
+        return {group_id:group.querySelector('[data-field="group_id"]')?.value||null,display_name:displayName,
           quantity,allow_repeat_option:quantity>1,max_units_per_option:quantity>1?quantity:null,
-          options:row?[{product_id:row.querySelector('[data-field="product_id"]').value,product_variant_id:row.querySelector('[data-field="product_variant_id"]').value}]:[]};
+          options:choices.map(row=>({option_id:row.querySelector('[data-field="option_id"]')?.value||null,
+            product_id:row.querySelector('[data-field="product_id"]').value,
+            product_variant_id:row.querySelector('[data-field="product_variant_id"]').value}))};
       });
       if(validate)validateFixedDealComponentChoices(groups);
       return groups;
@@ -1300,10 +1346,10 @@
         '<div class="fcv3-product-kind-grid fcv3-deal-kind-grid">'+
         '<button type="button" class="fcv3-product-kind-card'+(dealType==='FIXED_BUNDLE'?' selected':'')+'" data-action="deal-kind-select" data-kind="FIXED_BUNDLE" aria-pressed="'+(dealType==='FIXED_BUNDLE'?'true':'false')+'"><span>🍱</span><strong>Fixed bundle</strong><small>Exact products and quantities for one set deal price. Available all day unless you add a schedule.</small></button>'+
         '<button type="button" class="fcv3-product-kind-card'+(dealType==='TIME_LIMITED_BUNDLE'?' selected':'')+'" data-action="deal-kind-select" data-kind="TIME_LIMITED_BUNDLE" aria-pressed="'+(dealType==='TIME_LIMITED_BUNDLE'?'true':'false')+'"><span>⏰</span><strong>Time-limited bundle</strong><small>The same fixed bundle, offered only on selected days, hours or dates.</small></button>'+
-        '<button type="button" class="fcv3-product-kind-card" disabled aria-disabled="true"><span>🧩</span><strong>Customer-choice deal</strong><small>Not enabled yet. Choice pricing and customer order validation need full Website/POS support.</small></button>'+
+        '<button type="button" class="fcv3-product-kind-card" disabled aria-disabled="true"><span>🧩</span><strong>Variable-priced deal</strong><small>Paid upgrades and prices that change with selections remain disabled. Burger choices inside a fixed-price bundle are supported.</small></button>'+
         '<button type="button" class="fcv3-product-kind-card" disabled aria-disabled="true"><span>🏷️</span><strong>Discount / promotion</strong><small>Not enabled yet. No discount engine is being applied by this editor.</small></button></div>'+
-        '<div class="fcv3-kind-summary"><strong>'+(dealType==='TIME_LIMITED_BUNDLE'?'⏰ Time-limited fixed bundle':'🍱 Fixed bundle')+'</strong><span>Included items remain exact product variants and quantities. No substitutions or unverified discount calculations are applied.</span></div></section>'+
-        '<div class="fcv3-guidance"><strong>How the fixed bundle works</strong><p>You choose the exact included products, variants and quantities. The customer receives exactly these items for the deal price.</p></div>'+
+        '<div class="fcv3-kind-summary"><strong>'+(dealType==='TIME_LIMITED_BUNDLE'?'⏰ Time-limited fixed bundle':'🍱 Fixed bundle')+'</strong><span>The deal price and required quantities stay fixed. Burger groups with multiple approved options let customers choose their burgers at no extra charge.</span></div></section>'+
+        '<div class="fcv3-guidance"><strong>How the fixed bundle works</strong><p>You set the deal price and required quantities. Other items stay fixed; a Burger group can offer approved choices for each required burger, all included in the set price.</p></div>'+
         '<div class="fcv3-form-grid"><label>Deal title<input name="title" maxlength="160" required value="'+esc(s.dealDraft&&s.dealDraft.title)+'"></label>'+
         '<label>Deal price (PKR)<input name="base_price" type="number" min="0" step="0.01" required value="'+esc(s.dealDraft&&s.dealDraft.base_price)+'"></label>'+
         '<label class="fcv3-wide">Description<textarea name="description_en" maxlength="3000" rows="2">'+esc(s.dealDraft&&s.dealDraft.description_en)+'</textarea></label>'+
@@ -1319,7 +1365,7 @@
         (schedule.id?'<p class="fcv3-schedule-note">This deal currently uses "'+esc(schedule.name)+'". Changes are saved to a separate schedule for this deal, so another deal using the current hours is not changed.</p>':'<p class="fcv3-schedule-note">Leave scheduling off to make the deal available all day, subject to its active and availability settings.</p>')+
         '</div></section>'+
         (editing?mediaEditor('deals',s.dealRecord):'')+
-        '<div class="fcv3-subhead"><div><h4>Included items</h4><p>Choose the exact product variant and quantity included in the deal price.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add included item</button></div>'+
+        '<div class="fcv3-subhead"><div><h4>Included items</h4><p>Set each item and quantity. Add multiple options to a Burger group when customers may choose their burger; all remain included in the fixed deal price.</p></div><button type="button" class="fcv3-button" data-action="component-add">+ Add included item</button></div>'+
         '<div class="fcv3-components">'+s.components.map(componentForm).join('')+'</div>'+
         '<div class="fcv3-editor-actions"><button type="button" class="fcv3-button fcv3-muted" data-action="editor-cancel">Cancel</button><button type="submit" class="fcv3-button fcv3-primary">'+(editing?'Save '+esc(s.dealDraft.title)+' changes':'Create fixed deal')+'</button></div></form>';
     }
@@ -1556,7 +1602,6 @@
         assertDealIdentity(detail,selectedId,title);
         const assignment=(detail.schedule_assignments||[]).find(item=>item.is_active===true&&item.branch_id===null);
         const scheduleDetail=assignment?await read(READ.scheduleDetail,{schedule_set_id:assignment.schedule_set_id}):null;
-        if(detail.component_groups.some(doc=>doc&&doc.group&&doc.group.is_active===true&&(doc.options||[]).filter(option=>option&&option.is_active===true).length!==1))throw Error('This deal has multiple selectable choices. The fixed-composition primary editor will not rewrite it.');
         const draft=buildFixedDealEditDraft(detail,s.schedules,scheduleDetail,selectedId,title);
         if(s.editorLoadingDealId!==selectedId)return;
         s.editor={type:'deal',deal:true};s.dealRecord=detail.deal;s.editorRevision=s.revision;s.components=draft.components;
@@ -1643,7 +1688,7 @@
         const afterActivation=await read(READ.dealDetail,{deal_id:dealId});
         s.dealRecord=afterActivation.deal;
         verifyFixedDealDetail(afterActivation,{dealId,title,basePrice:base,sortOrder,components:s.components,scheduleId,active:true});
-        s.partial=null;s.editor=null;s.notice='Fixed deal saved and read-back verified. Components are locked and use INCLUDED pricing.';await refresh();
+        s.partial=null;s.editor=null;s.notice='Fixed deal saved and read-back verified. Burger groups allow only the configured customer choices; every component uses INCLUDED pricing.';await refresh();
       }catch(error){if(dealId)s.partial={id:dealId,variantId:dealVariantId};throw error;}
     }
     async function editDeal(form,submittedDealId,submittedSchedule){
@@ -2147,6 +2192,22 @@
              const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
              s.components.push({display_name:'',quantity:1,allow_repeat_option:false,max_units_per_option:null,options:[{}]});render();
            }
+           else if(a==='component-choice-add'){
+             const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
+             const index=Number(b.closest('[data-component-group]')?.dataset.groupIndex),group=s.components[index];
+             if(!group||!/burger/i.test(group.display_name))throw Error('Multiple customer choices are supported only for a Burger component group.');
+             if(group.options.length>=40)throw Error('A Burger group can contain at most 40 allowed choices.');
+             group.options.push({});render();
+           }
+           else if(a==='component-choice-remove'){
+             const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
+             const groupElement=b.closest('[data-component-group]'),choice=b.closest('[data-choice-row]');
+             const index=Number(groupElement?.dataset.groupIndex),choiceIndex=Number(choice?.dataset.choiceIndex),group=s.components[index];
+             if(!group||!/burger/i.test(group.display_name))throw Error('Only Burger choices can be removed individually.');
+             if(group.options.length<=1)throw Error('Keep at least one Burger option in the group.');
+             if(!Number.isSafeInteger(choiceIndex)||choiceIndex<0||choiceIndex>=group.options.length)throw Error('The selected Burger choice could not be identified.');
+             group.options.splice(choiceIndex,1);render();
+           }
            else if(a==='component-remove'){
              const form=el.querySelector('form[data-form="deal"]');if(form)s.components=readComponentGroups(form,{validate:false});
              const index=Number(b.closest('[data-component-group]')?.dataset.groupIndex);s.components.splice(index,1);render();
@@ -2189,8 +2250,11 @@
           if(event.target.value!=='FIXED')price.value='';
         }
         if(event.target.matches('[data-choice-product]')){
-          const row=event.target.closest('[data-choice-row]'),p=s.products.find(x=>x.id===event.target.value),select=row.querySelector('[data-choice-variant]');
-          const variants=p?p.variants.filter(v=>v.is_active!==false):[];
+          const row=event.target.closest('[data-choice-row]'),component=row.closest('[data-component-group]');
+          const burgerChoices=component&&/burger/i.test(component.querySelector('[data-field="display_name"]').value)&&
+            component.querySelectorAll('[data-choice-row]').length>1;
+          const p=s.products.find(x=>x.id===event.target.value),select=row.querySelector('[data-choice-variant]');
+          const variants=p?p.variants.filter(v=>v.is_active===true&&(!burgerChoices||v.is_standalone_sellable===true)): [];
           select.innerHTML=(p?'<option value="" selected disabled>Choose a variant</option>':'<option value="" selected disabled>Choose a product first</option>')+
             variants.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.size_label)+(v.is_standalone_sellable===false?' · Deal-only':'')+'</option>').join('');
           select.required=true;
