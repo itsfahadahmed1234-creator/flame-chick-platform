@@ -10,7 +10,7 @@
 - Source branch: `work/admin-menu-simplification-2026-12-01`
 - Target branch: `cloudflare/admin-production`
 - Merge commit: `80ad28c110ae780b431165fdc3e31d9cb758af86`
-- The merge was a guarded squash merge against the exact reviewed head `05541430ae92aa17aa76c8d1c29233e952296840`. The branch was re-read immediately after merge and confirmed to point at the merge commit. `main` was not modified.
+- The merge was a guarded squash merge against the exact reviewed head `05541430ae92aa17aa76c8d1c29233e952296840`. The branch was re-read immediately after merge and confirmed to point at the merge commit. `main` was not modified. Later branch updates have been documentation-only (including `5bf15201c59a5be8f6f558318cc1402b15b6487b`, `e9d302c3887bdc6039d144ed12e897c62e97e1ab` and the current handoff reconciliation commits); they do not alter the released Admin app source.
 
 ## Production deployment
 
@@ -44,8 +44,8 @@
 ## Acceptance state — do not overstate
 
 - Source-level static checks and production build succeeded.
-- A Browser tab was available, but its extracted page content still showed the pre-merge navigation and retired V3 labels. It may be a stale already-open tab/cache; it is **not** proof that the newly deployed navigation is visually accepted.
-- Manual fresh-load browser acceptance remains outstanding: hard-refresh the existing Admin URL (or open the deployment URL), sign in as Admin/Owner, confirm the four sidebar destinations and Menu sections, then inspect editor open/close/navigation behaviour.
+- The connected Admin tab was opened at `2026-12-03T17:07:24Z`, after Cloudflare completed the new deployment at `17:06:59Z`, but its extracted page still showed the previous navigation (Orders, separate Categories/Deals/Extras, Catalog V3, Website Images and Website Settings). This is not safely dismissible as a pre-deployment tab. GitHub source on the latest branch head confirms the served Admin `index.html` loads `catalog-media.js` and `primary-catalog-admin.js` and no longer loads V3 scripts. Cloudflare confirms the canonical production deployment `8afca35d-3c5d-4595-ad89-d4fdbcbee0f5` is successful and built from app merge commit `80ad28c...`; later documentation-only pushes were skipped by the existing `apps/flame-chick-admin/*` path filter. The production domain and immutable deployment URL still require a fresh hard-load check. The web fetch channel could not access either Pages URL, and the browser connector can only read the already-open tab, not hard-refresh or sign in. It is not confirmed whether the observed page was an old in-memory app or a live alias/cache mismatch.
+- Manual fresh-load browser acceptance remains outstanding: hard-refresh `https://flamechickadmin.pages.dev`; if the old navigation persists, open `https://8afca35d.flamechickadmin.pages.dev` directly. Confirm the four sidebar destinations are Dashboard, Menu, Delivery Areas and Staff & Riders, with Products/Categories/Deals/Extras inside Menu. Do not make catalog or media writes before this mismatch is isolated.
 - Do not claim end-to-end catalog writes or image upload, replacement, restore, cleanup, role denial, or browser recovery acceptance until each is explicitly exercised and verified.
 - No image files were provided or uploaded as part of this release. No Storage objects were written/deleted. The existing `flame-chick-media` bucket and authorization policies were not changed.
 - All catalog editor saves remain **draft-only**. No publication pointer changed, and the ordinary customer Website continues to read the published catalog. Do not imply that newly edited images or deal options become customer-visible merely by saving a draft.
