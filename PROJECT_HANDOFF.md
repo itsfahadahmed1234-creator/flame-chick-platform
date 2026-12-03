@@ -5,10 +5,11 @@
 - Focused handoff: [docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md](docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md).
 - Current review PR: [#28 — Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28).
 - Work branch: `work/admin-menu-simplification-2026-12-01`.
-- Latest source commit: `a45bd506d0e9cc0de23eec5fbec0f983a3879a2c`.
-- Base: `cloudflare/admin-production` at `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`; branch is 10 commits ahead and 0 behind.
+- Latest Admin implementation/test commit: `a45bd506d0e9cc0de23eec5fbec0f983a3879a2c`.
+- Latest branch HEAD after documentation updates: `98f39da73fc569a1510d40750d50d89884e8953b` (the handoff-only follow-up commit is not application code).
+- Base: `cloudflare/admin-production` at `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`; branch is 12 commits ahead and 0 behind.
 - PR remains OPEN + DRAFT. It is not merged or deployed.
-- Latest CI: PR run #461 and push run #460 both SUCCESS; 213 tests passed, 0 failed; JS syntax, Admin asset/invitation wiring, and POS/Rider inline-script checks all passed.
+- Code/test CI: PR run #461 and push run #460 both SUCCESS on implementation/test commit `a45bd506d0e9cc0de23eec5fbec0f983a3879a2c`; 213 tests passed, 0 failed; JS syntax, Admin asset/invitation wiring, and POS/Rider inline-script checks all passed. A PR check triggered by final docs-only handoff commits is being verified.
 - The first CI's three stale test assertions were corrected in `tests/admin-dashboard-api.test.mjs`, `tests/catalog-v3-admin.test.mjs`, and `tests/primary-catalog-admin.test.mjs`. Implementation source was not changed for this fix.
 - Production, database, catalog records, images, publication pointer, Website, POS and Rider were not changed by this cleanup or test fix.
 - Next: focused review of the primary Menu editor against the authoritative current menu, especially ensuring the existing six fixed deals and their component choices remain correctly editable. Treat customer-choice/surcharge deals and publication as separate future scope requiring end-to-end Website/Order API/POS contract review.
