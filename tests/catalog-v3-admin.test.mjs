@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import admin from '../apps/flame-chick-admin/catalog-v3-admin.js';
+import admin from '../scripts/lib/catalog-v3-admin.js';
 
 test('deal-only product variant accepts a null standalone price and remains non-standalone', () => {
   const payload = admin.normalizeProductDraft({
@@ -154,7 +154,7 @@ test('Dashboard, Catalog V3, Staff and Delivery navigation is available only ins
 });
 
 test('deal inspection renders the exact product-name field returned by the database detail DTO', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /product_name_en/);
   assert.match(source, /variant_label/);
   assert.doesNotMatch(source, /product_name\)/);
@@ -397,7 +397,7 @@ test('fixed-deal editor refuses variable, selectable, surcharge or branch-specif
 });
 
 test('Admin workspace wires category and fixed-deal edit actions through the secured command API', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source,/data-action="category-edit"/);
   assert.match(source,/data-action="deal-edit"/);
   assert.match(source,/async function openDealEdit/);
@@ -426,7 +426,7 @@ test('Flame Hour schedule validator accepts only seven exact daily 3–5 PM Asia
 });
 
 test('fixed-deal creation preflights duplicate Deals categories, collections and schedule names', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source,/Multiple deal categories exist/);
   assert.match(source,/Multiple Deals collections exist/);
   assert.match(source,/Multiple Flame Hour daily schedules exist/);
@@ -542,7 +542,7 @@ test('buildIncludedMappings refuses an incorrectly capped repeating Burger group
 });
 
 test('Admin deal edit binds selected card ID/title through form, loader and secured read-back', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /data-action="deal-edit" data-id=/);
   assert.match(source, /data-title=/);
   assert.match(source, /aria-label="Edit /);
@@ -555,7 +555,7 @@ test('Admin deal edit binds selected card ID/title through form, loader and secu
 });
 
 test('Burger selector form requires maximum-per-choice and validates selected Chicken Burger variants before writing', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /data-field="max_units_per_option" type="number"[^\n]*required/);
   assert.match(source, /eligibleChoiceProducts\(s\.products,s\.categories,group\.display_name\)/);
   assert.match(source, /Saved product “Burger” is a placeholder — choose a real burger/);
@@ -569,7 +569,7 @@ test('Burger selector form requires maximum-per-choice and validates selected Ch
 
 
 test('Burger editor CSS keeps the two choice selectors wide and moves help text out of the auto grid column', async () => {
-  const css = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.css', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../scripts/lib/catalog-v3-admin.css', import.meta.url), 'utf8');
   assert.match(css, /\.fcv3-choice-row\s*\{[^}]*grid-template-columns:\s*repeat\(2,minmax\(220px,1fr\)\)/s);
   assert.match(css, /\.fcv3-choice-row>\.fcv3-choice-help\s*\{[^}]*grid-column:\s*1\/-1/s);
   assert.match(css, /\.fcv3-choice-row>\.fcv3-button\s*\{[^}]*grid-column:\s*1\/-1/s);
@@ -578,7 +578,7 @@ test('Burger editor CSS keeps the two choice selectors wide and moves help text 
 
 
 test('Burger groups use a Chicken Burgers category source and Remove choice bypasses unrelated incomplete-row validation', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /function burgerCategoryAnchor\(\)/);
   assert.match(source, /Customer burger choices/);
   assert.match(source, /options:burger\?\(anchor\?/);
@@ -590,7 +590,7 @@ test('Burger groups use a Chicken Burgers category source and Remove choice bypa
 
 
 test('Catalog V3 exposes cursor pagination for bounded product, category, collection and per-collection deal lists', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /pages:\{categories:\{hasMore:false,cursor:null\},products:\{hasMore:false,cursor:null\},collections:\{hasMore:false,cursor:null\},deals:\{\}\}/);
   assert.match(source, /hasMore:cats\.has_more===true/);
   assert.match(source, /hasMore:prods\.has_more===true/);
@@ -607,7 +607,7 @@ test('Catalog V3 exposes cursor pagination for bounded product, category, collec
 
 
 test('Catalog V3 commits pagination only after dependent deal reads share the same revision', async () => {
-  const source = await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../scripts/lib/catalog-v3-admin.js', import.meta.url), 'utf8');
   assert.match(source, /async function readPage\(action,args\)/);
   assert.match(source, /The draft changed while the catalog was loading/);
   assert.match(source, /lists\.some\(x=>x\.draft_revision!==baseRevision\)/);
