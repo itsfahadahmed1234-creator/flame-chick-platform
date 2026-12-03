@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const C=window.FLAME_CHICK_CONFIG, $=id=>document.getElementById(id);
-const S={session:null,user:null,role:null,restaurant:null,branch:null,orders:[],products:[],variants:[],categories:[],subcategories:[],deals:[],dealComponents:[],drinkOptions:[],areas:[],settings:[],staffMembers:[],staffAudit:[],staffBranches:[],catalogRevision:0,catalogWorkspace:null,catalogMounted:false,menuWorkspace:null,menuMounted:false,catalogRecoveryUser:null,catalogMediaClient:null,catalogMediaRecoveryStore:null,catalogMediaRecoveryUser:null,catalogLastReconciliation:null,range:"today",dashboardData:null,dashboardBusy:false,dashboardMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date()),rushRange:"today",rushMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date())};
+const S={session:null,user:null,role:null,restaurant:null,branch:null,orders:[],products:[],variants:[],categories:[],subcategories:[],deals:[],dealComponents:[],drinkOptions:[],areas:[],settings:[],staffMembers:[],staffAudit:[],staffBranches:[],catalogRevision:0,menuWorkspace:null,menuMounted:false,catalogRecoveryUser:null,catalogMediaClient:null,catalogMediaRecoveryStore:null,catalogMediaRecoveryUser:null,catalogLastReconciliation:null,range:"today",dashboardData:null,dashboardBusy:false,dashboardMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date()),rushRange:"today",rushMonth:new Intl.DateTimeFormat("en-CA",{timeZone:C.timezone,year:"numeric",month:"2-digit"}).format(new Date())};
 const roles=["owner","admin"], labels={new:"New",accepted:"Accepted",preparing:"Preparing",ready:"Ready",out_for_delivery:"On delivery",delivered:"Delivered",collected:"Collected",served:"Served",completed:"Completed",rejected:"Rejected",cancelled:"Cancelled"};
 const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cash=n=>new Intl.NumberFormat("en-PK",{style:"currency",currency:"PKR",maximumFractionDigits:0}).format(Number(n)||0);
@@ -14,9 +14,10 @@ const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(C.sessionSto
 const saveSession=s=>{S.session=s;sessionStorage.setItem(C.sessionStorageKey,JSON.stringify(s));};
 const clearSession=()=>{
  S.session=null;sessionStorage.removeItem(C.sessionStorageKey);
- S.catalogV3Workspace=null;S.catalogV3Mounted=false;S.primaryCatalogWorkspace=null;S.primaryCatalogMounted=false;S.catalogV3RecoveryUser=null;
- S.catalogV3MediaClient=null;S.catalogV3MediaRecoveryStore=null;S.catalogV3MediaRecoveryUser=null;
- S.catalogV3LastReconciliation=null;
+ S.menuWorkspace=null;S.menuMounted=false;S.catalogRecoveryUser=null;
+ S.catalogMediaClient=null;S.catalogMediaRecoveryStore=null;S.catalogMediaRecoveryUser=null;
+ S.catalogLastReconciliation=null;
+
 };
 const headers=()=>({apikey:C.publishableKey,...(S.session&&S.session.access_token?{Authorization:"Bearer "+S.session.access_token}:{}),"Content-Type":"application/json"});
 const pendingCatalogStore=(()=>{try{return window.FlameChickAdminConnection.createPendingMutationStore(sessionStorage,C.sessionStorageKey+":catalog-pending");}catch(error){return null;}})();
@@ -100,7 +101,7 @@ async function catalogRequest(action,payload,isMutation){
   const fingerprint=catalogMutationFingerprint(action,payload);
   record=pendingCatalogMutationForUser();
   if(record&&record.fingerprint!==fingerprint)throw Error("A previous save has an uncertain result. Retry that exact save first; do not submit different edits until it is reconciled.");
-  body=record?record.body:{action,payload,expected_revision:S.catalogV3Revision,request_id:window.FlameChickAdminConnection.createUuid()};
+  body=record?record.body:{action,payload,expected_revision:S.catalogRevision,request_id:window.FlameChickAdminConnection.createUuid()};
   if(!record){
    record={version:1,user_id:S.user.id,fingerprint,created_at:Date.now(),body};
    pendingCatalogStore.write(record);
@@ -129,12 +130,12 @@ async function catalogRequest(action,payload,isMutation){
  }else if(!result||typeof result!=="object"||Array.isArray(result)||result.ok===false){
   throw Error(result&&result.error&&result.error.message||"Catalog V3 request failed.");
  }
- if(Number.isSafeInteger(result.draft_revision))S.catalogV3Revision=Math.max(S.catalogV3Revision||0,result.draft_revision);
+ if(Number.isSafeInteger(result.draft_revision))S.catalogRevision=Math.max(S.catalogRevision||0,result.draft_revision);
  return result;
 }
 async function reconcilePendingCatalogMutation(){
  const record=pendingCatalogMutationForUser();
- if(!record&&S.catalogV3RecoveryUser===S.user.id)return;
+ if(!record&&S.catalogRecoveryUser===S.user.id)return;
  if(record){
   const response=await window.FlameChickAdminConnection.sendWithOneRetry(
    sameBody=>staffApi("POST",null,sameBody),record.body);
@@ -145,19 +146,19 @@ async function reconcilePendingCatalogMutation(){
    error.name="CatalogResponseContractError";
    throw error;
   }
-  S.catalogV3LastReconciliation={action:record.body.action,payload:record.body.payload,result};
+  S.catalogLastReconciliation={action:record.body.action,payload:record.body.payload,result};
   pendingCatalogStore.clear(record.body.request_id);
-  if(Number.isSafeInteger(result.draft_revision))S.catalogV3Revision=Math.max(S.catalogV3Revision||0,result.draft_revision);
+  if(Number.isSafeInteger(result.draft_revision))S.catalogRevision=Math.max(S.catalogRevision||0,result.draft_revision);
   toast("A previous catalog save was safely reconciled.");
  }
- S.catalogV3RecoveryUser=S.user.id;
+ S.catalogRecoveryUser=S.user.id;
 }
 function catalogMediaOptions(){
  const factory=window.FlameChickAdminCatalogMedia;
  if(!factory||typeof factory.createClient!=="function"||typeof factory.createRecoveryStore!=="function")
   throw Error("The authenticated catalog image service is unavailable. Catalog image changes are disabled.");
- if(!S.catalogV3MediaClient){
-  S.catalogV3MediaClient=factory.createClient({
+ if(!S.catalogMediaClient){
+  S.catalogMediaClient=factory.createClient({
    supabaseUrl:C.supabaseUrl,
    bucket:C.mediaBucket,
    apiKey:C.publishableKey,
@@ -172,14 +173,14 @@ function catalogMediaOptions(){
    timeoutMs:REQUEST_TIMEOUT_MS
   });
  }
- if(!S.catalogV3MediaRecoveryStore||S.catalogV3MediaRecoveryUser!==S.user.id){
-  S.catalogV3MediaRecoveryStore=factory.createRecoveryStore(
+ if(!S.catalogMediaRecoveryStore||S.catalogMediaRecoveryUser!==S.user.id){
+  S.catalogMediaRecoveryStore=factory.createRecoveryStore(
    sessionStorage,C.sessionStorageKey+":catalog-media-pending",S.user.id
   );
-  S.catalogV3MediaRecoveryUser=S.user.id;
+  S.catalogMediaRecoveryUser=S.user.id;
  }
- return {client:S.catalogV3MediaClient,recoveryStore:S.catalogV3MediaRecoveryStore,
-  userId:S.user.id,reconciliation:S.catalogV3LastReconciliation,
+ return {client:S.catalogMediaClient,recoveryStore:S.catalogMediaRecoveryStore,
+  userId:S.user.id,reconciliation:S.catalogLastReconciliation,
   getPendingMutation:()=>{
    const pending=pendingCatalogMutationForUser();
    return pending?pending.body:null;
@@ -421,7 +422,7 @@ function renderRushHours(){
 }
 
 
-function openEditor(title,eyebrow,html,save,refreshAfterSave=()=>{}){function openEditor(title,eyebrow,html,save,refreshAfterSave=loadAll){
+function openEditor(title,eyebrow,html,save,refreshAfterSave=()=>{}){
  $("editorTitle").textContent=title;$("editorEyebrow").textContent=eyebrow;$("editorBody").innerHTML=html;let dlg=$("editorDialog"),form=$("editorForm");
  form.onsubmit=async e=>{e.preventDefault();let b=$("saveEditor");b.disabled=true;b.textContent="Saving…";try{await save(new FormData(form));dlg.close();await refreshAfterSave();toast("Changes saved to Flame Chick.");}catch(err){toast(err.message,true);}finally{b.disabled=false;b.textContent="Save changes";}};
  dlg.showModal();
