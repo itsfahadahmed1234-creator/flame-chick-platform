@@ -41,15 +41,17 @@
 ## Verification status
 
 - Source integration commit was created from the exact release parent only.
-- CI is expected to run on this branch after the commit. Do not record it as passed until the actual run results are read back.
+- POS Manual Delivery and Receipt UX Regression **passed**: [run 47142845090](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845090). Mocked receipt/UI and business-contract regressions, QZ diagnostics without print dispatch, full POS receipt suite, build and Wrangler dry-run all completed successfully.
+- Edge Function Static Checks **passed**: [run 47142845227](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47142845227). Deno type-check, synthetic Order API quote/checkout tests, and pricing/authorization contract tests all completed successfully.
 - Automated tests are synthetic/mock-only. No disposable database exists, and no Production transactions should be generated for QA.
 - Physical printer acceptance of the new commit/print flow remains unverified.
 - Do not deploy automatically. Review the integrated branch, check all CI results, then obtain explicit user approval before any production deployment.
 
-## Next steps
+## Review and next steps
 
-1. Read the commit and branch comparison; ensure the diff contains only the documented files.
-2. Read GitHub Actions results for both receipt/POS and Edge Function tests. Investigate only GitHub CI output; do not use Supabase logs.
-3. If checks pass, prepare a review PR targeting the release branch. Keep it unmerged and undeployed until the user approves the release.
-4. On explicit release approval, deploy only the existing POS Worker through its established Cloudflare path, preserving all existing bindings and configuration. Confirm the resulting active Worker version and 100% traffic by read-only deployment metadata.
-5. Perform mock/local rehearsal first. Any server-side order transaction or production cleanup requires its own explicit approval and plan.
+- Review PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29), targeting `release/pos-rider-delivery-optimization-2026-11-28`. It is open, not merged, and GitHub currently reports it as mergeable. The PR contains the single integration commit atop the exact release base; the release branch is not behind it.
+- Both required CI workflows passed as recorded above.
+- **Release remains deliberately pending.** Do not merge or deploy until the user explicitly approves the release.
+- Physical printer acceptance of the new commit/print flow remains outstanding. CI used mocks/QZ diagnostics only and did not dispatch a printer job. Do not create a Production order to test it.
+- After explicit approval, merge/release the reviewed PR and deploy only the existing POS Worker through its established Cloudflare path, preserving all existing bindings and configuration. Confirm the resulting active Worker version and 100% traffic using read-only deployment metadata.
+- Any server-side order transaction, test-order creation, or Production cleanup requires separate explicit approval and a safe plan.
