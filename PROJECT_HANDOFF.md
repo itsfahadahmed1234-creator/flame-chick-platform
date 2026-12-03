@@ -5794,3 +5794,10 @@ See `docs/handoffs/2026-11-27-cloudflare-pos-hosting-continuation.md` for the de
 - The user also requests a Cloudflare-side archive. At the start of the next task, inspect whether an appropriate **private** Cloudflare storage resource already exists. If none exists, evaluate a private R2 bucket for the minutes archive and confirm its current free allowance/cost implications before provisioning. Do not incur charges or enable a paid plan/add-on without the user's explicit approval.
 - Never put internal project minutes, credentials, personal/customer data, or private operational notes in `apps/flame-chick-pos/dist`, Workers Static Assets, a public URL, or the POS Worker's public response. Do not bind the minutes archive to the live POS Worker or alter its runtime for note storage.
 - Keep backups synchronized: add/update the Markdown minutes in GitHub and, once a private Cloudflare destination is safely available, copy the same version there. Record the Cloudflare bucket/object path and last-sync timestamp in the handoff. Do not claim the Cloudflare copy exists until it has been verified by reading it back.
+
+
+---
+
+## CURRENT CONTINUATION — POS receipt confirmation and Manager Flame Hour integration (2026-12-03)
+
+See `docs/handoffs/2026-12-03-pos-receipt-manager-integration.md` for the detailed integration branch, behavior, safety boundaries and test/deployment status. Integration is on `work/pos-receipt-manager-integration-2026-12-03`, based on release commit `11bc0fd74838ccfa9e1ea4f2ea17859e61a340df`. It has not been merged or deployed. No Supabase data or configuration was changed, and no Supabase logs were accessed.

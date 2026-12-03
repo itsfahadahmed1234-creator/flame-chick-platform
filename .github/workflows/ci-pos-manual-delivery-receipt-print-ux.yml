@@ -8,6 +8,7 @@ on:
       - feature/pos-qz-receipt-layout-followup-2026-11-28
       - pos-qz-receipt-layout-revision-2026-11-28
       - work/pos-ui-tweaks-2026-11-29
+      - work/pos-receipt-manager-integration-2026-12-03
     paths:
       - "apps/flame-chick-pos/**"
       - "tests/pos-unified-sync-v3.test.mjs"

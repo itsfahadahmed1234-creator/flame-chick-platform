@@ -6,6 +6,7 @@ on:
       - work/production-source-audit
       - work/pos-ui-tweaks-2026-11-29
       - work/flame-hour-pos-staff-override-2026-12-01
+      - work/pos-receipt-manager-integration-2026-12-03
     paths:
       - "supabase/functions/**"
       - "apps/flame-chick-website/js/catalog-v3.js"
