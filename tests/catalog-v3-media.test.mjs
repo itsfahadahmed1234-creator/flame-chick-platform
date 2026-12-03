@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import media from '../apps/flame-chick-admin/catalog-v3-media.js';
+import media from '../apps/flame-chick-admin/catalog-media.js';
 
 const ENTITY_ID='11111111-1111-4111-8111-111111111111';
 const USER_ID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -231,26 +231,24 @@ test('media recovery store refuses to clear a different operation',()=>{
   assert.equal(store.read().path,record.path);
 });
 
-test('Catalog V3 wires media through secured catalog commands, not direct table writes',async()=>{
-  const source=await readFile(new URL('../apps/flame-chick-admin/catalog-v3-admin.js',import.meta.url),'utf8');
+test('Primary Menu editor uses the shared secure catalog media service',async()=>{
+  const source=await readFile(new URL('../apps/flame-chick-admin/primary-catalog-admin.js',import.meta.url),'utf8');
   const app=await readFile(new URL('../apps/flame-chick-admin/app.js',import.meta.url),'utf8');
   const html=await readFile(new URL('../apps/flame-chick-admin/index.html',import.meta.url),'utf8');
   assert.match(source,/mediaEditor\('products'/);
   assert.match(source,/mediaEditor\('categories'/);
   assert.match(source,/mediaEditor\('deals'/);
   assert.match(source,/write\(mediaAction\(kind\),payload\)/);
-  assert.match(source,/Check and resume image operation/);
-  assert.match(source,/data-media-resume-upload/);
   assert.match(source,/resumePendingUpload/);
   assert.match(source,/committed_unverified/);
   assert.match(source,/getPendingMutation/);
   assert.match(source,/No Storage object was deleted/);
-  assert.match(source,/unpublished catalog draft only/);
-  assert.match(source,/does not yet display category artwork/);
   assert.doesNotMatch(source,/\/rest\/v1\/|\.from\(['"]storage['"]\)/);
-  assert.match(app,/catalogV3MediaOptions/);
+  assert.match(app,/catalogMediaOptions/);
   assert.match(app,/catalog-media-pending/);
-  assert.equal((html.match(/catalog-v3-admin\.js/g)||[]).length,1);
-  assert.ok(html.indexOf('connection-helpers.js')<html.indexOf('catalog-v3-media.js'));
-  assert.ok(html.indexOf('catalog-v3-media.js')<html.indexOf('catalog-v3-admin.js'));
+  assert.equal((html.match(/catalog-media\.js/g)||[]).length,1);
+  assert.equal((html.match(/primary-catalog-admin\.js/g)||[]).length,1);
+  assert.equal((html.match(/catalog-v3-admin\.js/g)||[]).length,0);
+  assert.ok(html.indexOf('connection-helpers.js')<html.indexOf('catalog-media.js'));
+  assert.ok(html.indexOf('catalog-media.js')<html.indexOf('primary-catalog-admin.js'));
 });

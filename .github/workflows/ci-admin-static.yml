@@ -5,6 +5,7 @@ on:
     branches:
       - work/production-source-audit
       - cloudflare/admin-production
+      - work/admin-menu-simplification-2026-12-01
       - work/admin-draft-preview-api-scope
       - work/admin-draft-preview-origin
       - fix/staff-invitation-recovery-messages
@@ -71,12 +72,12 @@ jobs:
         run: |
           node --check apps/flame-chick-admin/app.js
           node --check apps/flame-chick-admin/connection-helpers.js
-          node --check apps/flame-chick-admin/catalog-v3-media.js
+          node --check apps/flame-chick-admin/catalog-media.js
           node --check supabase/functions/flame-chick-staff-admin/dashboard-actions.mjs
           node --check supabase/functions/flame-chick-staff-admin/website-draft-preview-actions.mjs
-          node --check apps/flame-chick-admin/catalog-v3-admin.js
+          node --check scripts/lib/catalog-v3-admin.js
           node --check apps/flame-chick-admin/primary-catalog-admin.js
-          node --check apps/flame-chick-admin/catalog-v3-importer.js
+          node --check scripts/lib/catalog-v3-importer.js
           node --check apps/flame-chick-admin/accept-invitation.js
           node --test tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/website-draft-preview-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
 
@@ -88,21 +89,18 @@ jobs:
           const admin = readFileSync(root + "index.html", "utf8");
           const invite = readFileSync(root + "accept-invitation.html", "utf8");
           const inviteJs = readFileSync(root + "accept-invitation.js", "utf8");
-          const adminDraft = readFileSync(root + "flame-chick-published-menu-2026-11-23.v3-draft.json", "utf8");
-          const sourceDraft = readFileSync("ops/catalog-drafts/flame-chick-published-menu-2026-11-23.v3-draft.json", "utf8");
-          if (adminDraft !== sourceDraft) throw new Error("Admin menu draft asset differs from the authoritative review draft.");
-          for (const file of ["config.js", "app.js", "connection-helpers.js", "catalog-v3-media.js", "primary-catalog-admin.js", "catalog-v3-admin.js", "catalog-v3-importer.js", "flame-chick-published-menu-2026-11-23.v3-draft.json", "catalog-v3-admin.css", "styles.css", "assets/flame-chick-mark.svg", "accept-invitation.html", "accept-invitation.js"]) {
+          for (const file of ["config.js", "app.js", "connection-helpers.js", "catalog-media.js", "primary-catalog-admin.js", "primary-catalog-admin.css", "styles.css", "assets/flame-chick-mark.svg", "accept-invitation.html", "accept-invitation.js"]) {
             if (!existsSync(root + file)) throw new Error("Missing Admin asset: " + file);
           }
+          for (const file of ["catalog-v3-admin.js", "catalog-v3-importer.js", "catalog-v3-admin.css", "catalog-v3-media.js", "flame-chick-published-menu-2026-11-23.v3-draft.json"]) {
+            if (existsSync(root + file)) throw new Error("Obsolete V3 authoring asset remains in public Admin root: " + file);
+          }
           if (!admin.includes('href="accept-invitation.html"')) throw new Error("Admin sign-in does not link to invitation acceptance.");
-          if (!admin.includes('data-page="catalog-v3"')) throw new Error("Catalog V3 navigation entry is missing.");
-          if (!admin.includes('id="page-catalog-v3"')) throw new Error("Catalog V3 page root is missing.");
-          if (!admin.includes('src="primary-catalog-admin.js"')) throw new Error("Primary catalog editor module is not linked.");
-          if (!admin.includes('src="catalog-v3-admin.js"')) throw new Error("Catalog V3 authoring module is not linked.");
-          if ((admin.match(/src="catalog-v3-media.js"/g) || []).length !== 1) throw new Error("Catalog V3 media module must be linked exactly once.");
-          if (!(admin.indexOf('src="connection-helpers.js"') < admin.indexOf('src="catalog-v3-media.js"') && admin.indexOf('src="catalog-v3-media.js"') < admin.indexOf('src="primary-catalog-admin.js"') && admin.indexOf('src="primary-catalog-admin.js"') < admin.indexOf('src="catalog-v3-admin.js"'))) throw new Error("Admin catalog script order is invalid.");
-          if (!admin.includes('src="catalog-v3-importer.js"')) throw new Error("Catalog V3 importer module is not linked.");
-          if (!admin.includes('href="catalog-v3-admin.css"')) throw new Error("Catalog V3 workspace stylesheet is not linked.");
+          if (admin.includes("Catalog V3 draft") || admin.includes('id="page-catalog-v3"')) throw new Error("Obsolete draft workspace remains linked in Admin.");
+          if (!admin.includes('id="primaryCatalogRoot"')) throw new Error("Primary Menu root is missing.");
+          if ((admin.match(/src="primary-catalog-admin.js"/g) || []).length !== 1) throw new Error("Primary Menu editor must be linked exactly once.");
+          if ((admin.match(/src="catalog-media.js"/g) || []).length !== 1) throw new Error("Shared catalog media service must be linked exactly once.");
+          if (!(admin.indexOf('src="connection-helpers.js"') < admin.indexOf('src="catalog-media.js"') && admin.indexOf('src="catalog-media.js"') < admin.indexOf('src="primary-catalog-admin.js"'))) throw new Error("Admin catalog script order is invalid.");
           if (!invite.includes('src="accept-invitation.js"')) throw new Error("Invitation page script is not linked.");
           if (!inviteJs.includes('action: "accept_invitation"')) throw new Error("Invitation page does not invoke the acceptance action.");
           if (!inviteJs.includes('authRequest("user", "GET"')) throw new Error("Invitation page does not verify the authenticated user.");

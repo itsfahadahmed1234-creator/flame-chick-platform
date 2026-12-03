@@ -8,7 +8,7 @@
   <title>Flame Chick | Admin</title>
   <link rel="icon" type="image/svg+xml" href="assets/flame-chick-mark.svg">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="catalog-v3-admin.css">
+  <link rel="stylesheet" href="primary-catalog-admin.css">
 </head>
 <body>
   <section id="authView" class="auth-view">
@@ -46,16 +46,9 @@
       <div class="nav-label">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
         <button class="nav-item" data-page="dashboard" disabled title="Awaiting its secure production API"><span class="nav-icon">◫</span>Dashboard</button>
-        <button class="nav-item" data-page="orders" disabled title="Awaiting its secure production API"><span class="nav-icon">▣</span>Orders</button>
-        <button class="nav-item" data-page="menu" disabled title="Awaiting its secure production API"><span class="nav-icon">▤</span>Menu & products</button>
-        <button class="nav-item" data-page="categories" disabled title="Awaiting its secure production API"><span class="nav-icon">▦</span>Categories</button>
-        <button class="nav-item" data-page="deals" disabled title="Awaiting its secure production API"><span class="nav-icon">✳</span>Deals & offers</button>
-        <button class="nav-item" data-page="modifiers" disabled title="Awaiting its secure production API"><span class="nav-icon">✚</span>Extras, toppings & sauces</button>
+        <button class="nav-item" data-page="menu"><span class="nav-icon">▤</span>Menu</button>
         <button class="nav-item" data-page="delivery"><span class="nav-icon">⌁</span>Delivery areas</button>
         <button class="nav-item active" data-page="staff"><span class="nav-icon">♙</span>Staff & riders</button>
-        <button class="nav-item" data-page="catalog-v3" disabled title="Available to verified Admin and Owner accounts"><span class="nav-icon">▦</span>Catalog V3 draft</button>
-        <button class="nav-item" data-page="media" disabled title="Awaiting its secure production API"><span class="nav-icon">▧</span>Website images</button>
-        <button class="nav-item" data-page="settings" disabled title="Awaiting its secure production API"><span class="nav-icon">⚙</span>Website settings</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="backend-state"><span class="state-dot"></span><div><b>Verifying staff access</b><small>Supabase Auth · Staff Admin API</small></div></div>
@@ -116,13 +109,6 @@
         <article class="surface recent-card dashboard-recent-card"><div class="surface-head"><div><h3>Recent orders</h3><p class="muted">Newest first · latest 8</p></div><span class="small-label">LIVE BRANCH DATA</span></div><div class="table-wrap"><table><thead><tr><th>ORDER ID</th><th>CUSTOMER</th><th>FULFILMENT</th><th>TOTAL</th><th>STATUS</th><th>TIME</th></tr></thead><tbody id="recentOrders"><tr><td colspan="6" class="empty-cell">Loading recent orders…</td></tr></tbody></table></div></article>
         <p class="data-note">Figures are calculated from actual branch orders. Order value excludes cancelled/rejected orders and is not a payment-settlement report.</p>
       </section>
-      <section class="page" id="page-orders" hidden>
-        <div class="page-intro"><div><h2>Orders</h2><p class="muted">Review customer orders and their current operational status.</p></div></div>
-        <div class="toolbar"><input id="orderSearch" class="search-input" type="search" placeholder="Search order number or customer…"><select id="orderStatusFilter"><option value="">All statuses</option><option value="new">New</option><option value="accepted">Accepted</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="out_for_delivery">On delivery</option><option value="delivered">Delivered</option><option value="collected">Collected</option><option value="served">Served</option><option value="completed">Completed</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option></select></div>
-        <div class="surface"><div class="table-wrap"><table><thead><tr><th>ORDER</th><th>PLACED</th><th>FULFILMENT</th><th>SOURCE</th><th>STATUS</th><th>PAYMENT</th><th class="right">TOTAL</th></tr></thead><tbody id="ordersTable"><tr><td colspan="7" class="empty-cell">Loading orders…</td></tr></tbody></table></div></div>
-        <p class="data-note">Order status changes remain in the POS workflow for now. This admin view is read-only and does not bypass the secured order API.</p>
-      </section>
-
       <section class="page" id="page-menu" hidden>
         <div id="primaryCatalogRoot">
           <div class="surface empty-state">The secure primary catalog editor loads after Admin/Owner verification.</div>
@@ -145,10 +131,6 @@
         <div id="areasList" class="area-list"><div class="surface empty-state">Loading delivery areas…</div></div>
       </section>
 
-      <section class="page" id="page-catalog-v3" hidden>
-        <div id="catalogV3Root"><div class="surface empty-state">Catalog V3 workspace will load after secure Admin verification.</div></div>
-      </section>
-
       <section class="page" id="page-staff" hidden>
         <div class="page-intro"><div><h2>Staff & riders</h2><p class="muted">Invite the team and choose their role. Branch-based roles are automatically assigned to Main.</p></div><button class="btn btn-primary" id="inviteStaffButton">＋ Add team member</button></div>
         <div id="staffPageNote" class="data-note">Loading secured staff records…</div>
@@ -161,31 +143,6 @@
         <div class="staff-audit-wrap"><div class="section-head"><div><h3>Recent staff activity</h3><p class="muted">Role assignments, deactivations and invitation actions.</p></div></div><div id="staffAudit" class="staff-audit-list"><div class="empty-state">No staff activity loaded.</div></div></div>
       </section>
 
-      <section class="page" id="page-settings" hidden>
-        <div class="page-intro"><div><h2>Website settings</h2><p class="muted">Update the public Flame Chick contact information and footer details.</p></div></div>
-        <form id="settingsForm" class="surface settings-form">
-          <div class="surface-head"><div><h3>Restaurant information</h3><p class="muted">These details are published on the public website.</p></div></div>
-          <div class="form-grid">
-            <label>Restaurant name<input id="settingRestaurantName" name="restaurant_name" maxlength="120" required></label>
-            <label>WhatsApp display number<input id="settingPhoneDisplay" name="wa_phone_display" maxlength="50"></label>
-            <label>WhatsApp number<input id="settingPhone" name="wa_phone" inputmode="numeric" maxlength="20"></label>
-            <label class="full-field">Restaurant address<input id="settingAddress" name="address" maxlength="250"></label>
-            <label class="full-field">Footer text<input id="settingFooter" name="footer_text_en" maxlength="250"></label>
-          </div>
-          <div class="dialog-actions"><button type="submit" class="btn btn-primary">Save website settings</button></div>
-          <p class="data-note">Website settings are saved to Supabase and are applied when the public website refreshes its catalog.</p>
-        </form>
-      </section>
-
-      <section class="page" id="page-media" hidden>
-        <div class="page-intro"><div><h2>Website images</h2><p class="muted">Manage pictures on the public Flame Chick website. Changes publish through the existing catalog settings.</p></div></div>
-        <div class="media-guidance"><b>Image guidelines</b><span>JPG, PNG or WebP · maximum 5 MB. Use wide images for hero and slider positions. Current and previous images are retained so a change can be restored.</span></div>
-        <div class="media-section-head"><div><h3>Landing page & About images</h3><p class="muted">Replace the landing hero, fulfilment gate, About gallery and menu hero fallback.</p></div></div>
-        <div id="siteMediaGrid" class="site-media-grid"><div class="surface empty-state">Loading website image settings…</div></div>
-        <div class="media-section-head slider-section-head"><div><h3>Menu hero slider</h3><p class="muted">Add, replace, reorder, enable or remove promotional banners above the menu.</p></div><label class="btn btn-primary media-add-label">＋ Add slider image<input type="file" id="addSliderImage" accept="image/jpeg,image/png,image/webp" hidden></label></div>
-        <div id="sliderManager" class="slider-manager"><div class="surface empty-state">Loading slider settings…</div></div>
-        <p class="data-note">Uploads use the secured Flame Chick Storage library. The website reads these published image settings from Supabase.</p>
-      </section>
       <footer class="app-footer"><span>Flame Chick Admin</span><span>Protected by Supabase Auth & database policies</span></footer>
     </main>
   </div>
@@ -214,11 +171,9 @@
   </dialog>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
   <script src="config.js"></script>
-  <script src="catalog-v3-importer.js"></script>
   <script src="connection-helpers.js"></script>
-  <script src="catalog-v3-media.js"></script>
+  <script src="catalog-media.js"></script>
   <script src="primary-catalog-admin.js"></script>
-  <script src="catalog-v3-admin.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

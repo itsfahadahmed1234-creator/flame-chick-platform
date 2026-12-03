@@ -1,3 +1,29 @@
+# CURRENT EXECUTION CHECKPOINT — 2026-12-03 — SIMPLIFIED ADMIN MENU + BURGER CHOICES
+
+**Controlling direction:** Continue the existing Flame Chick platform. Keep one straightforward Admin Menu workspace for Products, Categories/Subcategories, Deals and Extras/Modifiers. Do not reconstruct the platform or create a second menu editor.
+
+- Focused handoff: [docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md](docs/handoffs/2026-12-03-admin-menu-simplification-ci-fix.md).
+- Review PR: [#28 — Simplify Flame Chick Admin menu and retire V3 draft workspace](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/28).
+- Work branch: `work/admin-menu-simplification-2026-12-01`.
+- Production base: `cloudflare/admin-production`, merge base `df37ec17ab2fd09c7fae006893bf3eba87c8cf9b`.
+- Burger-choice source change: `2924ad69105348ba28cc7211a85894bb56eb6239`.
+- Burger-choice regression-test change / CI-green PR head: `20260c37686dd54aff927725d66d661e63dafa23`.
+- Follow-up handoff documentation commit: `47c02cb7484531ee4bbf84ed246dee53e5a1e6a9`. A subsequent checkpoint-only update will advance the branch head again.
+- PR #28 remains OPEN + DRAFT. It has not been merged or deployed.
+- Admin Static Checks PR run [#477](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47143115902) passed on the code/test head: **217 tests passed, 0 failed**. JavaScript syntax, Admin static asset/invitation wiring, and POS/Rider inline-script parsing passed.
+- The latest source restores customer-selectable Burger choices inside fixed-price deals. A Burger group may contain multiple approved product variants; customers choose the required Burger slots from the allow-list. The group quantity and deal base price remain fixed, and each allowed choice is mapped as `INCLUDED` with zero surcharge. Non-Burger component groups still require one exact product/variant.
+- New multi-choice Burger choices are limited in the Admin editor to active standalone variants in the active `Chicken Burgers` menu category. Existing saved choices are retained and verified when the deal is reopened/saved. A legacy deal-only `Burger` placeholder is preserved until staff explicitly configure customer-choice options.
+- Website V3 deal presentation/configuration, trusted Order API pricing and POS already have the corresponding allowed-option selection/validation paths. This Admin slice does not change those apps or their pricing logic.
+- Paid upgrades, selection-dependent prices/surcharges and discount/promotion deal types remain disabled. Do not enable them through an Admin UI toggle; they require separate end-to-end Website/Order API/POS pricing design and tests.
+- Manual Admin browser acceptance remains outstanding: create/edit a Burger group, add/remove choices, verify eligible Chicken Burgers variants and repeat rules, then save/reopen and verify choices remain intact.
+- After manual acceptance, compare all six current deal compositions with the authoritative menu specification. Do not invent product choices or alter deal compositions without the source/catalog review.
+- No Production branch, database, catalog record, image/Storage object, publication pointer, Website, POS, Rider, order or payment was changed by this source-only work. No migration, catalog save, publication, merge or deployment occurred.
+- Absolute logging restriction remains: zero use of Supabase Logs Explorer, log-query APIs, Log Ingestion or log drains. Keep Supabase Free. GST remains deferred.
+- Preserve all historical notes below as historical context only. This checkpoint supersedes older conflicting next-step and deal-capability descriptions.
+
+
+---
+
 # CURRENT EXECUTION CHECKPOINT — 2026-11-29 — PRIMARY ADMIN CATALOG EDITOR (ISOLATED REVIEW)
 
 The main Admin Catalog Editor first implementation slice + Admin boot guard is on `work/admin-primary-catalog-editor`, latest verified commit `32e432d85afa1701b9006e8788bf9e5fc474ae85`. Admin Static Checks run [46249375290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46249375290) passed (159 tests, 0 failures). The main Menu & Products, Categories/Subcategories and Deals & Offers navigation now uses the distinct primary catalog editor; Catalog V3 Draft remains separate. Product/category/subcategory and fixed-deal editing use existing authenticated/revisioned catalog commands. The removed legacy product-form event bindings are guarded so they cannot interrupt startup. Switching catalog sections preserves any open unsaved editor; reopening the same section does not force a refresh. Media writes are locked; modifier, drink-option metadata and branch overlays remain follow-up scope. No Production migration/data/Storage write, import/publication, Edge Function or Pages deployment occurred. Production branch and other apps remain unchanged. Read `docs/handoffs/2026-11-29-admin-primary-catalog-editor-continuation.md` for full details and remaining gates.

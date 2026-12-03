@@ -1,71 +1,50 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-
-const adminSource = readFileSync("apps/flame-chick-admin/app.js", "utf8");
-const bootstrapStart = adminSource.indexOf("async function bootstrap()");
-const bootstrapEnd = adminSource.indexOf("\nasync function loadAll()", bootstrapStart);
-const bootstrap = adminSource.slice(bootstrapStart, bootstrapEnd);
-
-test("Admin and Owner bootstrap enables the primary editor and keeps Catalog V3 Draft separate", () => {
-  assert.ok(bootstrapStart >= 0 && bootstrapEnd > bootstrapStart);
-  assert.match(bootstrap, /!\["admin","owner"\]\.includes\(context\.actor_role\)/);
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
-  assert.match(bootstrap, /nav\("dashboard"\)/);
-  assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
-  assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(adminSource, /if\(S\.primaryCatalogMounted&&S\.primaryCatalogWorkspace&&!S\.primaryCatalogWorkspace\.canSwitch\(p\)\)/);
-  assert.match(adminSource, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
-  assert.match(adminSource, /if\(p==="dashboard"\)loadDashboard\(\)\.catch/);
+const app=readFileSync("apps/flame-chick-admin/app.js","utf8");
+const html=readFileSync("apps/flame-chick-admin/index.html","utf8");
+const primary=readFileSync("apps/flame-chick-admin/primary-catalog-admin.js","utf8");
+test("Admin navigation exposes only Dashboard, Menu, Delivery Areas and Staff",()=>{
+ const start=html.indexOf('<nav class="side-nav"'),end=html.indexOf("</nav>",start);
+ assert.ok(start>=0&&end>start);
+ const nav=html.slice(start,end);
+ for(const page of ["dashboard","menu","delivery","staff"])assert.ok(nav.includes('data-page="'+page+'"'),page);
+ for(const page of ["orders","categories","deals","modifiers","catalog-v3","media","settings"])assert.ok(!nav.includes('data-page="'+page+'"'),page);
+ for(const id of ["page-catalog-v3","page-orders","page-settings"])assert.ok(!html.includes('id="'+id+'"'),id);
 });
-
-test("orders, promotional website images and website settings remain gated", () => {
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
-  for (const page of ["orders", "media", "settings"]) {
-    assert.ok(!["dashboard", "staff", "catalog-v3", "delivery", "menu", "categories", "deals", "modifiers"].includes(page), page + " remains disabled");
-  }
+test("Products, Categories, Deals and Extras are internal Menu sections",()=>{
+ assert.ok(html.includes('id="primaryCatalogRoot"'));
+ assert.ok(primary.includes("fcv3-section-tabs")&&primary.includes("section-switch"));
+ for(const section of ["products","categories","deals","modifiers"])assert.ok(primary.includes("'" + section + "'"));
+ assert.ok(app.includes('if(p==="menu")openMenuEditor()'));
+ assert.ok(!html.includes("Catalog V3 draft"));
+ assert.ok(!html.includes('src="catalog-v3-admin.js"'));
+ assert.ok(!html.includes('src="catalog-v3-importer.js"'));
 });
-
-test("main catalog tabs share the primary page root, not the Catalog V3 Draft root", () => {
-  const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
-  assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
-  assert.match(html, /id="primaryCatalogRoot"/);
-  assert.match(html, /id="page-catalog-v3"/);
-  assert.match(html, /data-page="catalog-v3"[^>]*>.*Catalog V3 draft/);
+test("Only verified Admin and Owner accounts can enter the Admin workspace",()=>{
+ const start=app.indexOf("async function bootstrap()"),end=app.indexOf("\nasync function staffApi",start),code=app.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(code.includes('!["admin","owner"].includes(context.actor_role)'));
+ assert.ok(code.includes('const allowed=["dashboard","staff","delivery","menu"].includes(button.dataset.page)'));
+ assert.ok(code.includes('nav("dashboard")'));
 });
-
-test("dashboard reads use the authenticated Staff Admin action", () => {
-  const start = adminSource.indexOf("async function loadDashboard()");
-  const end = adminSource.indexOf("\nfunction percentChange", start);
-  assert.ok(start >= 0 && end > start);
-  const route = adminSource.slice(start, end);
-  assert.match(route, /staffApi\("POST",null,\{action:"dashboard_summary",payload:body\}\)/);
-  assert.doesNotMatch(route, /db\("rpc\//);
+test("Dashboard and Delivery Areas keep their protected API paths",()=>{
+ const start=app.indexOf("async function loadDashboard()"),end=app.indexOf("\nfunction percentChange",start);
+ assert.ok(start>=0&&end>start);
+ assert.ok(app.slice(start,end).includes('staffApi("POST",null,{action:"dashboard_summary",payload:body})'));
+ assert.ok(app.includes('db("rpc/flame_chick_delivery_configuration_command"'));
+ assert.ok(app.includes('deliveryConfigCommand("area_upsert",payload)'));
+ assert.ok(app.includes('deliveryConfigCommand("default_fee_set"'));
 });
-
-test("delivery-area editor refreshes only protected delivery configuration after saving", () => {
-  const editorStart = adminSource.indexOf("function openEditor(");
-  const editorEnd = adminSource.indexOf("\nfunction closeEditor", editorStart);
-  const areaStart = adminSource.indexOf("function editArea(id)");
-  const areaEnd = adminSource.indexOf("\nasync function saveSettings", areaStart);
-  assert.ok(editorStart >= 0 && editorEnd > editorStart);
-  assert.ok(areaStart >= 0 && areaEnd > areaStart);
-  const editor = adminSource.slice(editorStart, editorEnd);
-  const area = adminSource.slice(areaStart, areaEnd);
-  assert.match(editor, /refreshAfterSave=loadAll/);
-  assert.match(editor, /await refreshAfterSave\(\);/);
-  assert.match(area, /deliveryConfigCommand\("area_upsert",payload\)/);
-  assert.match(area, /\},loadDeliveryConfig\);/);
-  assert.doesNotMatch(area, /loadAll/);
-  assert.match(area, /branch_id:S\.branch\.id/);
-  assert.match(area, /delivery_fee:Number\(fd\.get\("fee"\)\)/);
+test("Legacy direct catalog CRUD and website media/settings editors are removed",()=>{
+ for(const fn of ["editProduct(","editCategory(","editSubcategory(","editDeal(","replaceImage(","rollbackImage(","renderSiteMedia(","saveSettings("])assert.ok(!app.includes(fn),fn);
+ for(const table of ["products?","categories?","deals?","restaurant_settings?"])assert.ok(!app.includes('db("'+table),table);
+ assert.ok(app.includes('db("rpc/flame_chick_delivery_configuration_command"'));
 });
-
-test("Extras, toppings and sauces tab is enabled only behind the Admin/Owner bootstrap gate", () => {
-  const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
-  assert.match(bootstrap, /const allowed=\["dashboard","staff","catalog-v3","delivery","menu","categories","deals","modifiers"\]\.includes\(button\.dataset\.page\);/);
-  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
-  assert.match(adminSource, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
-  assert.match(adminSource, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(adminSource, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
+test("Shared dialog remains available for Delivery Area editing",()=>{
+ assert.ok(app.includes('function openEditor(title,eyebrow,html,save,refreshAfterSave=()=>{})'));
+ const start=app.indexOf("function editArea(id)"),end=app.indexOf("\nfunction wire()",start),area=app.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(area.includes('deliveryConfigCommand("area_upsert",payload)'));
+ assert.ok(area.includes('},loadDeliveryConfig);'));
 });

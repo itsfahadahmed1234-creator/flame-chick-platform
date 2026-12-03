@@ -9,7 +9,7 @@ const primary = require("../apps/flame-chick-admin/primary-catalog-admin.js");
 const source = readFileSync("apps/flame-chick-admin/primary-catalog-admin.js", "utf8");
 const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
 const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
-const catalogCss = readFileSync("apps/flame-chick-admin/catalog-v3-admin.css", "utf8");
+const catalogCss = readFileSync("apps/flame-chick-admin/primary-catalog-admin.css", "utf8");
 const adminCss = readFileSync("apps/flame-chick-admin/styles.css", "utf8");
 const drinkBranchMigration = readFileSync("supabase/migrations/20261130032937_flame_chick_admin_drink_branch_commands_v1.sql", "utf8");
 const guidedProductMigration = readFileSync("supabase/migrations/20261201054658_flame_chick_guided_product_types_v1.sql", "utf8");
@@ -45,17 +45,28 @@ test("all Admin popups use opaque backgrounds and bounded scrollable surfaces", 
   assert.ok(html.includes('<dialog id="staffDialog" class="editor-dialog staff-dialog">'));
 });
 
-test("primary catalog module is separate from the Catalog V3 Draft module", () => {
-  assert.equal(typeof primary.createWorkspace, "function");
-  assert.equal(primary.READ.subcategories, "catalog_subcategories_list");
-  assert.equal(primary.WRITE.subcategory, "catalog_subcategory_upsert");
-  assert.doesNotMatch(source, /importPublishedMenuDraft|data-action="import-menu"/);
-  assert.doesNotMatch(source, /FlameChickAdminCatalogV3/);
-  assert.match(source, /FlameChickAdminPrimaryCatalog/);
-  assert.match(html, /id="page-catalog-v3"/);
-  assert.match(html, /src="catalog-v3-admin\.js"/);
+test("Burger choice UI is available only for Burger groups and does not enable surcharge or discount modes", () => {
+  assert.match(source, /data-action="component-choice-add"/);
+  assert.match(source, /data-action="component-choice-remove"/);
+  assert.match(source, /Customers choose from these approved Chicken Burgers/);
+  assert.match(source, /pricing_treatment:'INCLUDED',unit_surcharge:0/);
+  assert.match(source, /Only Burger groups may contain customer-selectable choices/);
+  assert.doesNotMatch(source, /multiple selectable choices\. The fixed-composition primary editor will not rewrite it/);
+  assert.match(source, /Variable-priced deal/);
+  assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
 });
 
+test("Primary Menu editor is the only Admin catalog workspace",()=>{
+ assert.equal(typeof primary.createWorkspace,"function");
+ assert.equal(primary.READ.subcategories,"catalog_subcategories_list");
+ assert.equal(primary.WRITE.subcategory,"catalog_subcategory_upsert");
+ assert.doesNotMatch(source,/importPublishedMenuDraft|data-action="import-menu"|FlameChickAdminCatalogV3/);
+ assert.match(source,/FlameChickAdminPrimaryCatalog/);
+ assert.match(html,/id="primaryCatalogRoot"/);
+ assert.match(html,/src="primary-catalog-admin\.js"/);
+ assert.equal((html.match(/src="primary-catalog-admin\.js"/g)||[]).length,1);
+ assert.doesNotMatch(html,/page-catalog-v3|catalog-v3-admin\.js|catalog-v3-importer\.js/);
+});
 test("product draft keeps its parent/subcategory link and bilingual content", () => {
   const product = primary.normalizeProductDraft({
     id,
@@ -108,7 +119,7 @@ test("deal-only variants may remain NULL-priced, while standalone variants requi
   }), /price is required/i);
 });
 
-test("fixed deal groups accept one exact linked variant and reject multi-choice Burger groups", () => {
+test("fixed deal Burger groups support multiple allowed choices while non-Burger groups stay fixed", () => {
   const fixed = primary.buildFixedComponentGroups([{
     display_name: "Burger",
     quantity: 3,
@@ -119,16 +130,105 @@ test("fixed deal groups accept one exact linked variant and reject multi-choice 
   assert.equal(fixed.groups[0].options.length, 1);
   assert.equal(fixed.groups[0].min_units, 3);
   assert.equal(fixed.groups[0].max_units, 3);
-  assert.throws(() => primary.buildFixedComponentGroups([{
+
+  const selectable = primary.buildFixedComponentGroups([{
     display_name: "Burger",
     quantity: 3,
     allow_repeat_option: true,
     max_units_per_option: 3,
     options: [
       { product_variant_id: variantId },
+      { product_variant_id: "33333333-3333-4333-8333-333333333333" }
+    ]
+  }]);
+  assert.equal(selectable.groups[0].options.length, 2);
+  assert.equal(selectable.groups[0].allow_repeat_option, true);
+  assert.equal(selectable.groups[0].max_units_per_option, 3);
+  assert.deepEqual(selectable.groups[0].options.map(option => option.is_active), [true, true]);
+
+  assert.throws(() => primary.buildFixedComponentGroups([{
+    display_name: "Classic Nuggets",
+    quantity: 2,
+    allow_repeat_option: true,
+    max_units_per_option: 2,
+    options: [
+      { product_variant_id: variantId },
       { product_variant_id: id }
     ]
-  }]), /exactly one fixed product-variant choice/i);
+  }]), /Only Burger groups may contain customer-selectable choices/i);
+});
+
+test("multiple configured Burger choices each receive a fixed INCLUDED zero-surcharge mapping", () => {
+  const firstOptionId = "44444444-4444-4444-8444-444444444444";
+  const secondOptionId = "55555555-5555-4555-8555-555555555555";
+  const detail = {
+    component_groups: [{
+      group: {
+        id,
+        name_en: "Burger",
+        min_units: 2,
+        max_units: 2,
+        allow_repeat_option: true,
+        max_units_per_option: 2,
+        is_active: true
+      },
+      options: [
+        { id: firstOptionId, product_variant_id: variantId, is_active: true },
+        { id: secondOptionId, product_variant_id: "33333333-3333-4333-8333-333333333333", is_active: true }
+      ]
+    }],
+    variants: [{
+      variant: { id: "66666666-6666-4666-8666-666666666666", pricing_mode: "FIXED_BUNDLE", base_price: 999 },
+      allowed_options: []
+    }]
+  };
+  const mapped = primary.buildIncludedMappings(detail);
+  assert.equal(mapped.options.length, 2);
+  assert.deepEqual(mapped.options.map(option => option.component_option_id), [firstOptionId, secondOptionId]);
+  assert.ok(mapped.options.every(option =>
+    option.pricing_treatment === "INCLUDED" &&
+    option.unit_surcharge === 0 &&
+    option.max_quantity_per_deal === 2 &&
+    option.is_active === true
+  ));
+});
+
+test("editing a saved Burger group preserves every active allowed choice and its INCLUDED mapping", () => {
+  const firstOptionId = "44444444-4444-4444-8444-444444444444";
+  const secondOptionId = "55555555-5555-4555-8555-555555555555";
+  const firstProductId = "77777777-7777-4777-8777-777777777777";
+  const secondProductId = "88888888-8888-4888-8888-888888888888";
+  const firstVariantId = "99999999-9999-4999-8999-999999999999";
+  const secondVariantId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const detail = {
+    deal: { id, collection_id: id, title: "Burger Choice Deal", description_en: "", sort_order: 1, is_active: true, is_available: true },
+    component_groups: [{
+      group: { id: variantId, name_en: "Burger", min_units: 2, max_units: 2, allow_repeat_option: true,
+        max_units_per_option: 2, sort_order: 1, is_active: true },
+      options: [
+        { id: firstOptionId, product_id: firstProductId, product_variant_id: firstVariantId, is_active: true },
+        { id: secondOptionId, product_id: secondProductId, product_variant_id: secondVariantId, is_active: true }
+      ]
+    }],
+    variants: [{
+      variant: { id: "66666666-6666-4666-8666-666666666666", pricing_mode: "FIXED_BUNDLE", base_price: 999, is_active: true },
+      allowed_options: [
+        { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", component_option_id: firstOptionId, product_variant_id: firstVariantId,
+          pricing_treatment: "INCLUDED", unit_surcharge: 0, max_quantity_per_deal: 2, is_active: true },
+        { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", component_option_id: secondOptionId, product_variant_id: secondVariantId,
+          pricing_treatment: "INCLUDED", unit_surcharge: 0, max_quantity_per_deal: 2, is_active: true }
+      ]
+    }],
+    schedule_assignments: []
+  };
+  const draft = primary.buildFixedDealEditDraft(detail);
+  assert.equal(draft.components.length, 1);
+  assert.equal(draft.components[0].display_name, "Burger");
+  assert.equal(draft.components[0].quantity, 2);
+  assert.equal(draft.components[0].options.length, 2);
+  assert.deepEqual(draft.components[0].options.map(option => option.product_variant_id), [firstVariantId, secondVariantId]);
+  assert.equal(draft.components[0].allow_repeat_option, true);
+  assert.equal(draft.components[0].max_units_per_option, 2);
 });
 
 test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
@@ -162,6 +262,16 @@ test("deal variant options are mapped as INCLUDED with zero surcharge", () => {
   assert.equal(mapped.options[0].max_quantity_per_deal, 6);
 });
 
+test("Burger choices retain their repeat setting and update dynamically when a component is named Burger", () => {
+  assert.match(source, /data-field="allow_repeat_option"/);
+  assert.match(source, /data-field="max_units_per_option"/);
+  assert.match(source, /data-repeat-option/);
+  assert.match(source, /group\.querySelector\('\[data-field="allow_repeat_option"\]'\)/);
+  assert.match(source, /group\.querySelector\('\[data-field="max_units_per_option"\]'\)/);
+  assert.match(source, /if\(repeatLabel\)repeatLabel\.hidden=!burger/);
+  assert.match(source, /if\(group\.querySelector\('\[data-field="allow_repeat_option"\]'\)\.checked&&\/burger\/i\.test/);
+});
+
 test("primary catalog enables secure image controls for saved products, categories and deals", () => {
   const start = source.indexOf("function mediaEditor(");
   const end = source.indexOf("function currentMediaRecord(", start);
@@ -172,7 +282,7 @@ test("primary catalog enables secure image controls for saved products, categori
   assert.ok(editor.includes('data-media-action="remove"'));
   assert.ok(editor.includes('accept="image/jpeg,image/png,image/webp"'));
   assert.doesNotMatch(editor, /Image upload, replacement, restore and removal are locked/);
-  assert.ok(app.includes("const mediaOptions=catalogV3MediaOptions();"));
+  assert.ok(app.includes("const mediaOptions=catalogMediaOptions();"));
   assert.doesNotMatch(app, /mediaOptions\.recoveryStore=null/);
   assert.ok(app.includes("createRecoveryStore("));
 });
@@ -205,42 +315,37 @@ test("popup Close and Escape remain available independently of saving guards", (
   assert.ok(close >= 0 && blocked > close);
   assert.ok(source.includes("event.key==='Escape'&&s.editor"));
 });
-test("Menu, Categories, Deals and Modifiers route through the primary editor; Catalog V3 stays separate", () => {
-  assert.match(app, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
-  assert.match(app, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(app, /const pageId=primaryCatalogPages\.includes\(p\)\?"menu":p/);
-  assert.doesNotMatch(app, /drinks:"Drinks & volumes"|data-page="drinks"/);
-  assert.doesNotMatch(html, /data-page="drinks"|Drinks & volumes/);
-  assert.match(app, /if\(p==="catalog-v3"\)openCatalogV3\(\)/);
-  assert.match(app, /openPrimaryCatalog\(page\)/);
+test("Menu is one sidebar destination with four internal sections",()=>{
+ assert.ok(app.includes('if(p==="menu")openMenuEditor()'));
+ assert.ok(app.includes('async function openMenuEditor()'));
+ assert.ok(app.includes('menuWorkspace.mount(root,catalogRequest,mediaOptions,"products")'));
+ assert.ok(source.includes("fcv3-section-tabs")&&source.includes("section-switch"));
+ for(const section of ["products","categories","deals","modifiers"])assert.ok(source.includes("'" + section + "'"));
+ assert.ok(!app.includes("openCatalogV3"));
+ assert.ok(!app.includes("catalog-v3"));
+ assert.ok(!app.includes("primaryCatalogPages"));
+ for(const page of ["categories","deals","modifiers"])assert.ok(!html.includes('data-page="'+page+'"'));
 });
-
 test("primary editor contains no direct PostgREST table CRUD or publication actions", () => {
   assert.doesNotMatch(source, /\bdb\s*\(/);
   assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
   assert.match(source, /not automatically live/);
   assert.match(source, /request\(action,payload,true\)/);
-  assert.match(app, /expected_revision:S\.catalogV3Revision/);
+  assert.match(app, /expected_revision:S\.catalogRevision/);
   assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
   assert.match(app, /pendingCatalogStore\.write\(record\)/);
 });
 
-test("Admin boot does not require removed legacy catalog form controls", () => {
-  const start = app.indexOf("function wire()");
-  const end = app.indexOf("\nasync function init()", start);
-  assert.ok(start >= 0 && end > start);
-  const wire = app.slice(start, end);
-  for (const id of ["productSearch", "productCategoryFilter", "productStateFilter", "addProductButton", "addCategoryButton", "addSubcategoryButton", "addDealButton"]) {
-    assert.match(wire, new RegExp("const " + id + "=\\$\\(\"" + id + "\"\\);if\\(" + id + "\\)"));
-  }
+test("Legacy direct-REST catalog controls and editors are absent",()=>{
+ for(const name of ["editProduct(","editCategory(","editSubcategory(","editDeal(","renderProducts(","renderCategories(","renderDeals("])assert.ok(!app.includes(name),name);
+ assert.doesNotMatch(app,/db\("(?:products|categories|subcategories|deals|product_variants)\?/);
 });
-
-test("open catalog editors prevent navigation before the active Admin page changes", () => {
-  assert.match(source, /canSwitch:\(page\)=>!s\.editor\|\|normalizePrimaryCatalogSection\(page\)===s\.page/);
-  assert.match(source, /if\(section===s\.page\)return false/);
-  assert.match(app, /if\(S\.primaryCatalogMounted&&S\.primaryCatalogWorkspace&&!S\.primaryCatalogWorkspace\.canSwitch\(p\)\)/);
-  assert.ok(app.indexOf("!S.primaryCatalogWorkspace.canSwitch(p)") < app.indexOf('document.querySelectorAll(".nav-item").forEach'));
-  assert.match(app, /const changed=S\.primaryCatalogWorkspace\.showPage\(root,page\);\s*if\(changed\)await S\.primaryCatalogWorkspace\.refresh\(\)/);
+test("Open product editors block leaving Menu without discarding unsaved changes",()=>{
+ assert.match(source,/canSwitch:\(page\)=>!s\.editor\|\|normalizePrimaryCatalogSection\(page\)===s\.page/);
+ assert.match(source,/if\(section===s\.page\)return false/);
+ assert.ok(app.includes('menuWorkspace.canSwitch(p==="menu"?"products":p)'));
+ assert.ok(app.indexOf("menuWorkspace.canSwitch")<app.indexOf('document.querySelectorAll(".nav-item").forEach'));
+ assert.ok(app.includes('menuWorkspace.mount(root,catalogRequest,mediaOptions,"products")'));
 });
 test("modifier group definitions preserve Flame Chick selection and option pricing rules", () => {
   const group = primary.normalizeModifierGroupDraft({
@@ -401,17 +506,14 @@ test("modifier actions map to the existing finite authenticated RPC command allo
   }).rpc, "flame_chick_catalog_modifier_assignment_upsert");
 });
 
-test("modifier workspace is separately routed from the Products and Catalog V3 Draft pages", () => {
-  assert.match(app, /modifiers:"Extras, toppings & sauces"/);
-  assert.match(app, /const primaryCatalogPages=\["menu","categories","deals","modifiers"\]/);
-  assert.match(app, /if\(primaryCatalogPages\.includes\(p\)\)openPrimaryCatalog\(p\)/);
-  assert.match(html, /data-page="modifiers"[^>]*>.*Extras, toppings & sauces/);
-  assert.match(source, /page==='modifiers'/);
-  assert.match(source, /function normalizePrimaryCatalogSection\(page\)/);
-  assert.match(source, /if\(page==='menu'\)return 'products'/);
-  assert.match(source, /s\.page=section/);
+test("Extras is an in-page Menu section, not a sidebar destination",()=>{
+ assert.ok(!html.includes('data-page="modifiers"'));
+ assert.ok(source.includes("fcv3-section-tabs")&&source.includes("section-switch"));
+ assert.ok(source.includes("page==='modifiers'"));
+ assert.ok(source.includes("function normalizePrimaryCatalogSection(page)"));
+ assert.ok(source.includes("if(page==='menu')return 'products'"));
+ assert.ok(source.includes("s.page=section"));
 });
-
 test("modifier group definition preserves standalone-only choice and does not write to generic tables", () => {
   const sourceStart = source.indexOf("function normalizeModifierGroupDraft");
   const sourceEnd = source.indexOf("function verifyModifierGroupReadback", sourceStart);
@@ -842,7 +944,8 @@ test("product and time-limited deal wizard formats are explicit and unsupported 
   assert.match(source, /What type of deal are you adding\?/);
   assert.match(source, /data-action="deal-kind-select"/);
   assert.match(source, /TIME_LIMITED_BUNDLE/);
-  assert.match(source, /Customer-choice deal/);
+  assert.match(source, /Variable-priced deal/);
+  assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
   assert.match(source, /Discount \/ promotion/);
   assert.match(source, /disabled aria-disabled="true"/);
 });
