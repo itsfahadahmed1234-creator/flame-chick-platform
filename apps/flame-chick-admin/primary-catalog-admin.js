@@ -1259,11 +1259,17 @@
     function componentForm(c,index){
       const group={...c,options:Array.isArray(c.options)?c.options:[]},burger=/burger/i.test(String(c.display_name||''));
       if(group.options.length>1&&!burger)throw Error('Only Burger groups may contain customer-selectable choices.');
+      const quantity=Number(group.quantity)||1,repeat=typeof group.allow_repeat_option==='boolean'?group.allow_repeat_option:quantity>1;
+      const maxPer=group.max_units_per_option==null?(burger&&repeat?quantity:''):group.max_units_per_option;
       const choiceRows=(group.options.length?group.options:[{}]).map((option,optionIndex)=>componentChoiceForm(option,group,optionIndex)).join('');
       return '<article class="fcv3-component-row" data-component-group data-group-index="'+index+'">'+
         (group.group_id?'<input type="hidden" data-field="group_id" value="'+esc(group.group_id)+'">':'')+
         '<div class="fcv3-component-grid"><label>Included item label<input data-field="display_name" maxlength="120" required value="'+esc(group.display_name)+'"></label>'+
-        '<label>Fixed quantity<input data-field="quantity" type="number" min="1" max="100" step="1" required value="'+esc(group.quantity||1)+'"></label></div>'+
+        '<label>Fixed quantity<input data-field="quantity" type="number" min="1" max="100" step="1" required value="'+esc(quantity)+'"></label></div>'+
+        (burger?'<label class="fcv3-check"><input type="checkbox" data-field="allow_repeat_option"'+(repeat?' checked':'')+'> Allow the same burger more than once</label>'+
+          '<input type="number" data-field="max_units_per_option" min="1" max="'+esc(quantity)+'" value="'+esc(maxPer||'')+'"'+(repeat?'':' disabled')+' hidden>':
+          '<input type="checkbox" data-field="allow_repeat_option"'+(repeat?' checked':'')+' hidden>'+
+          '<input type="number" data-field="max_units_per_option" value="'+esc(maxPer)+'"'+(repeat?'':' disabled')+' hidden>')+
         '<div class="fcv3-choice-list">'+choiceRows+'</div>'+
         (burger?'<div class="fcv3-choice-actions"><button type="button" class="fcv3-button" data-action="component-choice-add">+ Add burger choice</button><small>Customers can choose each required burger from the configured list. Choices are included at no extra charge.</small></div>':'')+
         '<button type="button" class="fcv3-button fcv3-danger" data-action="component-remove">Remove component group</button></article>';
@@ -1303,10 +1309,14 @@
         const quantity=Number(group.querySelector('[data-field="quantity"]').value);
         const displayName=group.querySelector('[data-field="display_name"]').value;
         const burger=/burger/i.test(displayName);
+        const repeatControl=group.querySelector('[data-field="allow_repeat_option]');
+        const repeat=burger?!!(repeatControl&&repeatControl.checked):quantity>1;
+        const maxControl=group.querySelector('[data-field="max_units_per_option]');
+        const maxPer=repeat&&maxControl&&maxControl.value!==''?Number(maxControl.value):(repeat&&!burger&&maxControl?null:repeat?quantity:null);
         if(validate&&(!choices.length||(!burger&&choices.length!==1)))
           throw Error(burger?'Add at least one Burger choice.':'Every non-Burger component must contain exactly one fixed product variant.');
         return {group_id:group.querySelector('[data-field="group_id"]')?.value||null,display_name:displayName,
-          quantity,allow_repeat_option:quantity>1,max_units_per_option:quantity>1?quantity:null,
+          quantity,allow_repeat_option:repeat,max_units_per_option:maxPer,
           options:choices.map(row=>({option_id:row.querySelector('[data-field="option_id"]')?.value||null,
             product_id:row.querySelector('[data-field="product_id"]').value,
             product_variant_id:row.querySelector('[data-field="product_variant_id"]').value}))};
@@ -2297,6 +2307,21 @@
         if(event.target.matches('[data-field="is_all_day"]')){const row=event.target.closest('[data-schedule-window]');row.querySelector('[data-field="local_start"]').disabled=event.target.checked;row.querySelector('[data-field="local_end"]').disabled=event.target.checked;}
       };
       el.oninput=event=>{
+        if(event.target.matches('[data-field="display_name"]')){
+          const group=event.target.closest('[data-component-group]');
+          if(group){
+            const burger=/burger/i.test(event.target.value),actions=group.querySelector('.fcv3-choice-actions');
+            if(burger&&!actions){
+              const wrapper=document.createElement('div');wrapper.className='fcv3-choice-actions';
+              const add=document.createElement('button');add.type='button';add.className='fcv3-button';
+              add.dataset.action='component-choice-add';add.textContent='+ Add burger choice';
+              const help=document.createElement('small');help.textContent='Customers can choose each required burger from the configured list. Choices are included at no extra charge.';
+              wrapper.append(add,help);
+              const remove=group.querySelector('[data-action="component-remove"]');
+              group.insertBefore(wrapper,remove||null);
+            }else if(!burger&&actions)actions.remove();
+          }
+        }
         if(event.target.closest('form[data-form]')&&s.error){
           s.error=null;s.notice=null;
           el.querySelector('[data-editor-error]')?.remove();
