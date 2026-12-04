@@ -58,7 +58,9 @@ test("Burger choice UI is available only for Burger groups and does not enable s
 
 test("each completed catalog Save publishes one immutable snapshot after all save commands and read-backs", () => {
   assert.match(source, /mutationCount:0,lastMutationRevision:null/);
-  assert.match(source, /s\.lastMutationRevision=null;const r=await request\(action,payload,true\)/);
+  assert.match(source, /s\.lastMutationRevision=null;const r=await request\(action,payload,true,requestOptions\)/);
+  assert.match(source, /options\.expectedRevision\):options\.expectedRevision:s\.lastMutationRevision/);
+  assert.match(source, /await ensurePendingMediaDraftRevision\(pending\)/);
   assert.match(source, /options\.expectedRevision\):options\.expectedRevision:s\.lastMutationRevision/);
   assert.match(source, /s\.mutationCount\+\+/);
   assert.match(source, /const mutationCountBefore=s\.mutationCount/);
