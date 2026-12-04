@@ -81,7 +81,7 @@ test("approved initial publication is checked only after catalog refresh and pen
   assert.ok(mount.indexOf("await inspectPendingMedia") < mount.indexOf("await publishApprovedInitialBaseline()"));
   assert.match(source, /expectedRevision:decision\.expectedRevision/);
   assert.match(source, /requestId:decision\.requestId/);
-  assert.ok(source.includes("if(s.pendingMedia||(mediaRecoveryStore&&mediaRecoveryStore.read())||(getPendingMutation&&getPendingMutation()))"));
+  assert.ok(source.includes("if(hasUnsafePendingMedia()||(getPendingMutation&&getPendingMutation()))"));
 });
 
 test("primary catalog accepts the Menu navigation alias and normalizes it to Products", () => {
