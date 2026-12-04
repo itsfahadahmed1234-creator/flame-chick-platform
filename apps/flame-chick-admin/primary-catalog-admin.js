@@ -561,7 +561,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,lastMutationRevision:null,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -582,9 +582,9 @@
       }while(cursor);
       return {items,draft_revision:revision};
     }
-    async function write(action,payload){const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;s.mutationCount++;return r;}
+    async function write(action,payload){const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
     async function publishLatestRevision(options={}){
-      const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.revision;
+      const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;
       if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
         throw Error('The current catalog revision could not be verified. No customer Website publication was attempted.');
       const requestOptions={expectedRevision,...(options.requestId?{requestId:options.requestId}:{})};
@@ -698,7 +698,7 @@
       if(!pending.publish_request_id){
         if(typeof createRequestId!=='function')throw Error('A safe publication request ID could not be created.');
         pending.publish_request_id=createRequestId();
-        pending.publish_expected_revision=s.revision;
+        pending.publish_expected_revision=Number.isSafeInteger(pending.draft_revision)?pending.draft_revision:s.lastMutationRevision;
         mediaRecoveryStore.write(pending);
       }
       try{
@@ -738,6 +738,7 @@
         throw error;
       }
       pending.stage='committed_unverified';
+      pending.draft_revision=s.lastMutationRevision;
       try{mediaRecoveryStore.write(pending);}catch{ /* The existing linking marker remains fail-closed if storage is unavailable. */ }
       s.pendingMedia=pending;render();
       await verifyMediaRecord(pending.kind,pending.entity_id,result,pending.path,pending.payload.image_previous_path||null);
