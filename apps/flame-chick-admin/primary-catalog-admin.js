@@ -741,7 +741,7 @@
         throw Error('The idempotent image metadata save did not return its exact draft revision. No Website publication was attempted.');
       pending.draft_revision=result.draft_revision;
       pending.stage='committed_unverified';
-      mediaRecoveryStore.write(pending);
+      writePendingMedia(pending);
       return pending.draft_revision;
     }
     async function publishApprovedInitialBaseline(){
@@ -789,7 +789,7 @@
         pending.publish_request_id=createRequestId();
         pending.publish_expected_revision=exactRevision;
         pending.draft_revision=exactRevision;
-        mediaRecoveryStore.write(pending);
+        writePendingMedia(pending);
       }
       try{
         const publication=await publishLatestRevision({
@@ -799,13 +799,13 @@
         pending.stage='published';
         pending.published_revision=publication.draft_revision;
         pending.publication_number=publication.publication_number;
-        mediaRecoveryStore.write(pending);
+        writePendingMedia(pending);
         return publication;
       }catch(error){
         if(error&&['CATALOG_PUBLISH_VALIDATION_FAILED','CATALOG_REVISION_CONFLICT'].includes(error.code)){
           delete pending.publish_request_id;
           delete pending.publish_expected_revision;
-          mediaRecoveryStore.write(pending);
+          writePendingMedia(pending);
         }
         throw error;
       }
