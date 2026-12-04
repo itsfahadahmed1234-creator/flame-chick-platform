@@ -2,16 +2,14 @@
 
 **Latest controlling user direction (supersedes older preview-related handoffs):** The only customer Website target is the real production site **https://flamechick.pages.dev/**. The user does not want a separate Website, preview deployment, or private draft-preview page used as the intended Admin↔Website workflow. They want catalog changes made in the existing Admin Panel to become visible on that production customer Website.
 
-## Current corrections / status
+## Current production status (verified 2026-12-04)
 
-- PR #30 previously added an Admin top-bar link to `/admin-draft-preview.html`. The user clarified that they do not want a preview workflow. The link is being removed in PR #32, and the Website's private Admin draft-preview route is being removed in a separate Website PR. Do not re-add either.
-- The Website category-artwork PR #31 was closed without merging. Its code never reached the production branch or live customer Website. Do not resurrect that branch; reimplement only if/when needed on the actual production release line.
-- The customer's production Website is `https://flamechick.pages.dev/`. The correct Cloudflare Pages project is `flamechick`; its configured Production branch is `work/website-reliability-phase1-review`. This is the branch to use for the real customer Website, not an alternate URL or another Pages project.
-- Admin production is `https://flamechickadmin.pages.dev/`, project `flamechickadmin`, Production branch `cloudflare/admin-production`.
-- Admin PR #30 merge: `ec075353c85db87b3e79cf4fd53d1caed9f7dc74`; deployed Admin build: `ec802691-8eee-4c32-91bb-04da0e0cde27`. It briefly introduced the unwanted shortcut; PR #32 removes it.
-- Admin source cleanup branch: `work/admin-remove-preview-shortcut-2026-12-04`; PR #32 is the corrective change. Wait for checks and deployment before saying the shortcut is removed from live Admin.
-- Website preview-route removal is a separate corrective task against `work/website-reliability-phase1-review`. Do not leave the private route deployed when the user has said no preview.
-- No production catalog data, publication pointer, product/deal/category values, orders, customer records, or Storage objects were changed in the mistaken preview-link work.
+- The user explicitly requires **one real customer Website only**: `https://flamechick.pages.dev/`. No separate Website, preview deployment, published-catalog preview page, or private Admin draft-preview page is wanted.
+- PR #33 removed both preview pages and their page-only assets/tests, and removed the local preview-site harness from the Website release workflow. It merged into the actual Website Production branch `work/website-reliability-phase1-review` at `afaf675f84181db7db701fc63e616fae9dcb4435`. Cloudflare Pages Production deployment `2486fdc5-16f4-4a06-a3df-29a0005f3f9a` completed queued, initialize, clone, build and deploy successfully. Normal customer alias remains `https://flamechick.pages.dev/`.
+- PR #32 removed the unwanted Admin top-bar preview shortcut and its CSS/test. It merged into `cloudflare/admin-production` at `923565780d1bc75949d4e75cc69f40bb58d36d85`. Admin static checks passed. First Cloudflare initialization timed out; retry of the same commit completed initialization, clone, build and deploy successfully as deployment `374f7740-07bd-41d8-a6a5-a469517d890e`. Normal Admin alias remains `https://flamechickadmin.pages.dev/`.
+- PR #30's preview shortcut release has been superseded and undone by PR #32. Do not reintroduce it. PR #31's category-artwork experiment was closed unmerged and never reached production.
+- Correct production targets: Website Pages project `flamechick`, production branch `work/website-reliability-phase1-review`; Admin Pages project `flamechickadmin`, production branch `cloudflare/admin-production`.
+- These cleanup changes did not alter production catalog rows, publication pointer, product/deal/category values, orders, customers, Storage objects, migrations or Edge Functions. No image has been uploaded and no draft has been published.
 - Do not modify `main`.
 
 ## Essential technical truth: existing catalog publication behavior
