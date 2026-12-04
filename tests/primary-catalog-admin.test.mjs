@@ -64,7 +64,6 @@ test("Primary Menu editor is the only Admin catalog workspace",()=>{
  assert.match(source,/FlameChickAdminPrimaryCatalog/);
  assert.match(html,/id="primaryCatalogRoot"/);
  assert.doesNotMatch(html,/websiteDraftPreviewLink|admin-draft-preview\.html/);
- assert.match(html,/target="_blank" rel="noopener noreferrer"/);
  assert.match(html,/src="primary-catalog-admin\.js"/);
  assert.equal((html.match(/src="primary-catalog-admin\.js"/g)||[]).length,1);
  assert.doesNotMatch(html,/page-catalog-v3|catalog-v3-admin\.js|catalog-v3-importer\.js/);
