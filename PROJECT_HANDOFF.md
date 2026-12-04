@@ -5803,3 +5803,12 @@ See `docs/handoffs/2026-11-27-cloudflare-pos-hosting-continuation.md` for the de
 See `docs/handoffs/2026-12-03-pos-receipt-manager-integration.md` for the detailed implementation, verification and release record. PR [#29](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/29) was squash-merged into `release/pos-rider-delivery-optimization-2026-11-28` as `b4f0e92e1de95aa60639bf5b69e352942246958d`. The existing POS Worker is now deployed as **v19**, version ID `cbc4ec87-650e-4d56-acfe-6c1517340dab`, with **100% production traffic**. Deployment ID: `5be0741c-46b1-4ce3-9cb9-a524d863ea1d`. Production POS URL remains https://flamechickpos.itsfahadahmed1234.workers.dev.
 
 The receipt-confirmation and Manager Flame Hour changes passed their POS/Edge checks and the production Worker deployment workflow. Rider, order API and website deployments were not changed. No Production orders/payments, migrations or database writes were created. The prohibition on Supabase log queries and all log facilities remains absolute. Physical printer acceptance of the new receipt-confirmation flow is still outstanding.
+
+
+## CURRENT TWEAK — POS favicon 404 (2026-12-04)
+
+The user reported a harmless browser-console 404 for `/favicon.ico`. The POS HTML currently has no explicit favicon link, and the root favicon path is absent. The selected existing asset is `/assets/flame-chick-receipt-mark.svg`.
+
+**Pending tweak for the next planned POS code deployment:** add an explicit favicon link to that SVG, verify the built asset path and that the browser stops receiving a favicon 404. Bundle this with the next planned POS release; **do not deploy separately for this cosmetic fix**.
+
+Detailed record: `docs/handoffs/2026-12-04-pos-favicon-cleanup.md`. This is documentation only; implementation and deployment remain pending. Continue on `release/pos-rider-delivery-optimization-2026-11-28`; do not modify GitHub `main`. The absolute Supabase logging prohibition remains in force.
