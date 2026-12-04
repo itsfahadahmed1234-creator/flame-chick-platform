@@ -6,6 +6,7 @@ on:
       - work/production-source-audit
       - work/website-parallel-development
       - work/website-reliability-phase1-review
+      - work/website-remove-private-draft-preview-2026-12-04
       - work/website-product-schedule-production-release
     paths:
       - "apps/flame-chick-website/**"
