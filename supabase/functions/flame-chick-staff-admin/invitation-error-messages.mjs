@@ -22,6 +22,9 @@ export function staffRpcErrorMessage(code, details = null) {
     const issues = messages.length ? messages.join(" ") : "The saved catalog did not pass its publication checks.";
     return "Your changes were saved, but were not published to the customer Website. Fix these catalog issues, then save again: " + issues;
   }
+  if (code === "CATALOG_REVISION_CONFLICT") {
+    return "Your changes were saved, but another Admin changed the catalog before publication. The customer Website remains on its previous version. Refresh the Menu and save again to publish the latest revision.";
+  }
   return STAFF_RPC_ERROR_MESSAGES[code] ??
     (code === "STAFF_COMMAND_FAILED"
       ? "Your staff action was not accepted."
