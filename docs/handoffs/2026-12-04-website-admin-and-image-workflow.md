@@ -48,22 +48,38 @@ The simplified Admin Menu workspace saves changes to the revisioned unpublished 
 - no service-role key in browser;
 - no unauthenticated publish action.
 
-### Approved rule and implementation in progress
+### Approved rule and released implementation
 
 The user decided on 2026-12-04: **pressing Save in Admin must make the saved change live on the real customer Website immediately.** No separate Publish button, alternate site or preview page is wanted.
 
-The current implementation is on `work/admin-save-auto-publish-2026-12-04`:
-- Each Save completes all related catalog writes and verifies associated product/deal/schedule/modifier/availability read-backs before publishing.
-- Only after the complete Save succeeds does Admin call the existing authenticated `catalog_publish` action once, pinned to the exact resulting draft revision and a unique idempotency request ID.
-- The database publisher validates the full catalog and creates the immutable V3 snapshot before atomically switching the current publication pointer. The customer Website receives the new snapshot on its next load; ordinary menu updates do not require a Website redeploy.
-- A failed sub-write/read-back stops before the publisher. A publication validation error or concurrent revision conflict leaves the previous customer publication live and returns an explicit Admin error that says the draft was saved but the Website was not updated. Correct the issue and save again.
-- Product media upload, replace, restore and remove-reference operations publish only after Storage and exact catalog metadata read-back have succeeded. Interrupted image publication persists the exact publisher request ID and revision for idempotent recovery.
-- Rollback remains unavailable through the Admin Menu editor. There is no browser direct PostgREST CRUD and no service-role secret in the browser.
-- The now-unused Staff Admin Website draft-preview read action and the corresponding Website CORS exception are removed.
+**PR #35 is merged and released.** The Admin save path:
+- Completes all related catalog writes and exact read-backs before publishing.
+- Calls the authenticated `catalog_publish` action once, pinned to the exact resulting draft revision and a unique request ID.
+- Uses the existing full-catalog validator, immutable V3 snapshot compiler and atomic publication pointer update.
+- Reports validation/concurrent-revision failures clearly; the previous customer publication remains live when publishing is rejected.
+- Publishes image upload/replace/restore/remove-reference operations only after Storage and exact metadata read-back have succeeded.
+- Persists idempotency identity and exact revision for interrupted media operations.
+- Does not expose rollback, browser direct PostgREST CRUD or service-role credentials.
 
-Current source branch: `work/admin-save-auto-publish-2026-12-04`, PR #35. Admin static checks pass on PR head `bcfc5b28633033ff8f4efcfe30a19f76e361bc9b`; Staff Admin Deno/type/contract tests passed on the Edge Function source. The updated `flame-chick-staff-admin` Edge Function has already been deployed to Production as v21 ACTIVE with `verify_jwt=true`. Its authenticated finite action gateway now accepts `catalog_publish` and the retired draft-preview action/CORS exception were removed. Admin Pages UI has not yet been merged or deployed; release it only after the first-publish baseline is approved.
+**Release state (2026-12-04):**
+- PR #35 merged to Admin Production at `af483a9a691358fdae2b7b64d04552e0a33e04f6`; Cloudflare Pages deployment `55fe6778-f0e2-4a6b-89cf-b9ab6f9faece` succeeded.
+- Staff Admin Edge Function v21 is ACTIVE with JWT verification enabled and supports the finite authenticated publisher command.
+- PR #36 merged at `168d670883a5ec6cd3be89b0cd7bb27c59d0171d`; Admin static checks passed and Cloudflare Pages production deployment `88bf86af-870b-41c8-bdf3-5b8899c08b77` succeeded from that exact commit.
+- Production Admin alias remains `https://flamechickadmin.pages.dev/`.
 
-**Initial publication approval gate (important):** read-only Production check on 2026-12-04 shows current Admin draft revision **122**, current customer Website publication **#2 / revision 92**, and draft validation is valid with zero errors. The next successful Save after the new Admin UI is released will publish all content in the current valid revision 122—not just the field most recently edited—because publication compiles the complete catalog snapshot. No publisher call has been made. Ask the user to confirm that this full revision-122 baseline should become the customer Website starting point before merging/deploying the UI. Do not use a Save click as a test. Once the initial baseline is approved and published through the normal Admin Save path, subsequent successful Saves publish immediately. No catalog data, publication pointers, Storage objects, orders or customer data have been changed by this implementation.
+### One-time initial publication bootstrap
+
+The user approved the complete draft revision **122** as the initial customer Website baseline. The signed-in Admin/Owner Menu workspace now runs a one-time guarded bootstrap:
+- Reads current publication history through the authenticated Staff Admin command API.
+- Publishes only if the draft is exactly revision 122 and the current Website is exactly publication #2 / revision 92 with the verified publication UUID and snapshot hash.
+- Requires no pending catalog mutation or media-recovery operation.
+- Uses the same JWT-protected `catalog_publish` RPC with exact revision 122 and a fixed idempotency request ID.
+- Makes no product/category/deal edit or draft-row mutation. If any state differs, it fails closed. If revision 122 is already current, it does nothing.
+
+**Latest read-only Production state after deployment:** draft revision **122**; customer Website publication **#2 / revision 92**; validation passes with zero errors. The one-time publisher has not yet run because the new Admin page has not been refreshed and Menu opened in the signed-in Admin browser session. **Next step:** refresh `https://flamechickadmin.pages.dev/`, sign in if required, and open Menu once. That will activate the approved baseline through the authenticated session—no dummy Save or manual edit is needed. Every later successful Save publishes automatically.
+
+No production catalog rows, publication pointer, Storage objects, orders or customer records were modified during either code release. No migration was applied.
+
 ## Image upload: current implementation vs acceptance still outstanding
 
 The existing Admin uploader already supports Product, Category and Deal image fields inside the simplified Menu workspace. Relevant source:
