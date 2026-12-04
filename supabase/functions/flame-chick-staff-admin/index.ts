@@ -1,8 +1,6 @@
 // Flame Chick Staff Admin API — Batch 4.
 import { getStaffInviteRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
 import { buildCatalogRpcCall } from "./catalog-actions.mjs";
-import { buildWebsiteDraftPreviewRpcCall } from "./website-draft-preview-actions.mjs";
-import { CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN } from "./origin-policy.mjs";
 import { buildDashboardRpcCall } from "./dashboard-actions.mjs";
 import { staffRpcErrorMessage } from "./invitation-error-messages.mjs";
 const SUPABASE_URL=(Deno.env.get("SUPABASE_URL")??"").replace(/\/+$/,"");
@@ -39,10 +37,23 @@ function token(req:Request):string{const h=req.headers.get("authorization")??"";
 // validates the user JWT before the handler runs; the command RPC independently
 // derives auth.uid() and checks the active Admin/Owner role. Do not make a second
 // /auth/v1/user round trip here.
+function catalogPublishValidationMessage(detail:unknown):string{
+ const value=typeof detail==="string"?parse(detail):detail;
+ const errors=obj(value)&&Array.isArray(value.errors)?value.errors:[];
+ const messages=errors.slice(0,3).map(item=>{
+  const message=obj(item)?item.message:null;
+  return typeof message==="string"?message.trim().slice(0,180):"";
+ }).filter(Boolean);
+ const issues=messages.length?messages.join(" "):"The catalog failed its publication checks.";
+ return "Your changes were saved, but were not published to the customer Website. Fix the following catalog issues, then save again: "+issues;
+}
 function rpcErr(x:unknown):ApiError{
  const v=obj(x)?x:{};const raw=String(v.message??v.details??"");const code=raw.split(":")[0].trim().match(/^[A-Z0-9_]{3,80}$/)?.[0]??"STAFF_COMMAND_FAILED";
- const status=/FORBIDDEN|DENIED|AUTH_REQUIRED/.test(code)?403:/NOT_FOUND/.test(code)?404:/INVALID|REQUIRED|PROTECTED|CONFLICT|EXPIRED|UNAVAILABLE|ALREADY/.test(code)?400:500;
- return new ApiError(code,status,staffRpcErrorMessage(code));
+ const status=/FORBIDDEN|DENIED|AUTH_REQUIRED/.test(code)?403:/NOT_FOUND/.test(code)?404:/INVALID|REQUIRED|PROTECTED|CONFLICT|EXPIRED|UNAVAILABLE|ALREADY|VALIDATION/.test(code)?400:500;
+ const message=code==="CATALOG_PUBLISH_VALIDATION_FAILED"
+  ?catalogPublishValidationMessage(v.details)
+  :staffRpcErrorMessage(code);
+ return new ApiError(code,status,message);
 }
 async function userRpc(t:string,action:string,payload:Obj={}):Promise<unknown>{
  const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_admin_command",{method:"POST",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+t,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({p_action:action,p_payload:payload}),cache:"no-store"});
@@ -60,15 +71,6 @@ async function catalogAction(t:string,b:Obj):Promise<Obj>{
  }
  return{ok:true,result:await catalogRpc(t,call)};
 }
-async function websiteCatalogPreview(t:string,b:Obj):Promise<Obj>{
- let call:{rpc:string;args:Obj;kind:string};
- try{call=buildWebsiteDraftPreviewRpcCall(b);}catch(e){
-  if(e instanceof Error&&e.name==="WebsiteCatalogPreviewRequestError")throw new ApiError("WEBSITE_PREVIEW_REQUEST_INVALID",400,"The catalog preview request is invalid.");
-  throw e;
- }
- return{ok:true,result:await catalogRpc(t,call)};
-}
-
 async function dashboardSummary(t:string,b:Obj):Promise<Obj>{
  let call:{rpc:string;args:Obj};
  try{call=buildDashboardRpcCall(b);}catch(e){
@@ -118,10 +120,6 @@ async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  if(rawBytes>262144)throw new ApiError("REQUEST_TOO_LARGE",413,"The request is too large.");
  const b=parse(raw);if(!obj(b))throw new ApiError("INVALID_JSON",400,"A valid JSON object is required.");
  const a=String(b.action??"").trim().toLowerCase();
- if(origin===CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN){
-  if(a!=="catalog_preview")throw new ApiError("WEBSITE_PREVIEW_ACTION_FORBIDDEN",403,"The Website origin may only use the read-only catalog preview endpoint.");
-  return await websiteCatalogPreview(t,b);
- }
  if(a.startsWith("catalog_"))return await catalogAction(t,b);
  if(rawBytes>16000)throw new ApiError("REQUEST_TOO_LARGE",413,"The staff request is too large.");
  if(a==="dashboard_summary")return await dashboardSummary(t,b);
@@ -144,7 +142,6 @@ Deno.serve(async(req:Request)=>{
   if(!SUPABASE_URL||!PUBLIC_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff Admin is not configured.");
   if(req.method!=="GET"&&req.method!=="POST")throw new ApiError("METHOD_NOT_ALLOWED",405,"Use GET or POST.");
   const t=token(req);if(!t)throw new ApiError("STAFF_AUTH_REQUIRED",401,"Sign in with your Flame Chick staff account.");
-  if(origin===CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN&&req.method!=="POST")throw new ApiError("WEBSITE_PREVIEW_METHOD_FORBIDDEN",405,"The Website preview supports POST requests only.");
   if(req.method==="GET"){const x=await userRpc(t,"list",{});return response(obj(x)?x:{ok:true,result:x},200,origin);}
   return response(await post(req,t,origin),200,origin);
  }catch(e){return fail(e,origin);}
