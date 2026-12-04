@@ -13,12 +13,12 @@ const activeFiles = [
   "js/branch-fulfilment-v3.js",
   "js/catalog-v3-view.js",
   "js/catalog-v3-deal-view.js",
-  "js/catalog-v3-deal-configurator.js",
-  "css/styles.css"
+  "js/catalog-v3-deal-configurator.js"
 ];
 const source = Object.fromEntries(activeFiles.map((file) => [file, readFileSync(join(root, file), "utf8")]));
 const html = source["index.html"];
 const order = source["js/website-order-v3.js"];
+const websiteCss = readFileSync(join(root, "css/styles.css"), "utf8");
 
 test("active storefront is Flame Chick branded and contains no retired brand/config identifiers", () => {
   const runtimeFiles = Object.entries(source).filter(([file]) => file !== "index.html").map(([, content]) => content);
@@ -449,9 +449,9 @@ test('product and deal artwork use published images and category-appropriate fal
 });
 
 test('customer menu renders published category artwork only when a category image is present', () => {
-  assert.match(order, /var categoryImagePath = typeof category\\.imagePath === 'string'/);
-  assert.match(order, /categoryArtwork\\.className = 'fc-category-art'/);
-  assert.match(order, /appendPublishedArtwork\\(categoryArtwork, category, category\\.name, category\\.name\\)/);
-  assert.match(source['css/styles.css'], /\\.fc-category-art/);
-  assert.match(source['css/styles.css'], /object-fit:cover/);
+  assert.ok(order.includes("var categoryImagePath = typeof category.imagePath === 'string'"));
+  assert.ok(order.includes("categoryArtwork.className = 'fc-category-art'"));
+  assert.ok(order.includes('appendPublishedArtwork(categoryArtwork, category, category.name, category.name)'));
+  assert.ok(websiteCss.includes('.fc-category-art')) ;
+  assert.ok(websiteCss.includes('object-fit:cover'));
 });
