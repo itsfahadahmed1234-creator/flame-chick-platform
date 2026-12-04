@@ -256,7 +256,8 @@ test('media recovery store keeps multiple pending uploads independent and clears
   store.write(second);
   assert.equal(store.readAll().length,2);
   assert.deepEqual(store.readAll().map(item=>item.path),[first.path,second.path]);
-  assert.throws(()=>store.write({...first,path:'products/'+ENTITY_ID+'/55555555-5555-4555-8555-555555555555.jpg'}),/already has a pending image operation/i);
+  const replacementPath='products/'+ENTITY_ID+'/55555555-5555-4555-8555-555555555555.jpg';
+  assert.throws(()=>store.write({...first,path:replacementPath,payload:{...first.payload,image_current_path:replacementPath}}),/already has a pending image operation/i);
   store.clear(first.path);
   assert.deepEqual(store.readAll(),[second]);
   assert.equal(store.read().path,second.path);
