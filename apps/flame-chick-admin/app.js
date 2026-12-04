@@ -83,7 +83,7 @@ async function staffApi(method,query,body){
  let data;
  try{data=await response.json();}
  catch(cause){const error=new Error("The Staff Admin response was not valid JSON.");error.name="HttpResponseParseError";error.cause=cause;throw error;}
- if(!response.ok){const failure=new Error(data&&data.error&&data.error.message||"Staff request failed ("+response.status+").");failure.name="HttpRequestError";failure.status=response.status;throw failure;}
+ if(!response.ok){const failure=new Error(data&&data.error&&data.error.message||"Staff request failed ("+response.status+").");failure.name="HttpRequestError";failure.status=response.status;failure.code=data&&data.error&&data.error.code||null;throw failure;}
  if(!data||typeof data!=="object"||Array.isArray(data)) {const error=new Error("The Staff Admin response has an invalid shape.");error.name="HttpResponseParseError";throw error;}
  if(data.ok===false){const error=new Error(data.error&&data.error.message||"Staff request failed ("+response.status+").");error.name="CatalogCommandRejectedError";error.code=data.error&&data.error.code;throw error;}
  return data;
@@ -95,13 +95,17 @@ function pendingCatalogMutationForUser(){
  return record;
 }
 function catalogMutationFingerprint(action,payload){return JSON.stringify({action,payload});}
-async function catalogRequest(action,payload,isMutation){
+async function catalogRequest(action,payload,isMutation,mutationOptions={}){
  let body,record=null;
  if(isMutation){
   const fingerprint=catalogMutationFingerprint(action,payload);
+  const requestedRevision=Number.isSafeInteger(mutationOptions.expectedRevision)?mutationOptions.expectedRevision:S.catalogRevision;
+  const requestedId=typeof mutationOptions.requestId==="string"&&mutationOptions.requestId?mutationOptions.requestId:null;
   record=pendingCatalogMutationForUser();
   if(record&&record.fingerprint!==fingerprint)throw Error("A previous save has an uncertain result. Retry that exact save first; do not submit different edits until it is reconciled.");
-  body=record?record.body:{action,payload,expected_revision:S.catalogRevision,request_id:window.FlameChickAdminConnection.createUuid()};
+  if(record&&requestedId&&record.body.request_id!==requestedId)throw Error("A different catalog request is awaiting reconciliation. Retry that exact request before continuing.");
+  if(record&&Number.isSafeInteger(mutationOptions.expectedRevision)&&record.body.expected_revision!==requestedRevision)throw Error("The pending catalog request belongs to a different draft revision. Reconcile that exact request before continuing.");
+  body=record?record.body:{action,payload,expected_revision:requestedRevision,request_id:requestedId||window.FlameChickAdminConnection.createUuid()};
   if(!record){
    record={version:1,user_id:S.user.id,fingerprint,created_at:Date.now(),body};
    pendingCatalogStore.write(record);
@@ -181,6 +185,7 @@ function catalogMediaOptions(){
  }
  return {client:S.catalogMediaClient,recoveryStore:S.catalogMediaRecoveryStore,
   userId:S.user.id,reconciliation:S.catalogLastReconciliation,
+  createRequestId:()=>window.FlameChickAdminConnection.createUuid(),
   getPendingMutation:()=>{
    const pending=pendingCatalogMutationForUser();
    return pending?pending.body:null;
