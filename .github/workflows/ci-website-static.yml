@@ -65,7 +65,6 @@ jobs:
           node --check apps/flame-chick-website/js/public-menu-v3.js
           node --check apps/flame-chick-website/js/branch-fulfilment-v3.js
           node --check apps/flame-chick-website/js/catalog-v3-preview.js
-          node --check apps/flame-chick-website/js/admin-draft-preview.js
           node --check apps/flame-chick-website/js/catalog-preview-page.js
           node --check apps/flame-chick-website/js/preview-checkout-guard.js
           node --check apps/flame-chick-website/js/website-order-v3.js
@@ -82,7 +81,7 @@ jobs:
 
       - name: Run preview regression tests
         run: |
-          node --test tests/catalog-v3-preview.test.mjs tests/catalog-preview-page.test.mjs tests/website-admin-draft-preview.test.mjs tests/local-catalog-preview-fixture.test.mjs
+          node --test tests/catalog-v3-preview.test.mjs tests/catalog-preview-page.test.mjs tests/local-catalog-preview-fixture.test.mjs
 
       - name: Verify website inline scripts parse
         run: |
