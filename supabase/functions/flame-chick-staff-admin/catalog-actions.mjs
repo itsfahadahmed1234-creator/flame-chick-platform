@@ -154,6 +154,21 @@ export function buildCatalogRpcCall(input) {
   if (!isObject(input) || typeof input.action !== "string") invalid();
   const action = input.action;
 
+  // Publishing is a distinct, audited command: it has no catalog payload and
+  // must bind to the exact draft revision being published.
+  if (action === "catalog_publish") {
+    onlyKeys(input, ["action", "payload", "expected_revision", "request_id"]);
+    if (!isObject(input.payload) || Object.keys(input.payload).length !== 0) invalid();
+    return {
+      rpc: "flame_chick_catalog_publish",
+      args: {
+        p_expected_revision: integer(input.expected_revision, 0, Number.MAX_SAFE_INTEGER),
+        p_request_id: uuid(input.request_id)
+      },
+      kind: "mutation"
+    };
+  }
+
   if (Object.hasOwn(MUTATION_RPCS, action)) {
     onlyKeys(input, ["action", "payload", "expected_revision", "request_id"]);
     return { rpc: MUTATION_RPCS[action], args: mutationArgs(input), kind: "mutation" };
@@ -165,8 +180,8 @@ export function buildCatalogRpcCall(input) {
     return { rpc: route.rpc, args: route.args(input), kind: "read" };
   }
 
-  // Publish/rollback intentionally remain unavailable through this API until
-  // the Website DTO and launch/cutover gates have been completed.
+  // Rollback remains unavailable from this editor. The Save flow may only
+  // publish the current, validated draft revision.
   invalid();
 }
 
