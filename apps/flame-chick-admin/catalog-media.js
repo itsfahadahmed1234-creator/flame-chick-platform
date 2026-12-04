@@ -89,6 +89,9 @@
          typeof record.fingerprint!=="string"||!/^[0-9a-f]{64}$/.test(record.fingerprint)||
          !Number.isSafeInteger(record.size)||record.size<1||record.size>MAX_BYTES||
          (record.draft_revision!==undefined&&(!Number.isSafeInteger(record.draft_revision)||record.draft_revision<0))||
+         ((record.catalog_request_id!==undefined||record.catalog_expected_revision!==undefined)&&
+          (!UUID_RE.test(String(record.catalog_request_id||""))||
+           !Number.isSafeInteger(record.catalog_expected_revision)||record.catalog_expected_revision<0))||
          ((record.publish_request_id!==undefined||record.publish_expected_revision!==undefined||
            record.published_revision!==undefined||record.publication_number!==undefined)&&
           (!UUID_RE.test(String(record.publish_request_id||""))||
