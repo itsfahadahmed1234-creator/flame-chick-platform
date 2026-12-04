@@ -1,13 +1,12 @@
 # Flame Chick Customer Website
 
-Production customer storefront for Flame Chick.
+Production customer storefront for Flame Chick at https://flamechick.pages.dev/.
 
 ## Entrypoints and source
 
 - Customer storefront: `index.html`
-- Production website: `https://flame-chick-website-production.vercel.app`
-- Active source branch: `work/website-parallel-development`
-- Published catalogue preview: `catalog-preview.html` (read-only, no order submission; `noindex` is not access control)
+- Production website: `https://flamechick.pages.dev/`
+- Production source branch: `work/website-reliability-phase1-review`
 - Retired standalone ordering URL: `order-online-v3.html` (redirects to `index.html#menu`)
 - Stylesheet: `css/styles.css`
 - Active V3 browser modules:
