@@ -88,10 +88,12 @@
          !TYPES[record.mimeType]||TYPES[record.mimeType].extension!==record.extension||
          typeof record.fingerprint!=="string"||!/^[0-9a-f]{64}$/.test(record.fingerprint)||
          !Number.isSafeInteger(record.size)||record.size<1||record.size>MAX_BYTES||
+         (record.draft_revision!==undefined&&(!Number.isSafeInteger(record.draft_revision)||record.draft_revision<0))||
          ((record.publish_request_id!==undefined||record.publish_expected_revision!==undefined||
            record.published_revision!==undefined||record.publication_number!==undefined)&&
           (!UUID_RE.test(String(record.publish_request_id||""))||
-           !Number.isSafeInteger(record.publish_expected_revision)||record.publish_expected_revision<0))||
+           !Number.isSafeInteger(record.publish_expected_revision)||record.publish_expected_revision<0||
+           (record.draft_revision!==undefined&&record.publish_expected_revision!==record.draft_revision)))||
          (record.stage==="published"&&
           (record.published_revision!==record.publish_expected_revision||
            !Number.isSafeInteger(record.publication_number)||record.publication_number<1)))
