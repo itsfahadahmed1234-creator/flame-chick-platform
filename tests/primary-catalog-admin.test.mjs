@@ -393,6 +393,17 @@ test("primary catalog persists the image fingerprint before starting a resumable
   assert.ok(source.includes("mediaRecoveryStore.write(pending)"));
 });
 
+test("image recovery failures do not block opening another product editor", () => {
+  assert.match(source, /mediaError:null/);
+  assert.match(source, /s\.mediaError=error&&error\.message\|\|'Image upload recovery failed\.'/);
+  assert.match(source, /s\.mediaError=error&&error\.message\|\|'Image recovery failed\.'/);
+  assert.match(source, /data-media-error/);
+  assert.match(source, /if\(s\.error&&a!=='refresh'&&a!=='media-recover'\)/);
+  assert.match(source, /if\(s\.pendingMedia\)\{[\s\S]*Catalog saves are paused until the interrupted image operation is reconciled/);
+  assert.match(source, /Every completed Save automatically publishes that exact catalog revision to the customer Website/);
+  assert.doesNotMatch(source, /Product edits and image changes are not automatically live/);
+});
+
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
   assert.ok(source.includes("async function openProduct(p){"));
   assert.ok(source.includes("s.editorRevision=s.revision"));
