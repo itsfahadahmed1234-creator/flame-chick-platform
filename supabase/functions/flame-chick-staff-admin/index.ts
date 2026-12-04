@@ -32,6 +32,13 @@ function fail(e:unknown,origin:string|null):Response{
 }
 function parse(s:string):unknown{try{return JSON.parse(s);}catch{return null;}}
 async function body(r:Response):Promise<unknown>{const s=await r.text();return s?parse(s):null;}
+function rpcErr(x:unknown):ApiError{
+ const v=obj(x)?x:{};
+ const raw=String(v.message??v.details??"");
+ const code=raw.split(":")[0].trim().match(/^[A-Z0-9_]{3,80}$/)?.[0]??"STAFF_COMMAND_FAILED";
+ const status=/FORBIDDEN|DENIED|AUTH_REQUIRED/.test(code)?403:/NOT_FOUND/.test(code)?404:/INVALID|REQUIRED|PROTECTED|CONFLICT|EXPIRED|UNAVAILABLE|ALREADY|VALIDATION/.test(code)?400:500;
+ return new ApiError(code,status,staffRpcErrorMessage(code,v.details));
+}
 function token(req:Request):string{const h=req.headers.get("authorization")??"";return h.startsWith("Bearer ")?h.slice(7).trim():"";}
 // supabase/config.toml keeps verify_jwt=true for this function. The Edge Gateway
 // validates the user JWT before the handler runs; the command RPC independently
