@@ -582,7 +582,7 @@
       }while(cursor);
       return {items,draft_revision:revision};
     }
-    async function write(action,payload){s.lastMutationRevision=null;const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
+    async function write(action,payload,requestOptions={}){s.lastMutationRevision=null;const r=await request(action,payload,true,requestOptions);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
     async function publishLatestRevision(options={}){
       const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;
       if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
@@ -730,9 +730,19 @@
       if(!stored)throw Error('The uploaded image is not yet visible in Storage. Its recovery record has been kept; try checking again later.');
       if(stored.size!==pending.size||stored.mimeType!==pending.mimeType)
         throw Error('The stored image does not match its recovery record. Its object has not been linked.');
+      if(!pending.catalog_request_id){
+        if(typeof createRequestId!=='function')throw Error('A safe image catalog request ID could not be created.');
+        pending.catalog_request_id=createRequestId();
+        pending.catalog_expected_revision=s.revision;
+      }
+      if(!Number.isSafeInteger(pending.catalog_expected_revision)||pending.catalog_expected_revision<0)
+        throw Error('The exact draft revision for this image save is unavailable. The uploaded image was retained and not linked.');
       pending.stage='linking';mediaRecoveryStore.write(pending);s.pendingMedia=pending;render();
       let result;
-      try{result=await write(pending.action,pending.payload);}
+      try{result=await write(pending.action,pending.payload,{
+        requestId:pending.catalog_request_id,
+        expectedRevision:pending.catalog_expected_revision
+      });}
       catch(error){
         if(definiteMediaRejection(error)){
           pending.stage='cleanup_required';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
