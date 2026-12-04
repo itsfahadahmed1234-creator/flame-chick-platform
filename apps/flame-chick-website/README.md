@@ -1,13 +1,12 @@
 # Flame Chick Customer Website
 
-Production customer storefront for Flame Chick.
+Production customer storefront for Flame Chick at https://flamechick.pages.dev/.
 
 ## Entrypoints and source
 
 - Customer storefront: `index.html`
-- Production website: `https://flame-chick-website-production.vercel.app`
-- Active source branch: `work/website-parallel-development`
-- Published catalogue preview: `catalog-preview.html` (read-only, no order submission; `noindex` is not access control)
+- Production website: `https://flamechick.pages.dev/`
+- Production source branch: `work/website-reliability-phase1-review`
 - Retired standalone ordering URL: `order-online-v3.html` (redirects to `index.html#menu`)
 - Stylesheet: `css/styles.css`
 - Active V3 browser modules:
@@ -22,14 +21,9 @@ Production customer storefront for Flame Chick.
   - `js/website-order-v3.js`
 - The homepage still contains a legacy hidden V2 drawer/form and inline handlers. They are not the V3 checkout path and should not be extended. Removal is deferred until after the current UI rehearsal to avoid disturbing markup/event bindings prematurely.
 
-## Admin draft preview
+## Production customer catalog
 
-- Protected draft preview: `admin-draft-preview.html` at `https://flamechick.pages.dev/admin-draft-preview.html`.
-- Requires a signed-in Flame Chick Admin or Owner account. The preview calls the Staff Admin Edge Function with the user's JWT; the underlying catalog read RPCs independently verify the Admin/Owner role.
-- Access and refresh tokens remain in JavaScript memory only. Closing the page ends the local session; sign-out invokes the Auth logout endpoint.
-- It reads the current unpublished catalog draft (products, variants/prices, drinks, categories, deals, modifiers, schedules and branch availability). Refresh the page after saving a change in Admin.
-- The page is noindex and separate from the public storefront. It has no cart, quote, checkout, payment or order API wiring. The published customer catalog remains unchanged.
-- It calls only finite Staff Admin catalog read actions and uses no service-role key or direct table access.
+The customer homepage reads only the current published V3 catalog. The Admin editor writes through the authenticated Staff Admin command path; production visibility is controlled by the server-side publication workflow documented in `PROJECT_HANDOFF.md`. No separate catalog-preview or Admin-draft-preview page is part of the customer Website.
 
 ## Production services
 

@@ -6,14 +6,13 @@ on:
       - work/production-source-audit
       - work/website-parallel-development
       - work/website-reliability-phase1-review
-      - work/website-admin-draft-preview
+      - work/website-remove-private-draft-preview-2026-12-04
       - work/website-product-schedule-production-release
     paths:
       - "apps/flame-chick-website/**"
       - "supabase/functions/flame-chick-order-api/**"
       - "tests/website-source-hygiene.test.mjs"
       - "tests/website-preview-checkout-guard.test.mjs"
-      - "tests/website-source-hygiene.test.mjs"
       - "tests/website-order-quote-token.test.mjs"
       - "supabase/functions/_shared/website-order-quote-token.mjs"
       - "tests/catalog-v3-contract.test.mjs"
@@ -23,11 +22,6 @@ on:
       - "tests/catalog-v3-deal-configurator.test.mjs"
       - "tests/branch-fulfilment-v3.test.mjs"
       - "tests/catalog-database-time-migration.test.mjs"
-      - "tests/catalog-v3-preview.test.mjs"
-      - "tests/website-admin-draft-preview.test.mjs"
-      - "tests/catalog-preview-page.test.mjs"
-      - "tests/local-catalog-preview-fixture.test.mjs"
-      - "scripts/local-catalog-preview-fixture.mjs"
       - "supabase/migrations/20261123101105_flame_chick_catalog_database_time_metadata_v1.sql"
       - "supabase/migrations/20261123101126_flame_chick_deal_only_variant_pricing_v1.sql"
       - "tests/fixtures/catalog-v3-fixture.cjs"
@@ -54,7 +48,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Check active JavaScript syntax
+      - name: Check active production JavaScript syntax
         run: |
           node --check apps/flame-chick-website/js/catalog.js
           node --check apps/flame-chick-website/js/catalog-v3.js
@@ -64,9 +58,6 @@ jobs:
           node --check apps/flame-chick-website/js/catalog-v3-deal-configurator.js
           node --check apps/flame-chick-website/js/public-menu-v3.js
           node --check apps/flame-chick-website/js/branch-fulfilment-v3.js
-          node --check apps/flame-chick-website/js/catalog-v3-preview.js
-          node --check apps/flame-chick-website/js/admin-draft-preview.js
-          node --check apps/flame-chick-website/js/catalog-preview-page.js
           node --check apps/flame-chick-website/js/preview-checkout-guard.js
           node --check apps/flame-chick-website/js/website-order-v3.js
           node --check apps/flame-chick-website/js/config.js
@@ -74,15 +65,10 @@ jobs:
           node --check apps/flame-chick-website/js/i18n.js
           node --check apps/flame-chick-website/js/pricing.js
           node --check apps/flame-chick-website/js/store.js
-          node --check scripts/local-catalog-preview-fixture.mjs
 
-      - name: Run core catalog regression tests
+      - name: Run production catalog regression tests
         run: |
           node --test tests/website-preview-checkout-guard.test.mjs tests/website-source-hygiene.test.mjs tests/website-order-quote-token.test.mjs tests/catalog-v3-contract.test.mjs tests/catalog-v3-client.test.mjs tests/catalog-v3-view.test.mjs tests/catalog-v3-deal-view.test.mjs tests/catalog-v3-deal-configurator.test.mjs tests/branch-fulfilment-v3.test.mjs tests/catalog-database-time-migration.test.mjs tests/published-menu-v3-draft.test.mjs
-
-      - name: Run preview regression tests
-        run: |
-          node --test tests/catalog-v3-preview.test.mjs tests/catalog-preview-page.test.mjs tests/website-admin-draft-preview.test.mjs tests/local-catalog-preview-fixture.test.mjs
 
       - name: Verify website inline scripts parse
         run: |
@@ -102,17 +88,5 @@ jobs:
             const code = chunk.slice(tagEnd + 1, close).trim();
             if (code) new vm.Script(code, { filename: "website-inline-" + inlineIndex++ + ".js" });
           }
-          const previewHtml = readFileSync("apps/flame-chick-website/catalog-preview.html", "utf8");
-          const previewChunks = previewHtml.split("<script").slice(1);
-          for (const chunk of previewChunks) {
-            const tagEnd = chunk.indexOf(">");
-            if (tagEnd < 0) continue;
-            const attributes = chunk.slice(0, tagEnd).toLowerCase();
-            if (attributes.includes("src=")) continue;
-            const close = chunk.indexOf("</script>", tagEnd + 1);
-            if (close < 0) continue;
-            const code = chunk.slice(tagEnd + 1, close).trim();
-            if (code) new vm.Script(code, { filename: "catalog-preview-inline.js" });
-          }
-          console.log("Website and preview inline scripts parse successfully.");
+          console.log("Customer production Website inline scripts parse successfully.");
           NODE
