@@ -13,7 +13,8 @@ const activeFiles = [
   "js/branch-fulfilment-v3.js",
   "js/catalog-v3-view.js",
   "js/catalog-v3-deal-view.js",
-  "js/catalog-v3-deal-configurator.js"
+  "js/catalog-v3-deal-configurator.js",
+  "css/styles.css"
 ];
 const source = Object.fromEntries(activeFiles.map((file) => [file, readFileSync(join(root, file), "utf8")]));
 const html = source["index.html"];
@@ -445,4 +446,12 @@ test('product and deal artwork use published images and category-appropriate fal
   assert.match(order, /function appendDealArtwork\(container, deal\)/);
   assert.match(order, /appendDealArtwork\(art, deal\)/);
   assert.doesNotMatch(order, /flame-chick-burger-2\.png/);
+});
+
+test('customer menu renders published category artwork only when a category image is present', () => {
+  assert.match(order, /var categoryImagePath = typeof category\\.imagePath === 'string'/);
+  assert.match(order, /categoryArtwork\\.className = 'fc-category-art'/);
+  assert.match(order, /appendPublishedArtwork\\(categoryArtwork, category, category\\.name, category\\.name\\)/);
+  assert.match(source['css/styles.css'], /\\.fc-category-art/);
+  assert.match(source['css/styles.css'], /object-fit:cover/);
 });
