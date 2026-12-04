@@ -194,3 +194,16 @@ test('formats integer minor units with the publication currency', () => {
   assert.match(formatted, /550/);
   assert.match(formatted, /PKR|Rs/);
 });
+
+test('exposes the published category image path for menu categories only', () => {
+  const snapshot = createSnapshot();
+  snapshot.categories[0].imageCurrentPath = 'categories/20000000-0000-4000-8000-000000000001/banner.webp';
+  snapshot.categories[1].imageCurrentPath = 'categories/20000000-0000-4000-8000-000000000002/deal.webp';
+  const result = view.buildMenuViewModel(snapshot, {}, contract);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const burgerCategory = result.categories.find(category => category.id === IDS.menuCategory);
+  const drinkCategory = result.categories.find(category => category.id === IDS.drinkCategory);
+  assert.equal(burgerCategory.imagePath, 'categories/20000000-0000-4000-8000-000000000001/banner.webp');
+  assert.equal(drinkCategory.imagePath, null);
+  assert.equal(result.categories.some(category => category.id === IDS.dealCategory), false);
+});
