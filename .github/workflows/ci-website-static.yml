@@ -6,6 +6,7 @@ on:
       - work/production-source-audit
       - work/website-parallel-development
       - work/website-reliability-phase1-review
+      - work/website-category-artwork-2026-12-04
       - work/website-admin-draft-preview
       - work/website-product-schedule-production-release
     paths:
