@@ -5,6 +5,7 @@ const STAFF_RPC_ERROR_MESSAGES = Object.freeze({
     "This invitation has no linked Auth account, so it cannot be finalized. Cancel the failed record and create a new invitation only after verifying the email address."
 });
 
+/** @param {unknown} details */
 export function staffRpcErrorMessage(code, details = null) {
   if (typeof code !== "string" || !/^[A-Z0-9_]{3,80}$/.test(code)) {
     return "Your staff action was not accepted.";
