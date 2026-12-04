@@ -1,7 +1,7 @@
 # Website ↔ Admin Connection and Catalog Image Workflow Handoff
 
 **Date:** 2026-12-04  
-**Status:** Existing secure Website draft preview is deployed. A direct Admin top-bar link is prepared on an isolated review branch. The private preview and image upload flow still require live browser acceptance. No production catalog or Storage objects have been changed by this task.
+**Status:** Existing secure Website draft preview is deployed. The direct Admin top-bar link is merged and deployed in Admin Production by PR #30 (`ec075353c85db87b3e79cf4fd53d1caed9f7dc74`); Cloudflare Pages deployment `ec802691-8eee-4c32-91bb-04da0e0cde27` succeeded at `https://ec802691.flamechickadmin.pages.dev`, and the normal alias remains `https://flamechickadmin.pages.dev/`. The private preview and image upload flow still require user-authenticated browser/image acceptance. No production catalog or Storage objects have been changed by this task.
 
 ## User's immediate goal
 
@@ -21,11 +21,11 @@ Do not rebuild any app, restore the retired Catalog V3 Draft editor, create a se
 | Customer Website production | https://flamechick.pages.dev/ |
 | Private Admin/Owner draft preview | https://flamechick.pages.dev/admin-draft-preview.html |
 | Admin production | https://flamechickadmin.pages.dev/ |
-| Admin source release | PR #28 squash merge `80ad28c110ae780b431165fdc3e31d9cb758af86` |
-| Current Admin Pages deployment | `8afca35d-3c5d-4595-ad89-d4fdbcbee0f5` |
+| Admin source release | PR #28 squash merge `80ad28c110ae780b431165fdc3e31d9cb758af86`; PR #30 preview-link/handoff merge `ec075353c85db87b3e79cf4fd53d1caed9f7dc74` |
+| Current Admin Pages deployment | `ec802691-8eee-4c32-91bb-04da0e0cde27` (successful; normal alias `https://flamechickadmin.pages.dev/`) |
 | Website source branch (current release line) | `work/website-reliability-phase1-review` |
 | Admin source production branch | `cloudflare/admin-production` |
-| Current task review branch | `work/admin-website-preview-link-and-deal-design-2026-12-04` |
+| Latest Admin preview-link release | PR #30 merged; source branch `work/admin-website-preview-link-and-deal-design-2026-12-04` |
 | Supabase project | `adkrxfnawdiljhjaavnj`, Mumbai `ap-south-1`, Free plan |
 
 Re-read current branch heads before every subsequent edit; the SHAs in this handoff are checkpoints, not permission to overwrite newer work. Never modify `main`.
@@ -70,9 +70,9 @@ The customer homepage loads the current immutable V3 published catalog dynamical
 
 No Website or Admin publish/rollback action was added in this work. Do not add an automatic publish-on-save or upload shortcut.
 
-## Admin top-bar preview link — current review branch change
+## Admin top-bar preview link — merged and deployed
 
-The isolated branch `work/admin-website-preview-link-and-deal-design-2026-12-04` adds a top-bar link to the existing preview route in `apps/flame-chick-admin/index.html`:
+PR #30 merged the top-bar link from `work/admin-website-preview-link-and-deal-design-2026-12-04` into `cloudflare/admin-production`; the exact merge SHA is `ec075353c85db87b3e79cf4fd53d1caed9f7dc74`. Cloudflare Pages deployed it successfully as deployment `ec802691-8eee-4c32-91bb-04da0e0cde27`. It appears in `apps/flame-chick-admin/index.html`:
 
 `Website draft preview ↗`
 
@@ -80,11 +80,12 @@ It opens a new tab at `https://flamechick.pages.dev/admin-draft-preview.html`, w
 
 This is a navigation link only; it does not bypass Website authentication, pass credentials in a URL, or enable draft writes/publication from the Website.
 
-Commits already on the task branch:
+Key commits before squash merge:
 - Deal configurator design handoff: `80fd5412b2d537413fe7db5a732e86d6d701723d`
 - Admin top-bar link: `20d143e488caf60f00b300acfc59e75a2bc5a1f9`
-- Link regression assertion: `257fc0282127a8b4e059a160397d117da24a0dcf`
-- Updated `PROJECT_HANDOFF.md` checkpoint: `f2a86ff7a6fbb1c2e6c93ef90d7c221eda9f27ac`
+- Link regression assertion and responsive mobile treatment: `ab8477ec9a63b471725aeb11d94b9ebd9950202f` (branch head)
+- PR #30 squash merge into Admin production: `ec075353c85db87b3e79cf4fd53d1caed9f7dc74`
+- Admin Pages Production deployment: `ec802691-8eee-4c32-91bb-04da0e0cde27`
 
 The branch is isolated and must be reviewed/tested before merge. Do not claim the link is already live in Admin Production, and do not merge/deploy without the required release approval.
 
