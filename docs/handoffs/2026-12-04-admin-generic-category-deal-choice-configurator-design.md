@@ -112,4 +112,4 @@ Read-only review on 2026-12-04 at draft revision 122 established:
 
 ## Immediate dependency
 
-Complete and accept the Website ↔ Admin draft-preview workflow and the catalog image upload/preview workflow before starting this future generic deal configurator. The Website draft preview is already deployed at `https://flamechick.pages.dev/admin-draft-preview.html`; see `docs/handoffs/2026-12-04-website-admin-and-image-workflow.md` for its access and acceptance state.
+Complete and accept the production Website ↔ Admin catalog-publication workflow and the catalog image upload workflow before starting this future generic deal configurator. The user explicitly does not want any separate preview page/site; both prior preview routes have been removed from Website Production. See `docs/handoffs/2026-12-04-website-admin-and-image-workflow.md` for the current production-only integration state and the unresolved Save-vs-Publish choice.
