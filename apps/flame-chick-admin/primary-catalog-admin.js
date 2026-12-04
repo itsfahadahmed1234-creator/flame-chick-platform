@@ -590,7 +590,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,lastMutationRevision:null,initialBaselineCheckComplete:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,mediaError:null,mutationCount:0,lastMutationRevision:null,initialBaselineCheckComplete:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -825,7 +825,7 @@
       catch(error){
         if(definiteMediaRejection(error)){
           pending.stage='cleanup_required';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
-          try{await mediaClient.remove(pending.path);mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;}
+          try{await mediaClient.remove(pending.path);mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;}
           catch(cleanupError){throw Error(error.message+' The unreferenced new image could not be cleaned up; recovery path: '+pending.path+'. '+cleanupError.message);}
         }
         throw error;
@@ -837,7 +837,7 @@
       s.pendingMedia=pending;render();
       await verifyMediaRecord(pending.kind,pending.entity_id,result,pending.path,pending.payload.image_previous_path||null);
       const publication=await publishPendingMedia(pending);
-      mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
+      mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;
       s.notice='Image uploaded, verified and published to the customer Website (publication #'+(publication?publication.publication_number:pending.publication_number)+'). The previous image remains as the restore point; older Storage objects are retained.';
       return true;
     }
@@ -853,7 +853,7 @@
         s.pendingMedia=existing||s.pendingMedia;render();
         throw Error('A previous image operation needs reconciliation first. Do not start another upload.');
       }
-      s.mediaBusy=true;s.error=null;s.notice=null;render();
+      s.mediaBusy=true;s.mediaError=null;s.notice=null;render();
       let pending=null;
       try{
         const plan=await mediaClient.prepareUpload(kind,id,file);
@@ -869,7 +869,7 @@
         if(pending&&error&&error.name==='MediaStorageError'&&Number(error.status)>0&&Number(error.status)<500&&![408,425,429].includes(Number(error.status))){
           try{
             const stored=await mediaClient.info(pending.path);
-            if(!stored){mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;}
+            if(!stored){mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;}
             else s.pendingMedia=pending;
           }catch{ s.pendingMedia=pending; }
         }else if(pending&&error&&error.name==='MediaUploadValidationError'&&error.cleanupError){
@@ -879,13 +879,13 @@
         }else if(pending&&error&&error.name==='MediaUploadValidationError'){
           try{
             const stored=await mediaClient.info(pending.path);
-            if(!stored){mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;}
+            if(!stored){mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;}
             else s.pendingMedia=pending;
           }catch{ s.pendingMedia=pending; }
         }else if(pending){
           s.pendingMedia=pending;
         }
-        s.error=error&&error.message||'Image upload failed.';
+        s.mediaError=error&&error.message||'Image upload failed.';
         throw error;
       }finally{s.mediaBusy=false;render();}
     }
@@ -897,7 +897,7 @@
       if(pending.user_id!==mediaUserId)throw Error('This pending image belongs to another signed-in account.');
       const plan={kind:pending.kind,id:pending.entity_id,path:pending.path,extension:pending.extension,
         mimeType:pending.mimeType,size:pending.size,fingerprint:pending.fingerprint};
-      s.mediaBusy=true;s.error=null;render();
+      s.mediaBusy=true;s.mediaError=null;render();
       try{
         let uploadError=null;
         try{await mediaClient.uploadPrepared(plan,file);}
@@ -914,7 +914,7 @@
           throw Error('The reserved Storage object does not match its saved MIME type and size. It was not linked or deleted.');
         pending.stage='uploaded';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
         await finishPendingMedia(pending);
-      }catch(error){s.error=error&&error.message||'Image upload recovery failed.';s.pendingMedia=pending;throw error;}
+      }catch(error){s.mediaError=error&&error.message||'Image upload recovery failed.';s.pendingMedia=pending;throw error;}
       finally{s.mediaBusy=false;render();}
     }
     async function recoverPendingMedia(){
@@ -923,11 +923,11 @@
       const pending=mediaRecoveryStore.read();
       if(!pending){s.pendingMedia=null;render();return;}
       if(pending.user_id!==mediaUserId)throw Error('This pending image belongs to another signed-in account.');
-      s.mediaBusy=true;s.error=null;render();
+      s.mediaBusy=true;s.mediaError=null;render();
       try{
         s.pendingMedia=pending;
         if(pending.stage==='cleanup_required'){
-          await mediaClient.remove(pending.path);mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
+          await mediaClient.remove(pending.path);mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;
           s.notice='The rejected upload was safely removed. No catalog image reference was changed.';
           return;
         }
@@ -936,7 +936,7 @@
         const latest=currentMediaRecord(pending.kind,pending.entity_id);
         if((pending.stage==='linking'||pending.stage==='committed_unverified'||pending.stage==='published')&&mediaRecordMatchesPending(pending,latest)){
           const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
-          mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
+          mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;
           s.notice='The image change was verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':pending.publication_number?' (publication #'+pending.publication_number+')':'')+'. No duplicate catalog metadata update was sent.';
           return;
         }
@@ -959,7 +959,7 @@
           throw Error('The pending object does not match its recorded size and MIME type. It was not linked or deleted.');
         pending.stage='uploaded';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
         await finishPendingMedia(pending);
-      }catch(error){s.error=error&&error.message||'Image recovery failed.';throw error;}
+      }catch(error){s.mediaError=error&&error.message||'Image recovery failed.';throw error;}
       finally{s.mediaBusy=false;render();}
     }
     async function changeMediaReference(kind,id,mode){
@@ -974,7 +974,7 @@
       if(mode==='remove'&&!current)throw Error('There is no current image to remove.');
       const nextCurrent=mode==='restore'?previous:null;
       const nextPrevious=mode==='restore'?current:previous;
-      s.mediaBusy=true;s.error=null;s.notice=null;render();
+      s.mediaBusy=true;s.mediaError=null;s.notice=null;render();
       try{
         const payload=mediaPayload(kind,record,nextCurrent,nextPrevious);
         const result=await write(mediaAction(kind),payload);
@@ -995,20 +995,20 @@
           reconciliation.result&&reconciliation.result.record&&reconciliation.result.record.deal;
         if(mediaRecordMatchesPending(pending,record)){
           const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
-          mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
+          mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;
           s.notice='A previous image save was safely reconciled, verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':'.');
           render();return;
         }
       }
       if((pending.stage==='linking'||pending.stage==='committed_unverified'||pending.stage==='published')&&mediaRecordMatchesPending(pending,currentMediaRecord(pending.kind,pending.entity_id))){
         const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
-        mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
+        mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;s.mediaError=null;
         s.notice='A previous image save was verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':pending.publication_number?' (publication #'+pending.publication_number+')':'.');
       }else if(pending.stage==='linking'){
         const existing=getPendingMutation?getPendingMutation():null;
         if(!existing||existing.action!==pending.action||JSON.stringify(existing.payload)!==JSON.stringify(pending.payload)){
           pending.stage='committed_unverified';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
-          s.error='The image save may already have reached the database, but its matching idempotency record is unavailable. The image was preserved; no new request will be sent automatically.';
+          s.mediaError='The image save may already have reached the database, but its matching idempotency record is unavailable. The image was preserved; no new request will be sent automatically.';
         }
       }
       render();
@@ -1674,16 +1674,19 @@
           (s.pages.collections.hasMore&&s.pages.collections.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="collections">Load 50 more deal collections</button>':'');
       }
       const pendingMediaHtml=s.pendingMedia?
-        '<div class="fcv3-warning" role="alert"><strong>Image operation needs reconciliation</strong><small>'+esc(s.pendingMedia.kind)+' · '+esc(s.pendingMedia.entity_id)+' · '+esc(s.pendingMedia.stage)+' · '+esc(s.pendingMedia.path)+'</small>'+
-        (s.pendingMedia.stage==='uploading'?'<label class="fcv3-media-upload"><span>Re-select the exact same image file to resume</span><input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload '+(s.mediaBusy?'disabled':'')+'></label>':'')+
-        '<button type="button" class="fcv3-button" data-action="media-recover"'+(s.mediaBusy?' disabled':'')+'>Check and resume image operation</button></div>':'';
+        '<div class="fcv3-warning fcv3-media-recovery" role="alert"><strong>Interrupted image upload — recovery required</strong><small>'+esc(s.pendingMedia.kind)+' · '+esc(s.pendingMedia.entity_id)+' · '+esc(s.pendingMedia.stage)+' · '+esc(s.pendingMedia.path)+'</small>'+
+        '<p>The image is not attached to the catalog unless the exact saved operation is verified. Keep the original file and do not start another image change.</p>'+
+        (s.pendingMedia.stage==='uploading'?'<label class="fcv3-media-upload"><span>Choose the exact original image file to resume</span><input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload '+(s.mediaBusy?'disabled':'')+'></label>':'')+
+        '<button type="button" class="fcv3-button" data-action="media-recover"'+(s.mediaBusy?' disabled':'')+'>'+(s.pendingMedia.stage==='uploading'?'Check whether the upload reached Storage':'Resume the saved image steps')+'</button></div>':'';
       const pageFeedback=s.editor?'':((s.loading?'<div class="fcv3-notice" role="status">Loading bounded catalog records…</div>':'')+
         (s.error?'<div class="fcv3-error" role="alert">'+esc(s.error)+'</div>':'')+
+        (s.mediaError?'<div class="fcv3-error" data-media-error role="alert" aria-live="assertive">'+esc(s.mediaError)+'</div>':'')+
         (s.notice?'<div class="fcv3-notice" role="status">'+esc(s.notice)+'</div>':'')+pendingMediaHtml);
       const editorFeedback=s.editor?((s.loading?'<div class="fcv3-notice" role="status">Refreshing catalog records…</div>':'')+
         (s.error?'<div class="fcv3-error" data-editor-error role="alert" aria-live="assertive">'+esc(s.error)+'</div>':'')+
+        (s.mediaError?'<div class="fcv3-error" data-media-error role="alert" aria-live="assertive">'+esc(s.mediaError)+'</div>':'')+
         (s.notice?'<div class="fcv3-notice" data-editor-notice role="status">'+esc(s.notice)+'</div>':'')+pendingMediaHtml):'';
-      el.innerHTML='<div class="fcv3-head"><div><span class="fcv3-kicker">SECURE CATALOG EDITOR</span><h2>'+title+'</h2><p>Changes save to the unpublished menu draft through authenticated, revisioned and audited Admin/Owner commands. Product edits and image changes are not automatically live: the customer Website and POS continue using the last published catalog until a separately approved publish and cutover.</p></div><div class="fcv3-head-actions"><span class="fcv3-revision">'+(s.revision==null?'Revision not loaded':'Draft revision '+s.revision)+'</span><button class="fcv3-button" data-action="refresh"'+(s.loading||s.saving?' disabled':'')+'>Refresh</button></div></div>'+
+      el.innerHTML='<div class="fcv3-head"><div><span class="fcv3-kicker">SECURE CATALOG EDITOR</span><h2>'+title+'</h2><p>Changes use authenticated, revisioned and audited Admin/Owner commands. Every completed Save automatically publishes that exact catalog revision to the customer Website. POS uses the current published catalog and receives updates on its next catalog load.</p></div><div class="fcv3-head-actions"><span class="fcv3-revision">'+(s.revision==null?'Revision not loaded':'Draft revision '+s.revision)+'</span><button class="fcv3-button" data-action="refresh"'+(s.loading||s.saving?' disabled':'')+'>Refresh</button></div></div>'+
         sectionNav+pageFeedback+
         (s.partial&&!s.editor?'<div class="fcv3-warning">A deal operation stopped and may remain inactive. ID: '+esc(s.partial.id)+'. Inspect this exact draft record before retrying; do not create a replacement.</div>':'')+
         '<div class="fcv3-summary-grid"><article><small>Menu categories</small><strong>'+menuCategories.length+'</strong></article><article><small>Products loaded</small><strong>'+s.products.length+'</strong></article><article><small>Subcategories loaded</small><strong>'+s.subcategories.length+'</strong></article><article><small>Deals loaded</small><strong>'+s.deals.length+'</strong></article></div>'+pageBody+
@@ -2247,7 +2250,7 @@
         if(mediaButton){
           if(mediaButton.disabled||s.saving||s.mediaBusy||s.error)return;
           try{await changeMediaReference(mediaButton.dataset.kind,mediaButton.dataset.id,mediaButton.dataset.mediaAction);}
-          catch(error){s.error=error&&error.message||'Image change failed.';render();}
+          catch(error){s.mediaError=error&&error.message||'Image change failed.';render();}
           return;
         }
         const b=event.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;
@@ -2481,8 +2484,15 @@
       };
       el.onsubmit=async event=>{
         const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(s.saving||s.mediaBusy)return;
-        if(s.error){s.notice='Correct the highlighted issue before saving again, or close the editor.';return;}
-        s.saving=true;s.error=null;s.notice=null;
+        if(s.error){s.notice='Correct the catalog issue before saving again, or close the editor.';return;}
+        if(s.pendingMedia){
+          const message='Catalog saves are paused until the interrupted image operation is reconciled. Complete the image recovery shown above first; no catalog changes were sent.';
+          s.mediaError=message;
+          const modal=el.querySelector('.fcv3-editor-modal');
+          if(modal){let alert=modal.querySelector('[data-media-error]');if(!alert){alert=document.createElement('div');alert.className='fcv3-error';alert.dataset.mediaError='';alert.setAttribute('role','alert');alert.setAttribute('aria-live','assertive');const currentForm=modal.querySelector('form[data-form]');modal.insertBefore(alert,currentForm||null);}alert.textContent=message;}
+          return;
+        }
+        s.saving=true;s.error=null;s.mediaError=null;s.notice=null;
         const mutationCountBefore=s.mutationCount;
         const submitButton=event.submitter&&event.submitter.matches('button[type="submit"]')?event.submitter:null;
         const originalLabel=submitButton?submitButton.textContent:'';
