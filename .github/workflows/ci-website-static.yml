@@ -13,7 +13,6 @@ on:
       - "supabase/functions/flame-chick-order-api/**"
       - "tests/website-source-hygiene.test.mjs"
       - "tests/website-preview-checkout-guard.test.mjs"
-      - "tests/website-source-hygiene.test.mjs"
       - "tests/website-order-quote-token.test.mjs"
       - "supabase/functions/_shared/website-order-quote-token.mjs"
       - "tests/catalog-v3-contract.test.mjs"
@@ -49,7 +48,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Check active JavaScript syntax
+      - name: Check active production JavaScript syntax
         run: |
           node --check apps/flame-chick-website/js/catalog.js
           node --check apps/flame-chick-website/js/catalog-v3.js
@@ -67,7 +66,7 @@ jobs:
           node --check apps/flame-chick-website/js/pricing.js
           node --check apps/flame-chick-website/js/store.js
 
-      - name: Run core catalog regression tests
+      - name: Run production catalog regression tests
         run: |
           node --test tests/website-preview-checkout-guard.test.mjs tests/website-source-hygiene.test.mjs tests/website-order-quote-token.test.mjs tests/catalog-v3-contract.test.mjs tests/catalog-v3-client.test.mjs tests/catalog-v3-view.test.mjs tests/catalog-v3-deal-view.test.mjs tests/catalog-v3-deal-configurator.test.mjs tests/branch-fulfilment-v3.test.mjs tests/catalog-database-time-migration.test.mjs tests/published-menu-v3-draft.test.mjs
 
@@ -89,5 +88,5 @@ jobs:
             const code = chunk.slice(tagEnd + 1, close).trim();
             if (code) new vm.Script(code, { filename: "website-inline-" + inlineIndex++ + ".js" });
           }
-          console.log("Customer Website inline scripts parse successfully.");
+          console.log("Customer production Website inline scripts parse successfully.");
           NODE
