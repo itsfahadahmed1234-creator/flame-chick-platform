@@ -18,6 +18,72 @@ const productScheduleMigration = readFileSync("supabase/migrations/2026120105471
 const id = "11111111-1111-4111-8111-111111111111";
 const variantId = "22222222-2222-4222-8222-222222222222";
 
+test("initial Website bootstrap publishes only the exact user-approved revision-122 baseline", () => {
+  const baseline = primary.INITIAL_APPROVED_BASELINE;
+  assert.deepEqual({
+    draftRevision: baseline.draftRevision,
+    currentPublicationNumber: baseline.currentPublicationNumber,
+    currentDraftRevision: baseline.currentDraftRevision,
+    currentPublicationId: baseline.currentPublicationId,
+    currentSnapshotSha256: baseline.currentSnapshotSha256
+  }, {
+    draftRevision: 122,
+    currentPublicationNumber: 2,
+    currentDraftRevision: 92,
+    currentPublicationId: "2e3d2cd4-40ba-4a97-b683-a09e3d5aea86",
+    currentSnapshotSha256: "8062b1961ee2c9e7668ed4039c9d2396c0fe66a7571a2591b1146eea113913c5"
+  });
+  assert.match(baseline.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const history = {
+    ok: true,
+    items: [{
+      publicationId: baseline.currentPublicationId,
+      publicationNumber: baseline.currentPublicationNumber,
+      draftRevision: baseline.currentDraftRevision,
+      snapshotSha256: baseline.currentSnapshotSha256,
+      isCurrent: true
+    }]
+  };
+  assert.deepEqual(primary.decideInitialBaselinePublication(history, 122), {
+    kind: "publish",
+    expectedRevision: 122,
+    requestId: baseline.requestId
+  });
+  assert.equal(primary.decideInitialBaselinePublication({
+    ok: true,
+    items: [{ ...history.items[0], draftRevision: 122, publicationNumber: 3 }]
+  }, 122).kind, "already-published");
+  assert.equal(primary.decideInitialBaselinePublication(history, 123).kind, "draft-revision-changed");
+  assert.equal(primary.decideInitialBaselinePublication({
+    ok: true,
+    items: [{ ...history.items[0], publicationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }]
+  }, 122).kind, "live-publication-changed");
+  assert.equal(primary.decideInitialBaselinePublication({
+    ok: true,
+    items: [{ ...history.items[0], snapshotSha256: "a".repeat(64) }]
+  }, 122).kind, "live-publication-changed");
+  assert.equal(primary.decideInitialBaselinePublication({
+    ok: true,
+    items: [{ ...history.items[0], draftRevision: 93 }]
+  }, 122).kind, "live-publication-changed");
+  assert.equal(primary.decideInitialBaselinePublication({ ok: true, items: [] }, 122).kind, "current-publication-ambiguous");
+  assert.equal(primary.decideInitialBaselinePublication({
+    ok: false,
+    items: history.items
+  }, 122).kind, "invalid-history");
+});
+
+test("approved initial publication is checked only after catalog refresh and pending image reconciliation", () => {
+  assert.match(source, /publicationHistory:'catalog_publication_history'/);
+  assert.match(source, /async function publishApprovedInitialBaseline\(\)/);
+  const mount = source.slice(source.indexOf("mount:async(element,requestFn"), source.indexOf("showPage:"));
+  assert.ok(mount.indexOf("await refresh()") < mount.indexOf("await inspectPendingMedia"));
+  assert.ok(mount.indexOf("await inspectPendingMedia") < mount.indexOf("await publishApprovedInitialBaseline()"));
+  assert.match(source, /expectedRevision:decision\.expectedRevision/);
+  assert.match(source, /requestId:decision\.requestId/);
+  assert.ok(source.includes("if(s.pendingMedia||(mediaRecoveryStore&&mediaRecoveryStore.read())||(getPendingMutation&&getPendingMutation()))"));
+});
+
 test("primary catalog accepts the Menu navigation alias and normalizes it to Products", () => {
   assert.equal(primary.normalizePrimaryCatalogSection("menu"), "products");
   assert.equal(primary.normalizePrimaryCatalogSection("products"), "products");

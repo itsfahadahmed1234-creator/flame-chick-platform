@@ -6,7 +6,36 @@
   if(root)root.FlameChickAdminPrimaryCatalog=api;
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',drinkOptions:'catalog_drink_options_list',productScheduleAssignment:'catalog_product_schedule_assignment_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',productBranchAvailability:'catalog_product_branch_availability_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read'};
+  const READ={modifierGroups:'catalog_modifier_groups_list',modifierAssignments:'catalog_modifier_assignments_read',drinkOptions:'catalog_drink_options_list',productScheduleAssignment:'catalog_product_schedule_assignment_read',categories:'catalog_categories_list',subcategories:'catalog_subcategories_list',products:'catalog_products_list',productBranchAvailability:'catalog_product_branch_availability_read',collections:'catalog_deal_collections_list',schedules:'catalog_schedule_sets_list',deals:'catalog_deals_list',dealDetail:'catalog_deal_detail_read',scheduleDetail:'catalog_schedule_detail_read',publicationHistory:'catalog_publication_history'};
+  // One-time baseline approval recorded by the user on 2026-12-04.
+  // Bootstrap is permitted only while the exact previously-live publication
+  // and the exact approved draft revision still match; no broader catch-up
+  // publication is allowed during Admin initialization.
+  const INITIAL_APPROVED_BASELINE=Object.freeze({
+    draftRevision:122,
+    currentPublicationNumber:2,
+    currentDraftRevision:92,
+    currentPublicationId:'2e3d2cd4-40ba-4a97-b683-a09e3d5aea86',
+    currentSnapshotSha256:'8062b1961ee2c9e7668ed4039c9d2396c0fe66a7571a2591b1146eea113913c5',
+    requestId:'9b8a8f0d-3420-4a1b-9e4d-d47a1e0bc122'
+  });
+  function decideInitialBaselinePublication(history,draftRevision){
+    if(!isObj(history)||history.ok!==true||!Array.isArray(history.items))
+      return {kind:'invalid-history'};
+    const current=history.items.filter(item=>item&&item.isCurrent===true);
+    if(current.length!==1)return {kind:'current-publication-ambiguous'};
+    const published=current[0];
+    if(Number.isSafeInteger(published.draftRevision)&&published.draftRevision>=INITIAL_APPROVED_BASELINE.draftRevision)
+      return {kind:'already-published',publicationNumber:published.publicationNumber,draftRevision:published.draftRevision};
+    const exactPrevious=
+      published.publicationNumber===INITIAL_APPROVED_BASELINE.currentPublicationNumber&&
+      published.draftRevision===INITIAL_APPROVED_BASELINE.currentDraftRevision&&
+      published.publicationId===INITIAL_APPROVED_BASELINE.currentPublicationId&&
+      published.snapshotSha256===INITIAL_APPROVED_BASELINE.currentSnapshotSha256;
+    if(!exactPrevious)return {kind:'live-publication-changed'};
+    if(draftRevision!==INITIAL_APPROVED_BASELINE.draftRevision)return {kind:'draft-revision-changed'};
+    return {kind:'publish',expectedRevision:INITIAL_APPROVED_BASELINE.draftRevision,requestId:INITIAL_APPROVED_BASELINE.requestId};
+  }
   const WRITE={modifierGroup:'catalog_modifier_group_upsert',modifierAssignment:'catalog_modifier_assignment_upsert',drinkOption:'catalog_drink_option_upsert',productScheduleAssignment:'catalog_product_schedule_assignment_upsert',category:'catalog_category_upsert',subcategory:'catalog_subcategory_upsert',product:'catalog_product_upsert',productBranchAvailability:'catalog_product_branch_availability_upsert',collection:'catalog_deal_collection_upsert',deal:'catalog_deal_upsert',components:'catalog_deal_components_upsert',mappings:'catalog_deal_variant_options_upsert',schedule:'catalog_schedule_set_upsert',assignment:'catalog_deal_schedule_assignment_upsert'};
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function normalizePrimaryCatalogSection(page){
@@ -561,7 +590,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,lastMutationRevision:null,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,lastMutationRevision:null,initialBaselineCheckComplete:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -707,6 +736,40 @@
       pending.stage='committed_unverified';
       mediaRecoveryStore.write(pending);
       return pending.draft_revision;
+    }
+    async function publishApprovedInitialBaseline(){
+      if(s.initialBaselineCheckComplete)return null;
+      s.initialBaselineCheckComplete=true;
+      const history=await read(READ.publicationHistory,{after_number:null,limit:5});
+      const decision=decideInitialBaselinePublication(history,s.revision);
+      if(decision.kind==='already-published'){
+        s.publishedRevision=decision.draftRevision;
+        s.publicationNumber=decision.publicationNumber;
+        return null;
+      }
+      if(decision.kind!=='publish'){
+        const reasons={
+          'invalid-history':'The initial Website publication check could not be verified.',
+          'current-publication-ambiguous':'More than one or no current Website publication was found. Nothing was published.',
+          'live-publication-changed':'The live Website publication no longer matches the approved starting point. Nothing was published.',
+          'draft-revision-changed':'The saved draft is no longer exactly revision 122. Nothing was published.'
+        };
+        s.notice=(reasons[decision.kind]||'The approved initial Website publication was not attempted.')+' Automatic publishing remains active for later successful Saves.';
+        render();
+        return null;
+      }
+      if(s.pendingMedia||(mediaRecoveryStore&&mediaRecoveryStore.read())||(getPendingMutation&&getPendingMutation())){
+        s.notice='The approved initial Website publication was held because another catalog or image operation needs reconciliation. Resolve that pending operation first.';
+        render();
+        return null;
+      }
+      const publication=await publishLatestRevision({
+        expectedRevision:decision.expectedRevision,
+        requestId:decision.requestId
+      });
+      s.notice='The approved initial catalog is now live on the customer Website (publication #'+publication.publication_number+', revision 122). Automatic publishing is active for later successful Saves.';
+      render();
+      return publication;
     }
     async function publishPendingMedia(pending){
       if(!pending||!mediaRecoveryStore)throw Error('The pending image publication could not be verified.');
@@ -2451,7 +2514,16 @@
         if(event.key==='Escape'&&s.editor){event.preventDefault();s.editor=null;s.editorRevision=null;s.notice=null;render();}
       };
     }
-    return {canSwitch:(page)=>!s.editor||normalizePrimaryCatalogSection(page)===s.page,mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');el=element;s.page=section;request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;createRequestId=mediaOptions&&mediaOptions.createRequestId||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
+    return {canSwitch:(page)=>!s.editor||normalizePrimaryCatalogSection(page)===s.page,mount:async(element,requestFn,mediaOptions={},page='products')=>{
+      if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');
+      const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');
+      el=element;s.page=section;request=requestFn;
+      mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;
+      mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;
+      createRequestId=mediaOptions&&mediaOptions.createRequestId||null;
+      bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);
+      await publishApprovedInitialBaseline();
+    },showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
   }
-  return {READ,WRITE,normalizePrimaryCatalogSection,normalizeProductDraft,isVariantLinkedToProduct,normalizeBranchAvailabilityDraft,verifyBranchAvailabilityReadback,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,groupDealScheduleWindows,normalizeDealScheduleDraft,sameDealSchedule,verifyScheduleReadback,sameFixedDealComponents,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
+  return {READ,WRITE,INITIAL_APPROVED_BASELINE,decideInitialBaselinePublication,normalizePrimaryCatalogSection,normalizeProductDraft,isVariantLinkedToProduct,normalizeBranchAvailabilityDraft,verifyBranchAvailabilityReadback,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,groupDealScheduleWindows,normalizeDealScheduleDraft,sameDealSchedule,verifyScheduleReadback,sameFixedDealComponents,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
 });
