@@ -112,4 +112,4 @@ Read-only review on 2026-12-04 at draft revision 122 established:
 
 ## Immediate dependency
 
-Complete and accept the production Website ↔ Admin catalog-publication workflow and the catalog image upload workflow before starting this future generic deal configurator. The user explicitly does not want any separate preview page/site; both prior preview routes have been removed from Website Production. See `docs/handoffs/2026-12-04-website-admin-and-image-workflow.md` for the current production-only integration state and the unresolved Save-vs-Publish choice.
+Complete and accept the production Website ↔ Admin catalog-publication workflow and the catalog image upload workflow before starting this future generic deal configurator. The user explicitly does not want any separate preview page/site; the Admin draft preview, catalog preview and visual-review mock storefront have all been removed from Website Production. See `docs/handoffs/2026-12-04-website-admin-and-image-workflow.md` for the current production-only integration state and the unresolved Save-vs-Publish choice.
