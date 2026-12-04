@@ -6,7 +6,6 @@ on:
       - work/production-source-audit
       - work/website-parallel-development
       - work/website-reliability-phase1-review
-      - work/website-admin-draft-preview
       - work/website-product-schedule-production-release
     paths:
       - "apps/flame-chick-website/**"
@@ -24,7 +23,6 @@ on:
       - "tests/branch-fulfilment-v3.test.mjs"
       - "tests/catalog-database-time-migration.test.mjs"
       - "tests/catalog-v3-preview.test.mjs"
-      - "tests/website-admin-draft-preview.test.mjs"
       - "tests/catalog-preview-page.test.mjs"
       - "tests/local-catalog-preview-fixture.test.mjs"
       - "scripts/local-catalog-preview-fixture.mjs"
