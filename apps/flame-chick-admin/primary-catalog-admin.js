@@ -692,14 +692,30 @@
       if(Number.isSafeInteger(s.revision))s.editorRevision=s.revision;
       return record;
     }
+    async function ensurePendingMediaDraftRevision(pending){
+      if(Number.isSafeInteger(pending.draft_revision)&&pending.draft_revision>=0)return pending.draft_revision;
+      if(!UUID_RE.test(String(pending.catalog_request_id||''))||
+         !Number.isSafeInteger(pending.catalog_expected_revision)||pending.catalog_expected_revision<0)
+        throw Error('The exact draft revision for this image save is unavailable. The image was retained, but no Website publication was attempted.');
+      const result=await write(pending.action,pending.payload,{
+        requestId:pending.catalog_request_id,
+        expectedRevision:pending.catalog_expected_revision
+      });
+      if(!Number.isSafeInteger(result.draft_revision)||result.draft_revision<0)
+        throw Error('The idempotent image metadata save did not return its exact draft revision. No Website publication was attempted.');
+      pending.draft_revision=result.draft_revision;
+      pending.stage='committed_unverified';
+      mediaRecoveryStore.write(pending);
+      return pending.draft_revision;
+    }
     async function publishPendingMedia(pending){
       if(!pending||!mediaRecoveryStore)throw Error('The pending image publication could not be verified.');
       if(pending.stage==='published')return null;
       if(!pending.publish_request_id){
         if(typeof createRequestId!=='function')throw Error('A safe publication request ID could not be created.');
-        const exactRevision=Number.isSafeInteger(pending.draft_revision)?pending.draft_revision:s.lastMutationRevision;
+        const exactRevision=await ensurePendingMediaDraftRevision(pending);
         if(!Number.isSafeInteger(exactRevision)||exactRevision<0)
-          throw Error('The exact draft revision for this image save is unavailable. The saved image was retained, but no Website publication was attempted; reconcile the exact catalog save before retrying.');
+          throw Error('The exact draft revision for this image save is unavailable. The saved image was retained, but no Website publication was attempted.');
         pending.publish_request_id=createRequestId();
         pending.publish_expected_revision=exactRevision;
         pending.draft_revision=exactRevision;
@@ -752,7 +768,7 @@
         throw error;
       }
       pending.stage='committed_unverified';
-      if(Number.isSafeInteger(s.lastMutationRevision))pending.draft_revision=s.lastMutationRevision;
+      if(Number.isSafeInteger(result.draft_revision))pending.draft_revision=result.draft_revision;
       else delete pending.draft_revision;
       try{mediaRecoveryStore.write(pending);}catch{ /* The existing linking marker remains fail-closed if storage is unavailable. */ }
       s.pendingMedia=pending;render();
