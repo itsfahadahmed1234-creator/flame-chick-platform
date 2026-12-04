@@ -765,7 +765,7 @@
         render();
         return null;
       }
-      if(pendingMediaList().length||(mediaRecoveryStore&&mediaRecoveryStore.readAll().length)||(getPendingMutation&&getPendingMutation())){
+      if(hasUnsafePendingMedia()||(getPendingMutation&&getPendingMutation())){
         s.notice='The approved initial Website publication was held because another catalog or image operation needs reconciliation. Resolve that pending operation first.';
         render();
         return null;
