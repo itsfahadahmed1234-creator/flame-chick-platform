@@ -1,7 +1,7 @@
 # Production Customer Website ↔ Admin Catalog Integration and Image Workflow
 
 **Date:** 2026-12-04  
-**Controlling user direction:** The customer target is the actual production Website, `https://flamechick.pages.dev/`. The user does **not** want any separate Website, preview deployment, catalog-preview page or Admin draft-preview page. Both old Website preview pages and the Admin top-bar shortcut have been removed from the respective Production source branches and successfully deployed. The objective is for Admin catalog changes to appear on this existing production customer Website.
+**Controlling user direction:** The customer target is the actual production Website, `https://flamechick.pages.dev/`. The user does **not** want any separate Website, preview deployment, catalog-preview page or Admin draft-preview page. Both catalog preview pages, the remaining mock visual-review storefront, and the Admin top-bar shortcut have been removed from the respective Production source branches and successfully deployed. The objective is for Admin catalog changes to appear on this existing production customer Website.
 
 ## Production targets
 
@@ -26,7 +26,7 @@ PR #33 removed both production-facing preview pages and their page-only assets/t
 - `catalog-preview.html`, its CSS/JS/orchestrator and the matching preview-page tests.
 - It also removed the local synthetic preview Website harness and its tests, plus corresponding CI commands; the live production homepage and V3 customer order/checkout modules were retained.
 
-PR #33 merged to `work/website-reliability-phase1-review` at `afaf675f84181db7db701fc63e616fae9dcb4435`. Full Website static checks passed before merge. Cloudflare Pages Production deployment `2486fdc5-16f4-4a06-a3df-29a0005f3f9a` completed queued, initialize, clone, build and deploy successfully. The ordinary customer alias is still `https://flamechick.pages.dev/`. Do not add a replacement preview route or preview project.
+PR #33 merged to `work/website-reliability-phase1-review` at `afaf675f84181db7db701fc63e616fae9dcb4435`; full Website checks passed and Cloudflare Production deployment `2486fdc5-16f4-4a06-a3df-29a0005f3f9a` succeeded. PR #34 then removed the remaining `/visual-review/index.html` mock storefront, merged at `98b37f20ba1839a46c855ea19e8d014baf6a3793`; its source hygiene check passed and Cloudflare Production deployment `b1b49495-adfa-461e-8d8e-0ed837ed02cd` succeeded. Its final file manifest excludes `/admin-draft-preview.html`, `/catalog-preview.html` and `/visual-review/index.html`. The ordinary customer alias is still `https://flamechick.pages.dev/`. Do not add a replacement preview route or preview project.
 
 A narrow read-only `catalog_preview` action was added to Staff Admin v20 for that route. It may remain dormant until a reviewed Edge Function cleanup is carried out; it does not make the customer Website read unpublished drafts. Do not redeploy or change the Staff Admin Function merely to remove the UI route unless the full action call graph and permissions are reviewed. The user did not ask to change general Admin read permissions.
 
