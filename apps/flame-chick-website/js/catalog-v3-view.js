@@ -177,6 +177,7 @@
         name: category.nameEn,
         nameUr: category.nameUr,
         sortOrder: category.sortOrder,
+        imagePath: category.imageCurrentPath || null,
         products: products
       };
     }).filter(function (category) { return category.products.length > 0; });
