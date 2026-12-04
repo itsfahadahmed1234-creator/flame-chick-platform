@@ -187,5 +187,5 @@ export function buildCatalogRpcCall(input) {
 
 export function isCatalogAction(action) {
   return typeof action === "string" &&
-    (Object.hasOwn(MUTATION_RPCS, action) || Object.hasOwn(READ_ACTIONS, action));
+    (action === "catalog_publish" || Object.hasOwn(MUTATION_RPCS, action) || Object.hasOwn(READ_ACTIONS, action));
 }
