@@ -37,24 +37,6 @@ function token(req:Request):string{const h=req.headers.get("authorization")??"";
 // validates the user JWT before the handler runs; the command RPC independently
 // derives auth.uid() and checks the active Admin/Owner role. Do not make a second
 // /auth/v1/user round trip here.
-function catalogPublishValidationMessage(detail:unknown):string{
- const value=typeof detail==="string"?parse(detail):detail;
- const errors=obj(value)&&Array.isArray(value.errors)?value.errors:[];
- const messages=errors.slice(0,3).map(item=>{
-  const message=obj(item)?item.message:null;
-  return typeof message==="string"?message.trim().slice(0,180):"";
- }).filter(Boolean);
- const issues=messages.length?messages.join(" "):"The catalog failed its publication checks.";
- return "Your changes were saved, but were not published to the customer Website. Fix the following catalog issues, then save again: "+issues;
-}
-function rpcErr(x:unknown):ApiError{
- const v=obj(x)?x:{};const raw=String(v.message??v.details??"");const code=raw.split(":")[0].trim().match(/^[A-Z0-9_]{3,80}$/)?.[0]??"STAFF_COMMAND_FAILED";
- const status=/FORBIDDEN|DENIED|AUTH_REQUIRED/.test(code)?403:/NOT_FOUND/.test(code)?404:/INVALID|REQUIRED|PROTECTED|CONFLICT|EXPIRED|UNAVAILABLE|ALREADY|VALIDATION/.test(code)?400:500;
- const message=code==="CATALOG_PUBLISH_VALIDATION_FAILED"
-  ?catalogPublishValidationMessage(v.details)
-  :staffRpcErrorMessage(code);
- return new ApiError(code,status,message);
-}
 async function userRpc(t:string,action:string,payload:Obj={}):Promise<unknown>{
  const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_admin_command",{method:"POST",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+t,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({p_action:action,p_payload:payload}),cache:"no-store"});
  const x=await body(r);if(!r.ok)throw rpcErr(x);return x;
