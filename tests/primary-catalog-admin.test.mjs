@@ -70,11 +70,13 @@ test("each completed catalog Save publishes one immutable snapshot after all sav
 
 test("composite product and deal Saves complete their related draft writes before the single publish boundary", () => {
   const submit = source.slice(source.indexOf("async function submit(form)"), source.indexOf("function bind(){"));
-  assert.ok(submit.indexOf("await saveProductDrinkOptions") < submit.indexOf("await refresh();return;"));
-  assert.ok(submit.indexOf("await saveProductModifierAssignments") < submit.indexOf("await refresh();return;"));
-  assert.ok(submit.indexOf("await persistProductSchedule") < submit.indexOf("await refresh();return;"));
-  assert.ok(submit.includes("await createDeal(s.dealDraft,scheduleDraft)"));
-  assert.ok(submit.includes("await editDeal(s.dealDraft,submittedDealId,scheduleDraft)"));
+  const productSave = submit.slice(submit.indexOf("if(type==='product')"), submit.indexOf("if(type==='deal')"));
+  const dealSave = submit.slice(submit.indexOf("if(type==='deal')"));
+  assert.ok(productSave.indexOf("await saveProductDrinkOptions") < productSave.indexOf("await refresh();return;"));
+  assert.ok(productSave.indexOf("await saveProductModifierAssignments") < productSave.indexOf("await refresh();return;"));
+  assert.ok(productSave.indexOf("await persistProductSchedule") < productSave.indexOf("await refresh();return;"));
+  assert.ok(dealSave.includes("await createDeal(s.dealDraft,scheduleDraft)"));
+  assert.ok(dealSave.includes("await editDeal(s.dealDraft,submittedDealId,scheduleDraft)"));
   assert.match(source, /const publication=await publishLatestRevision\(\);[\s\S]*Saved and published to the customer Website/);
 });
 
@@ -358,13 +360,14 @@ test("Menu is one sidebar destination with four internal sections",()=>{
  assert.ok(!app.includes("primaryCatalogPages"));
  for(const page of ["categories","deals","modifiers"])assert.ok(!html.includes('data-page="'+page+'"'));
 });
-test("primary editor contains no direct PostgREST table CRUD or publication actions", () => {
+test("primary editor publishes only through the finite Staff Admin action after Save; no direct CRUD or rollback", () => {
   assert.doesNotMatch(source, /\bdb\s*\(/);
-  assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
-  assert.match(source, /not automatically live/);
+  assert.match(source, /request\('catalog_publish',\{\},true,requestOptions\)/);
+  assert.doesNotMatch(source, /catalog_rollback|publish_current|rollback_current/);
+  assert.match(source, /async function publishLatestRevision/);
   assert.match(source, /request\(action,payload,true\)/);
-  assert.match(app, /expected_revision:S\.catalogRevision/);
-  assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
+  assert.match(app, /expected_revision:requestedRevision/);
+  assert.match(app, /request_id:requestedId\|\|window\.FlameChickAdminConnection\.createUuid\(\)/);
   assert.match(app, /pendingCatalogStore\.write\(record\)/);
 });
 
