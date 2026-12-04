@@ -81,7 +81,7 @@ test("approved initial publication is checked only after catalog refresh and pen
   assert.ok(mount.indexOf("await inspectPendingMedia") < mount.indexOf("await publishApprovedInitialBaseline()"));
   assert.match(source, /expectedRevision:decision\.expectedRevision/);
   assert.match(source, /requestId:decision\.requestId/);
-  assert.ok(source.includes("if(s.pendingMedia||(mediaRecoveryStore&&mediaRecoveryStore.read())||(getPendingMutation&&getPendingMutation()))"));
+  assert.ok(source.includes("if(hasUnsafePendingMedia()||(getPendingMutation&&getPendingMutation()))"));
 });
 
 test("primary catalog accepts the Menu navigation alias and normalizes it to Products", () => {
@@ -390,20 +390,26 @@ test("primary catalog enables secure image controls for saved products, categori
 
 test("primary catalog persists the image fingerprint before starting a resumable upload", () => {
   assert.ok(source.includes("fingerprint:plan.fingerprint"));
-  assert.ok(source.includes("mediaRecoveryStore.write(pending)"));
+  assert.ok(source.includes("writePendingMedia(pending)"));
 });
 
-test("image recovery failures do not block opening another product editor", () => {
-  assert.match(source, /mediaError:null/);
-  assert.match(source, /s\.mediaError=error&&error\.message\|\|'Image upload recovery failed\.'/);
-  assert.match(source, /s\.mediaError=error&&error\.message\|\|'Image recovery failed\.'/);
-  assert.match(source, /data-media-error/);
+test("one interrupted Storage upload does not block unrelated catalog edits or uploads", () => {
+  assert.match(source, /pendingMedia:\[\]/);
+  assert.match(source, /function pendingMediaList\(\)/);
+  assert.match(source, /function hasUnsafePendingMedia\(\).*linking.*committed_unverified/);
+  assert.match(source, /pendingRows\.some\(item=>item\.kind===kind&&item\.entity_id===id\)/);
+  assert.match(source, /pendingRows\.length>=10/);
+  assert.match(source, /const itemPending=pendingMediaFor\(kind,record\.id\)/);
+  assert.match(source, /if\(hasUnsafePendingMedia\(\)\)\{/);
+  assert.doesNotMatch(source, /if\(s\.pendingMedia\)/);
+  assert.match(source, /data-media-resume-upload data-path=/);
+  assert.match(source, /resumePendingUpload\(file,path\)/);
+  assert.match(source, /pendingMediaList\(\)\.map\(pending=>/);
   assert.match(source, /if\(s\.error&&a!=='refresh'&&a!=='media-recover'\)/);
-  assert.match(source, /if\(s\.pendingMedia\)\{[\s\S]*Catalog saves are paused until the interrupted image operation is reconciled/);
   assert.match(source, /Every completed Save automatically publishes that exact catalog revision to the customer Website/);
+  assert.match(source, /pending\.payload=mediaPayload\(pending\.kind,latest,pending\.path/);
   assert.doesNotMatch(source, /Product edits and image changes are not automatically live/);
 });
-
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
   assert.ok(source.includes("async function openProduct(p){"));
   assert.ok(source.includes("s.editorRevision=s.revision"));

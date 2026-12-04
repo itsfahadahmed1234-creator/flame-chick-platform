@@ -233,6 +233,61 @@ test('user-bound recovery records validate the entity path, stage and account',(
   assert.equal(store.read(),null);
 });
 
+test('media recovery store keeps multiple pending uploads independent and clears only the selected path',()=>{
+  const storage=memoryStorage();
+  const store=media.createRecoveryStore(storage,'pending-media',USER_ID);
+  const first={
+    version:1,user_id:USER_ID,kind:'products',entity_id:ENTITY_ID,
+    path:'products/'+ENTITY_ID+'/'+UUID+'.jpg',
+    extension:'jpg',mimeType:'image/jpeg',size:4,fingerprint:'a'.repeat(64),
+    action:'catalog_product_upsert',
+    payload:{id:ENTITY_ID,image_current_path:'products/'+ENTITY_ID+'/'+UUID+'.jpg',image_previous_path:null,
+      image_extension:'jpg',image_previous_extension:null,image_published:true},
+    stage:'uploading',created_at:100
+  };
+  const secondId='33333333-3333-4333-8333-333333333333';
+  const secondPath='products/'+secondId+'/44444444-4444-4444-8444-444444444444.webp';
+  const second={
+    ...first,entity_id:secondId,path:secondPath,extension:'webp',mimeType:'image/webp',
+    fingerprint:'b'.repeat(64),created_at:200,
+    payload:{...first.payload,id:secondId,image_current_path:secondPath,image_extension:'webp'}
+  };
+  store.write(first);
+  store.write(second);
+  assert.equal(store.readAll().length,2);
+  assert.deepEqual(store.readAll().map(item=>item.path),[first.path,second.path]);
+  const replacementPath='products/'+ENTITY_ID+'/55555555-5555-4555-8555-555555555555.jpg';
+  assert.throws(()=>store.write({...first,path:replacementPath,payload:{...first.payload,image_current_path:replacementPath}}),/already has a pending image operation/i);
+  store.clear(first.path);
+  assert.deepEqual(store.readAll(),[second]);
+  assert.equal(store.read().path,second.path);
+  store.clear(second.path);
+  assert.deepEqual(store.readAll(),[]);
+  assert.equal(storage.getItem('pending-media'),null);
+});
+
+test('media recovery store reads a legacy single-object record and upgrades it when another item is added',()=>{
+  const storage=memoryStorage();
+  const store=media.createRecoveryStore(storage,'pending-media',USER_ID);
+  const first={
+    version:1,user_id:USER_ID,kind:'products',entity_id:ENTITY_ID,
+    path:'products/'+ENTITY_ID+'/'+UUID+'.jpg',
+    extension:'jpg',mimeType:'image/jpeg',size:4,fingerprint:'c'.repeat(64),
+    action:'catalog_product_upsert',
+    payload:{id:ENTITY_ID,image_current_path:'products/'+ENTITY_ID+'/'+UUID+'.jpg',image_previous_path:null,
+      image_extension:'jpg',image_previous_extension:null,image_published:true},
+    stage:'uploading',created_at:300
+  };
+  storage.setItem('pending-media',JSON.stringify(first));
+  assert.deepEqual(store.readAll(),[first]);
+  const secondId='66666666-6666-4666-8666-666666666666';
+  const secondPath='products/'+secondId+'/77777777-7777-4777-8777-777777777777.png';
+  store.write({...first,entity_id:secondId,path:secondPath,extension:'png',mimeType:'image/png',
+    payload:{...first.payload,id:secondId,image_current_path:secondPath,image_extension:'png'},created_at:301});
+  assert.ok(Array.isArray(JSON.parse(storage.getItem('pending-media'))));
+  assert.equal(store.readAll().length,2);
+});
+
 test('media recovery store refuses to clear a different operation',()=>{
   const storage=memoryStorage();
   const store=media.createRecoveryStore(storage,'pending-media',USER_ID);

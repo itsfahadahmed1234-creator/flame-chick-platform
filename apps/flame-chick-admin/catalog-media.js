@@ -67,6 +67,7 @@
       throw new TypeError("A persistent media recovery store is required.");
     if(typeof key!=="string"||!key||!UUID_RE.test(String(userId||"")))
       throw new TypeError("Media recovery identity is invalid.");
+    const MAX_RECORDS=10,MAX_TOTAL_BYTES=65536;
     function validate(record){
       const actionByKind={products:"catalog_product_upsert",categories:"catalog_category_upsert",deals:"catalog_deal_upsert"};
       const previous=record&&record.payload&&record.payload.image_previous_path;
@@ -100,37 +101,65 @@
          (record.stage==="published"&&
           (record.published_revision!==record.publish_expected_revision||
            !Number.isSafeInteger(record.publication_number)||record.publication_number<1)))
-        throw fail("The saved image recovery record is invalid. Do not upload another image or remove this object until it is reconciled.","MediaRecoveryRecordError");
+        throw fail("The saved image recovery record is invalid. Keep this operation and reconcile it before retrying the same item.","MediaRecoveryRecordError");
       const encoded=JSON.stringify(record);
       if(new TextEncoder().encode(encoded).byteLength>16384)
         throw fail("The saved image recovery record exceeds its safe size limit.","MediaRecoveryRecordError");
       return record;
     }
-    function read(){
+    function readAll(){
       const raw=storage.getItem(key);
-      if(raw==null)return null;
-      let record;
-      try{record=JSON.parse(raw);}catch{
-        throw fail("The saved image recovery record cannot be read. No new catalog image change will be started.","MediaRecoveryRecordError");
+      if(raw==null)return [];
+      let value;
+      try{value=JSON.parse(raw);}catch{
+        throw fail("The saved image recovery records cannot be read. No new image operation will be started.","MediaRecoveryRecordError");
       }
-      return validate(record);
+      // Backward compatibility: earlier releases stored one object rather than an array.
+      const rows=Array.isArray(value)?value:(value&&typeof value==="object"?[value]:null);
+      if(!rows||rows.length>MAX_RECORDS)
+        throw fail("The saved image recovery list is invalid or exceeds its safe operation limit.","MediaRecoveryRecordError");
+      const validated=rows.map(validate);
+      const paths=new Set(),entities=new Set();
+      for(const row of validated){
+        if(paths.has(row.path))throw fail("The saved image recovery list contains a duplicate Storage path.","MediaRecoveryRecordError");
+        paths.add(row.path);
+        if(entities.has(row.kind+":"+row.entity_id))
+          throw fail("This catalog item already has a pending image operation. Resolve that item before starting another image change.","MediaRecoveryRecordError");
+        entities.add(row.kind+":"+row.entity_id);
+      }
+      return validated.sort((a,b)=>a.created_at-b.created_at);
+    }
+    function read(){return readAll()[0]||null;}
+    function persist(records){
+      const encoded=JSON.stringify(records);
+      if(new TextEncoder().encode(encoded).byteLength>MAX_TOTAL_BYTES)
+        throw fail("The pending image recovery list is too large. Resolve an existing operation before adding another.","MediaRecoveryRecordError");
+      if(records.length)storage.setItem(key,encoded);
+      else storage.removeItem(key);
+      if(storage.getItem(key)!==(records.length?encoded:null))
+        throw fail("Could not verify the image recovery list was saved. No new image upload was started.","MediaRecoveryRecordError");
     }
     function write(record){
-      const valid=validate(record),encoded=JSON.stringify(valid);
-      storage.setItem(key,encoded);
-      if(storage.getItem(key)!==encoded)
-        throw fail("Could not verify the image recovery record was saved. The upload has not started.","MediaRecoveryRecordError");
+      const valid=validate(record),records=readAll(),index=records.findIndex(item=>item.path===valid.path);
+      const sameEntity=records.findIndex(item=>item.kind===valid.kind&&item.entity_id===valid.entity_id&&item.path!==valid.path);
+      if(sameEntity>=0)
+        throw fail("This catalog item already has a pending image operation. Retry or reconcile that image before replacing it again.","MediaRecoveryRecordError");
+      if(index<0&&records.length>=MAX_RECORDS)
+        throw fail("There are too many interrupted image uploads. Retry or reconcile one before starting another.","MediaRecoveryRecordError");
+      if(index<0)records.push(valid);else records[index]=valid;
+      persist(records);
       return valid;
     }
     function clear(path){
-      const current=read();
-      if(current&&current.path!==path)
-        throw fail("A different image recovery record is stored; it was not removed.","MediaRecoveryRecordError");
-      if(current)storage.removeItem(key);
-      if(storage.getItem(key)!=null)
-        throw fail("Could not clear the reconciled image recovery record.","MediaRecoveryRecordError");
+      const records=readAll(),index=records.findIndex(item=>item.path===path);
+      if(index<0){
+        if(records.length)throw fail("A different image recovery record is stored; it was not removed.","MediaRecoveryRecordError");
+        return;
+      }
+      records.splice(index,1);
+      persist(records);
     }
-    return Object.freeze({read,write,clear});
+    return Object.freeze({read,readAll,write,clear});
   }
 
   function createClient(options={}){
