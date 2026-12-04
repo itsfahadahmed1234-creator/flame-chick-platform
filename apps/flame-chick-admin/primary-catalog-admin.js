@@ -697,8 +697,12 @@
       if(pending.stage==='published')return null;
       if(!pending.publish_request_id){
         if(typeof createRequestId!=='function')throw Error('A safe publication request ID could not be created.');
+        const exactRevision=Number.isSafeInteger(pending.draft_revision)?pending.draft_revision:s.lastMutationRevision;
+        if(!Number.isSafeInteger(exactRevision)||exactRevision<0)
+          throw Error('The exact draft revision for this image save is unavailable. The saved image was retained, but no Website publication was attempted; reconcile the exact catalog save before retrying.');
         pending.publish_request_id=createRequestId();
-        pending.publish_expected_revision=Number.isSafeInteger(pending.draft_revision)?pending.draft_revision:s.lastMutationRevision;
+        pending.publish_expected_revision=exactRevision;
+        pending.draft_revision=exactRevision;
         mediaRecoveryStore.write(pending);
       }
       try{
