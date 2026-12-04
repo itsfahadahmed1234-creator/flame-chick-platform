@@ -840,6 +840,15 @@
       heading.append(headingText, line);
       section.appendChild(heading);
 
+      var categoryImagePath = typeof category.imagePath === 'string' ? category.imagePath.trim() : '';
+      if (categoryImagePath) {
+        var categoryArtwork = document.createElement('div');
+        categoryArtwork.className = 'fc-category-art';
+        categoryArtwork.setAttribute('data-category-id', category.id);
+        appendPublishedArtwork(categoryArtwork, category, category.name, category.name);
+        section.appendChild(categoryArtwork);
+      }
+
       var grid = document.createElement('div'); grid.className = 'items';
       category.products.forEach(function (product) {
         var card = document.createElement('article');
