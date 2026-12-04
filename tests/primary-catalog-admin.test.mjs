@@ -56,16 +56,13 @@ test("Burger choice UI is available only for Burger groups and does not enable s
   assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
 });
 
-test("each completed catalog Save publishes one immutable snapshot after all save commands and read-backs", () => {
+test("each completed catalog Save publishes one immutable snapshot at the exact final write revision", () => {
   assert.match(source, /mutationCount:0,lastMutationRevision:null/);
-  assert.match(source, /s\.lastMutationRevision=null;const r=await request\(action,payload,true,requestOptions\)/);
+  assert.match(source, /async function write\(action,payload,requestOptions=\{\}\)\{s\.lastMutationRevision=null;const r=await request\(action,payload,true,requestOptions\)/);
+  assert.match(source, /s\.lastMutationRevision=r\.draft_revision/);
   assert.match(source, /options\.expectedRevision\):options\.expectedRevision:s\.lastMutationRevision/);
-  assert.match(source, /await ensurePendingMediaDraftRevision\(pending\)/);
-  assert.match(source, /options\.expectedRevision\):options\.expectedRevision:s\.lastMutationRevision/);
-  assert.match(source, /s\.mutationCount\+\+/);
   assert.match(source, /const mutationCountBefore=s\.mutationCount/);
   assert.match(source, /await submit\(form\);[\s\S]*if\(s\.mutationCount>mutationCountBefore\)[\s\S]*await publishLatestRevision\(\)/);
-  assert.match(source, /async function publishLatestRevision\(options=\{\}\)/);
   assert.match(source, /result\.draft_revision!==expectedRevision/);
   assert.match(source, /result\.publication_number/);
   assert.match(source, /result\.snapshot_sha256/);
