@@ -22,8 +22,6 @@ on:
       - "tests/catalog-v3-deal-configurator.test.mjs"
       - "tests/branch-fulfilment-v3.test.mjs"
       - "tests/catalog-database-time-migration.test.mjs"
-      - "tests/catalog-v3-preview.test.mjs"
-      - "tests/catalog-preview-page.test.mjs"
       - "tests/local-catalog-preview-fixture.test.mjs"
       - "scripts/local-catalog-preview-fixture.mjs"
       - "supabase/migrations/20261123101105_flame_chick_catalog_database_time_metadata_v1.sql"
