@@ -79,7 +79,7 @@
       if(!record||typeof record!=="object"||Array.isArray(record)||record.version!==1||
          record.user_id!==userId||!isTarget(record.kind,record.entity_id)||!isManagedPath(record.path)||
          !record.path.startsWith(record.kind+"/"+record.entity_id+"/")||
-         !["uploading","uploaded","linking","committed_unverified","cleanup_required"].includes(record.stage)||
+         !["uploading","uploaded","linking","committed_unverified","cleanup_required","published"].includes(record.stage)||
          record.action!==actionByKind[record.kind]||
          !record.payload||typeof record.payload!=="object"||Array.isArray(record.payload)||
          record.payload.id!==record.entity_id||record.payload.image_current_path!==record.path||
@@ -87,7 +87,14 @@
          !Number.isSafeInteger(record.created_at)||record.created_at<0||
          !TYPES[record.mimeType]||TYPES[record.mimeType].extension!==record.extension||
          typeof record.fingerprint!=="string"||!/^[0-9a-f]{64}$/.test(record.fingerprint)||
-         !Number.isSafeInteger(record.size)||record.size<1||record.size>MAX_BYTES)
+         !Number.isSafeInteger(record.size)||record.size<1||record.size>MAX_BYTES||
+         ((record.publish_request_id!==undefined||record.publish_expected_revision!==undefined||
+           record.published_revision!==undefined||record.publication_number!==undefined)&&
+          (!UUID_RE.test(String(record.publish_request_id||""))||
+           !Number.isSafeInteger(record.publish_expected_revision)||record.publish_expected_revision<0))||
+         (record.stage==="published"&&
+          (record.published_revision!==record.publish_expected_revision||
+           !Number.isSafeInteger(record.publication_number)||record.publication_number<1)))
         throw fail("The saved image recovery record is invalid. Do not upload another image or remove this object until it is reconciled.","MediaRecoveryRecordError");
       const encoded=JSON.stringify(record);
       if(new TextEncoder().encode(encoded).byteLength>16384)
