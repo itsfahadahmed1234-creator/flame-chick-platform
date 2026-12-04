@@ -582,7 +582,7 @@
       }while(cursor);
       return {items,draft_revision:revision};
     }
-    async function write(action,payload){const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
+    async function write(action,payload){s.lastMutationRevision=null;const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
     async function publishLatestRevision(options={}){
       const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;
       if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
@@ -738,7 +738,8 @@
         throw error;
       }
       pending.stage='committed_unverified';
-      pending.draft_revision=s.lastMutationRevision;
+      if(Number.isSafeInteger(s.lastMutationRevision))pending.draft_revision=s.lastMutationRevision;
+      else delete pending.draft_revision;
       try{mediaRecoveryStore.write(pending);}catch{ /* The existing linking marker remains fail-closed if storage is unavailable. */ }
       s.pendingMedia=pending;render();
       await verifyMediaRecord(pending.kind,pending.entity_id,result,pending.path,pending.payload.image_previous_path||null);
