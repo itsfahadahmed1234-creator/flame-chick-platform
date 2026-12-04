@@ -48,18 +48,22 @@ The simplified Admin Menu workspace saves changes to the revisioned unpublished 
 - no service-role key in browser;
 - no unauthenticated publish action.
 
-### The gap
+### Approved rule and implementation in progress
 
-Admin Save currently changes the unpublished draft but not the production publication pointer. Therefore the public Website correctly continues showing the last published catalog until a publish operation occurs.
+The user decided on 2026-12-04: **pressing Save in Admin must make the saved change live on the real customer Website immediately.** No separate Publish button, alternate site or preview page is wanted.
 
-The user wants changes made in Admin to show on the production customer Website. Before implementing the transition, ask one decision:
+The current implementation is on `work/admin-save-auto-publish-2026-12-04`:
+- Each Save completes all related catalog writes and verifies associated product/deal/schedule/modifier/availability read-backs before publishing.
+- Only after the complete Save succeeds does Admin call the existing authenticated `catalog_publish` action once, pinned to the exact resulting draft revision and a unique idempotency request ID.
+- The database publisher validates the full catalog and creates the immutable V3 snapshot before atomically switching the current publication pointer. The customer Website receives the new snapshot on its next load; ordinary menu updates do not require a Website redeploy.
+- A failed sub-write/read-back stops before the publisher. A publication validation error or concurrent revision conflict leaves the previous customer publication live and returns an explicit Admin error that says the draft was saved but the Website was not updated. Correct the issue and save again.
+- Product media upload, replace, restore and remove-reference operations publish only after Storage and exact catalog metadata read-back have succeeded. Interrupted image publication persists the exact publisher request ID and revision for idempotent recovery.
+- Rollback remains unavailable through the Admin Menu editor. There is no browser direct PostgREST CRUD and no service-role secret in the browser.
+- The now-unused Staff Admin Website draft-preview read action and the corresponding Website CORS exception are removed.
 
-**Should Admin Save immediately publish each saved change to the production Website, or should Save keep the draft and a separate explicit “Publish to Website” action make it live?**
+Current source branch: `work/admin-save-auto-publish-2026-12-04`. Admin static checks and Edge Function Deno/contract checks passed through commit `eeb93d74995f5ad29025cdf35cc04f87d9ac060c`; an additional regression assertion for the concurrent-revision message was then added and its CI is pending. The existing publisher and migrations already exist, so no new migration is currently expected.
 
-This is the only unresolved business-workflow choice. Do not ask again after answered. Implement that choice over the existing published V3 catalog infrastructure. Preserve server-side publication validation, immutable snapshot creation, audit trail, explicit rollback, and stale-revision checks. Do not create a second catalog, a draft-preview website, or a deploy-per-menu-edit mechanism.
-
-No first live publication or production catalog mutation has been authorized in this task. Do not perform one until the user reviews and explicitly authorizes the initial production write/publication.
-
+**Release order:** deploy the updated `flame-chick-staff-admin` Edge Function (currently Production v20) before merging/deploying Admin Pages. The function must accept `catalog_publish` before the new Admin UI can call it. No production publisher call has been run, no current draft has been published, and no catalog rows or Storage objects have been changed as part of implementing this feature. Do not test by clicking Save on a live record: that would publish the entire current draft.
 ## Image upload: current implementation vs acceptance still outstanding
 
 The existing Admin uploader already supports Product, Category and Deal image fields inside the simplified Menu workspace. Relevant source:
