@@ -56,6 +56,37 @@ test("Burger choice UI is available only for Burger groups and does not enable s
   assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
 });
 
+test("each completed catalog Save publishes one immutable snapshot after all save commands and read-backs", () => {
+  assert.match(source, /mutationCount:0/);
+  assert.match(source, /s\.mutationCount\+\+/);
+  assert.match(source, /const mutationCountBefore=s\.mutationCount/);
+  assert.match(source, /await submit\(form\);[\s\S]*if\(s\.mutationCount>mutationCountBefore\)[\s\S]*await publishLatestRevision\(\)/);
+  assert.match(source, /async function publishLatestRevision\(options=\{\}\)/);
+  assert.match(source, /result\.draft_revision!==expectedRevision/);
+  assert.match(source, /result\.publication_number/);
+  assert.match(source, /result\.snapshot_sha256/);
+  assert.match(source, /Saved and published to the customer Website/);
+});
+
+test("composite product and deal Saves complete their related draft writes before the single publish boundary", () => {
+  const submit = source.slice(source.indexOf("async function submit(form)"), source.indexOf("function bind(){"));
+  assert.ok(submit.indexOf("await saveProductDrinkOptions") < submit.indexOf("await refresh();return;"));
+  assert.ok(submit.indexOf("await saveProductModifierAssignments") < submit.indexOf("await refresh();return;"));
+  assert.ok(submit.indexOf("await persistProductSchedule") < submit.indexOf("await refresh();return;"));
+  assert.ok(submit.includes("await createDeal(s.dealDraft,scheduleDraft)"));
+  assert.ok(submit.includes("await editDeal(s.dealDraft,submittedDealId,scheduleDraft)"));
+  assert.match(source, /const publication=await publishLatestRevision\(\);[\s\S]*Saved and published to the customer Website/);
+});
+
+test("media metadata is published only after storage and exact catalog read-back verification", () => {
+  const finish = source.slice(source.indexOf("async function finishPendingMedia"), source.indexOf("async function uploadMedia"));
+  assert.ok(finish.indexOf("await verifyMediaRecord") < finish.indexOf("await publishPendingMedia"));
+  const change = source.slice(source.indexOf("async function changeMediaReference"), source.indexOf("async function inspectPendingMedia"));
+  assert.ok(change.indexOf("await verifyMediaRecord") < change.indexOf("await publishLatestRevision"));
+  assert.match(source, /publish_request_id/);
+  assert.match(source, /publish_expected_revision/);
+});
+
 test("Primary Menu editor is the only Admin catalog workspace",()=>{
  assert.equal(typeof primary.createWorkspace,"function");
  assert.equal(primary.READ.subcategories,"catalog_subcategories_list");
