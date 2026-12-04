@@ -116,6 +116,9 @@
 .fcv3-media-upload input{width:100%;max-width:100%;font:12px inherit;color:var(--text)}
 .fcv3-media-actions{display:flex;flex-wrap:wrap;gap:8px}
 .fcv3-media-footnote{display:block}
+.fcv3-media-recovery-item{display:grid;gap:8px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--line) 75%,transparent)}
+.fcv3-media-recovery-item:first-of-type{border-top:0}
+.fcv3-media-recovery-item>small{display:block;overflow-wrap:anywhere;color:var(--muted);font-size:11px;line-height:1.45}
 @media(max-width:520px){.fcv3-media-preview-grid{grid-template-columns:1fr}.fcv3-media-preview img,.fcv3-media-empty{height:125px}.fcv3-media-heading{align-items:flex-start;flex-direction:column}}
 
 /* Primary Admin Catalog Editor */
