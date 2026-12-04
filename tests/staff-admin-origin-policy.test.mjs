@@ -8,7 +8,6 @@ import {
   parseStaffAdminOrigins,
   CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN,
   CLOUDFLARE_PRODUCTION_RIDER_ORIGIN,
-  CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN,
   ADMIN_INVITATION_REDIRECT,
   RIDER_INVITATION_REDIRECT,
   getStaffInviteRedirect,
@@ -89,23 +88,20 @@ test("the production Edge Function imports and enforces the tested origin policy
 
 test("production Admin and pinned preview origins remain allowed when optional env allowlist is unset", () => {
   const configured = parseStaffAdminOrigins("");
-  assert.deepEqual([...configured], [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]);
-  for (const origin of [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]) {
+  assert.deepEqual([...configured], [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, CLOUDFLARE_PRODUCTION_RIDER_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]);
+  for (const origin of [CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN, PRODUCTION_STAFF_ADMIN_ORIGIN, ...PREVIEW_STAFF_ADMIN_ORIGINS]) {
     assert.equal(isAllowedRequestOrigin(origin, configured), true);
     assert.equal(staffCorsHeaders(origin, configured)["Access-Control-Allow-Origin"], origin);
   }
 });
 
-test("the customer Website may use authenticated draft-preview reads, but not invitation redirects", () => {
+test("the customer Website is no longer a Staff Admin origin after draft preview removal", () => {
   const configured = parseStaffAdminOrigins("");
-  assert.equal(configured.has(CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN), true);
-  assert.equal(isAllowedRequestOrigin(CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, configured), true);
-  assert.equal(staffCorsHeaders(CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN, configured)["Access-Control-Allow-Origin"], CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN);
-  assert.equal(isSafeInviteRedirect(CLOUDFLARE_PRODUCTION_WEBSITE_ORIGIN + "/accept-invitation.html", configured), false);
-  for (const origin of ["https://flamechick.pages.dev.evil.test", "https://evil-flamechick.pages.dev", "https://flamechick.pages.dev.attacker.invalid"]) {
-    assert.equal(isAllowedRequestOrigin(origin, configured), false, origin);
-    assert.equal(staffCorsHeaders(origin, configured)["Access-Control-Allow-Origin"], undefined);
-  }
+  const websiteOrigin = "https://flamechick.pages.dev";
+  assert.equal(configured.has(websiteOrigin), false);
+  assert.equal(isAllowedRequestOrigin(websiteOrigin, configured), false);
+  assert.equal(staffCorsHeaders(websiteOrigin, configured)["Access-Control-Allow-Origin"], undefined);
+  assert.equal(isSafeInviteRedirect(websiteOrigin + "/accept-invitation.html", configured), false);
 });
 
 test("production Admin origin is merged with explicitly configured exact origins", () => {
@@ -187,8 +183,7 @@ test("Cloudflare and legacy app origins remain CORS-allowed, but invitation redi
   assert.equal(isSafeInviteRedirect(CLOUDFLARE_PRODUCTION_RIDER_ORIGIN + "/accept-invitation.html", configured), false);
   assert.equal(isSafeInviteRedirect(CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN + "/", configured), false);
 
-  assert.equal(isAllowedRequestOrigin("https://flamechick.pages.dev", configured), true);
-  assert.equal(isSafeInviteRedirect("https://flamechick.pages.dev/accept-invitation.html", configured), false);
+  assert.equal(isAllowedRequestOrigin("https://flamechick.pages.dev", configured), false);
   for (const origin of [
     "https://flamechickadmin.pages.dev.evil.test",
     "https://evil-flamechickadmin.pages.dev",
@@ -234,4 +229,23 @@ test("invitation RPC failures explain whether to cancel or finalize without send
     "This invitation has no linked Auth account, so it cannot be finalized. Cancel the failed record and create a new invitation only after verifying the email address."
   );
   assert.match(staffRpcErrorMessage("STAFF_ADMIN_FORBIDDEN"), /STAFF_ADMIN_FORBIDDEN/);
+});
+
+test("catalog publication validation tells Admin that the Website was not updated and lists safe validator messages", () => {
+  const details = JSON.stringify({
+    ok: false,
+    error_count: 2,
+    errors: [
+      { code: "ACTIVE_PRODUCT_VARIANT_PRICE_MISSING", message: "A standalone variant needs a price." },
+      { code: "ACTIVE_DEAL_WITHOUT_ACTIVE_VARIANT", message: "A deal needs an active variant." }
+    ]
+  });
+  const message = staffRpcErrorMessage("CATALOG_PUBLISH_VALIDATION_FAILED", details);
+  assert.match(message, /saved, but were not published to the customer Website/);
+  assert.match(message, /A standalone variant needs a price/);
+  assert.match(message, /A deal needs an active variant/);
+  assert.doesNotMatch(message, /publication pointer|service_role|stack/i);
+  const conflict = staffRpcErrorMessage("CATALOG_REVISION_CONFLICT");
+  assert.match(conflict, /saved, but another Admin changed the catalog before publication/i);
+  assert.match(conflict, /customer Website remains on its previous version/i);
 });

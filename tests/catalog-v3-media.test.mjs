@@ -212,6 +212,23 @@ test('user-bound recovery records validate the entity path, stage and account',(
   assert.throws(()=>store.write({...record,payload:{...record.payload,id:OTHER_USER_ID}}),/invalid/);
   assert.throws(()=>store.write({...record,payload:{...record.payload,image_published:false}}),/invalid/);
   assert.doesNotThrow(()=>store.write({...record,stage:'committed_unverified'}));
+  const published={
+    ...record,
+    stage:'published',
+    catalog_request_id:UUID,
+    catalog_expected_revision:122,
+    draft_revision:123,
+    publish_request_id:UUID,
+    publish_expected_revision:123,
+    published_revision:123,
+    publication_number:3
+  };
+  assert.doesNotThrow(()=>store.write(published));
+  assert.throws(()=>store.write({...published,publish_request_id:'not-a-uuid'}),/invalid/);
+  assert.throws(()=>store.write({...published,published_revision:124}),/invalid/);
+  assert.throws(()=>store.write({...published,draft_revision:122}),/invalid/);
+  assert.throws(()=>store.write({...published,catalog_request_id:'bad'}),/invalid/);
+  assert.throws(()=>store.write({...published,publication_number:0}),/invalid/);
   store.clear(record.path);
   assert.equal(store.read(),null);
 });

@@ -5,6 +5,7 @@ on:
     branches:
       - work/production-source-audit
       - cloudflare/admin-production
+      - work/admin-save-auto-publish-2026-12-04
       - work/admin-menu-simplification-2026-12-01
       - work/admin-draft-preview-api-scope
       - work/admin-draft-preview-origin
@@ -42,8 +43,6 @@ on:
       - "tests/catalog-v3-importer.test.mjs"
       - "tests/edge-function-contract-hygiene.test.mjs"
       - "tests/staff-admin-origin-policy.test.mjs"
-      - "tests/website-draft-preview-actions.test.mjs"
-      - "supabase/functions/flame-chick-staff-admin/website-draft-preview-actions.mjs"
       - "tests/staff-admin-role-boundary.test.mjs"
 
   pull_request:
@@ -74,12 +73,11 @@ jobs:
           node --check apps/flame-chick-admin/connection-helpers.js
           node --check apps/flame-chick-admin/catalog-media.js
           node --check supabase/functions/flame-chick-staff-admin/dashboard-actions.mjs
-          node --check supabase/functions/flame-chick-staff-admin/website-draft-preview-actions.mjs
           node --check scripts/lib/catalog-v3-admin.js
           node --check apps/flame-chick-admin/primary-catalog-admin.js
           node --check scripts/lib/catalog-v3-importer.js
           node --check apps/flame-chick-admin/accept-invitation.js
-          node --test tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/website-draft-preview-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
+          node --test tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/catalog-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
 
       - name: Verify static page assets and invitation wiring
         run: |

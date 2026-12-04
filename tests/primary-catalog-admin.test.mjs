@@ -56,6 +56,40 @@ test("Burger choice UI is available only for Burger groups and does not enable s
   assert.match(source, /Paid upgrades and prices that change with selections remain disabled/);
 });
 
+test("each completed catalog Save publishes one immutable snapshot at the exact final write revision", () => {
+  assert.match(source, /mutationCount:0,lastMutationRevision:null/);
+  assert.match(source, /async function write\(action,payload,requestOptions=\{\}\)\{s\.lastMutationRevision=null;const r=await request\(action,payload,true,requestOptions\)/);
+  assert.match(source, /s\.lastMutationRevision=r\.draft_revision/);
+  assert.ok(source.includes("const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;"));
+  assert.match(source, /const mutationCountBefore=s\.mutationCount/);
+  assert.match(source, /await submit\(form\);[\s\S]*if\(s\.mutationCount>mutationCountBefore\)[\s\S]*await publishLatestRevision\(\)/);
+  assert.match(source, /result\.draft_revision!==expectedRevision/);
+  assert.match(source, /result\.publication_number/);
+  assert.match(source, /result\.snapshot_sha256/);
+  assert.match(source, /Saved and published to the customer Website/);
+});
+
+test("composite product and deal Saves complete their related draft writes before the single publish boundary", () => {
+  const submit = source.slice(source.indexOf("async function submit(form)"), source.indexOf("function bind(){"));
+  const productSave = submit.slice(submit.indexOf("if(type==='product')"), submit.indexOf("if(type==='deal')"));
+  const dealSave = submit.slice(submit.indexOf("if(type==='deal')"));
+  assert.ok(productSave.indexOf("await saveProductDrinkOptions") < productSave.indexOf("await refresh();return;"));
+  assert.ok(productSave.indexOf("await saveProductModifierAssignments") < productSave.indexOf("await refresh();return;"));
+  assert.ok(productSave.indexOf("await persistProductSchedule") < productSave.indexOf("await refresh();return;"));
+  assert.ok(dealSave.includes("await createDeal(s.dealDraft,scheduleDraft)"));
+  assert.ok(dealSave.includes("await editDeal(s.dealDraft,submittedDealId,scheduleDraft)"));
+  assert.match(source, /const publication=await publishLatestRevision\(\);[\s\S]*Saved and published to the customer Website/);
+});
+
+test("media metadata is published only after storage and exact catalog read-back verification", () => {
+  const finish = source.slice(source.indexOf("async function finishPendingMedia"), source.indexOf("async function uploadMedia"));
+  assert.ok(finish.indexOf("await verifyMediaRecord") < finish.indexOf("await publishPendingMedia"));
+  const change = source.slice(source.indexOf("async function changeMediaReference"), source.indexOf("async function inspectPendingMedia"));
+  assert.ok(change.indexOf("await verifyMediaRecord") < change.indexOf("await publishLatestRevision"));
+  assert.match(source, /publish_request_id/);
+  assert.match(source, /publish_expected_revision/);
+});
+
 test("Primary Menu editor is the only Admin catalog workspace",()=>{
  assert.equal(typeof primary.createWorkspace,"function");
  assert.equal(primary.READ.subcategories,"catalog_subcategories_list");
@@ -327,13 +361,14 @@ test("Menu is one sidebar destination with four internal sections",()=>{
  assert.ok(!app.includes("primaryCatalogPages"));
  for(const page of ["categories","deals","modifiers"])assert.ok(!html.includes('data-page="'+page+'"'));
 });
-test("primary editor contains no direct PostgREST table CRUD or publication actions", () => {
+test("primary editor publishes only through the finite Staff Admin action after Save; no direct CRUD or rollback", () => {
   assert.doesNotMatch(source, /\bdb\s*\(/);
-  assert.doesNotMatch(source, /catalog_publish|catalog_rollback|publish_current|rollback_current/);
-  assert.match(source, /not automatically live/);
-  assert.match(source, /request\(action,payload,true\)/);
-  assert.match(app, /expected_revision:S\.catalogRevision/);
-  assert.match(app, /request_id:window\.FlameChickAdminConnection\.createUuid\(\)/);
+  assert.match(source, /request\('catalog_publish',\{\},true,requestOptions\)/);
+  assert.doesNotMatch(source, /catalog_rollback|publish_current|rollback_current/);
+  assert.match(source, /async function publishLatestRevision/);
+  assert.ok(source.includes("request(action,payload,true,requestOptions)"));
+  assert.match(app, /expected_revision:requestedRevision/);
+  assert.match(app, /request_id:requestedId\|\|window\.FlameChickAdminConnection\.createUuid\(\)/);
   assert.match(app, /pendingCatalogStore\.write\(record\)/);
 });
 

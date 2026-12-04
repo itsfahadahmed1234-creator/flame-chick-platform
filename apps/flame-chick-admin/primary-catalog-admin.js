@@ -561,7 +561,7 @@
   function checkbox(name,label,checked){return '<label class="fcv3-check"><input type="checkbox" name="'+name+'" data-field="'+name+'"'+(checked?' checked':'')+'> '+label+'</label>';}
   function createWorkspace(){
     let el=null,request=null;
-    const s={loading:false,saving:false,mediaBusy:false,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
+    const s={loading:false,saving:false,mediaBusy:false,mutationCount:0,lastMutationRevision:null,pendingMedia:null,dealRecord:null,error:null,notice:null,revision:null,publishedRevision:null,publicationNumber:null,categories:[],subcategories:[],products:[],drinkOptions:[],branchData:null,modifierGroups:[],modifierAssignments:[],modifierProduct:null,modifierContextRevision:null,collections:[],deals:[],schedules:[],editor:null,editorLoadingDealId:null,branchLoadingProductId:null,components:[],detail:null,partial:null,importProgress:null,page:'products',search:'',pages:{modifierGroups:{hasMore:false,cursor:null},categories:{hasMore:false,cursor:null},subcategories:{hasMore:false,cursor:null},products:{hasMore:false,cursor:null},collections:{hasMore:false,cursor:null},deals:{}}};
     async function read(action,args){const r=await request(action,args||{},false);if(!isObj(r)||r.ok===false)throw Error('Catalog read failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
     async function readPage(action,args){
       const r=await request(action,args||{},false);
@@ -582,8 +582,26 @@
       }while(cursor);
       return {items,draft_revision:revision};
     }
-    async function write(action,payload){const r=await request(action,payload,true);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision))s.revision=r.draft_revision;return r;}
-    let mediaClient=null,mediaRecoveryStore=null,mediaUserId=null,getPendingMutation=null;
+    async function write(action,payload,requestOptions={}){s.lastMutationRevision=null;const r=await request(action,payload,true,requestOptions);if(!isObj(r)||r.ok===false)throw Error('Catalog save failed.');if(Number.isSafeInteger(r.draft_revision)){s.revision=r.draft_revision;s.lastMutationRevision=r.draft_revision;}s.mutationCount++;return r;}
+    async function publishLatestRevision(options={}){
+      const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;
+      if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)
+        throw Error('The current catalog revision could not be verified. No customer Website publication was attempted.');
+      const requestOptions={expectedRevision,...(options.requestId?{requestId:options.requestId}:{})};
+      const result=await request('catalog_publish',{},true,requestOptions);
+      if(!isObj(result)||result.ok!==true||typeof result.request_id!=='string'||
+         (options.requestId&&result.request_id!==options.requestId)||
+         result.draft_revision!==expectedRevision||
+         typeof result.publication_id!=='string'||
+         !Number.isSafeInteger(result.publication_number)||result.publication_number<1||
+         typeof result.snapshot_sha256!=='string'||!/^[0-9a-f]{64}$/.test(result.snapshot_sha256)||
+         result.schema_version!==3)
+        throw Error('The catalog publisher returned an incomplete or mismatched publication receipt. The existing customer Website publication has not been assumed to change.');
+      s.publishedRevision=result.draft_revision;
+      s.publicationNumber=result.publication_number;
+      return result;
+    }
+    let mediaClient=null,mediaRecoveryStore=null,mediaUserId=null,getPendingMutation=null,createRequestId=null;
     function mediaCurrent(kind,record){return record&&record.image_current_path||null;}
     function mediaPrevious(kind,record){return record&&record.image_previous_path||null;}
     function mediaExtension(path){const match=String(path||'').toLowerCase().match(/\.([a-z0-9]+)$/);return match?match[1]:null;}
@@ -674,15 +692,73 @@
       if(Number.isSafeInteger(s.revision))s.editorRevision=s.revision;
       return record;
     }
+    async function ensurePendingMediaDraftRevision(pending){
+      if(Number.isSafeInteger(pending.draft_revision)&&pending.draft_revision>=0)return pending.draft_revision;
+      if(!UUID_RE.test(String(pending.catalog_request_id||''))||
+         !Number.isSafeInteger(pending.catalog_expected_revision)||pending.catalog_expected_revision<0)
+        throw Error('The exact draft revision for this image save is unavailable. The image was retained, but no Website publication was attempted.');
+      const result=await write(pending.action,pending.payload,{
+        requestId:pending.catalog_request_id,
+        expectedRevision:pending.catalog_expected_revision
+      });
+      if(!Number.isSafeInteger(result.draft_revision)||result.draft_revision<0)
+        throw Error('The idempotent image metadata save did not return its exact draft revision. No Website publication was attempted.');
+      pending.draft_revision=result.draft_revision;
+      pending.stage='committed_unverified';
+      mediaRecoveryStore.write(pending);
+      return pending.draft_revision;
+    }
+    async function publishPendingMedia(pending){
+      if(!pending||!mediaRecoveryStore)throw Error('The pending image publication could not be verified.');
+      if(pending.stage==='published')return null;
+      if(!pending.publish_request_id){
+        if(typeof createRequestId!=='function')throw Error('A safe publication request ID could not be created.');
+        const exactRevision=await ensurePendingMediaDraftRevision(pending);
+        if(!Number.isSafeInteger(exactRevision)||exactRevision<0)
+          throw Error('The exact draft revision for this image save is unavailable. The saved image was retained, but no Website publication was attempted.');
+        pending.publish_request_id=createRequestId();
+        pending.publish_expected_revision=exactRevision;
+        pending.draft_revision=exactRevision;
+        mediaRecoveryStore.write(pending);
+      }
+      try{
+        const publication=await publishLatestRevision({
+          requestId:pending.publish_request_id,
+          expectedRevision:pending.publish_expected_revision
+        });
+        pending.stage='published';
+        pending.published_revision=publication.draft_revision;
+        pending.publication_number=publication.publication_number;
+        mediaRecoveryStore.write(pending);
+        return publication;
+      }catch(error){
+        if(error&&['CATALOG_PUBLISH_VALIDATION_FAILED','CATALOG_REVISION_CONFLICT'].includes(error.code)){
+          delete pending.publish_request_id;
+          delete pending.publish_expected_revision;
+          mediaRecoveryStore.write(pending);
+        }
+        throw error;
+      }
+    }
     async function finishPendingMedia(pending){
       if(!mediaClient||!mediaRecoveryStore)throw Error('The secure image service is unavailable. No catalog image reference was changed.');
       const stored=await mediaClient.info(pending.path);
       if(!stored)throw Error('The uploaded image is not yet visible in Storage. Its recovery record has been kept; try checking again later.');
       if(stored.size!==pending.size||stored.mimeType!==pending.mimeType)
         throw Error('The stored image does not match its recovery record. Its object has not been linked.');
+      if(!pending.catalog_request_id){
+        if(typeof createRequestId!=='function')throw Error('A safe image catalog request ID could not be created.');
+        pending.catalog_request_id=createRequestId();
+        pending.catalog_expected_revision=s.revision;
+      }
+      if(!Number.isSafeInteger(pending.catalog_expected_revision)||pending.catalog_expected_revision<0)
+        throw Error('The exact draft revision for this image save is unavailable. The uploaded image was retained and not linked.');
       pending.stage='linking';mediaRecoveryStore.write(pending);s.pendingMedia=pending;render();
       let result;
-      try{result=await write(pending.action,pending.payload);}
+      try{result=await write(pending.action,pending.payload,{
+        requestId:pending.catalog_request_id,
+        expectedRevision:pending.catalog_expected_revision
+      });}
       catch(error){
         if(definiteMediaRejection(error)){
           pending.stage='cleanup_required';mediaRecoveryStore.write(pending);s.pendingMedia=pending;
@@ -692,11 +768,14 @@
         throw error;
       }
       pending.stage='committed_unverified';
+      if(Number.isSafeInteger(result.draft_revision))pending.draft_revision=result.draft_revision;
+      else delete pending.draft_revision;
       try{mediaRecoveryStore.write(pending);}catch{ /* The existing linking marker remains fail-closed if storage is unavailable. */ }
       s.pendingMedia=pending;render();
       await verifyMediaRecord(pending.kind,pending.entity_id,result,pending.path,pending.payload.image_previous_path||null);
+      const publication=await publishPendingMedia(pending);
       mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
-      s.notice='Image uploaded, verified and linked to the catalog draft. The previous image remains as the restore point; older Storage objects are retained until publication-safe cleanup is implemented.';
+      s.notice='Image uploaded, verified and published to the customer Website (publication #'+(publication?publication.publication_number:pending.publication_number)+'). The previous image remains as the restore point; older Storage objects are retained.';
       return true;
     }
     async function uploadMedia(kind,id,file){
@@ -792,9 +871,10 @@
         await refresh();
         if(s.error)throw Error('Catalog data could not be refreshed. The image was retained and no metadata retry or cleanup was attempted.');
         const latest=currentMediaRecord(pending.kind,pending.entity_id);
-        if((pending.stage==='linking'||pending.stage==='committed_unverified')&&mediaRecordMatchesPending(pending,latest)){
+        if((pending.stage==='linking'||pending.stage==='committed_unverified'||pending.stage==='published')&&mediaRecordMatchesPending(pending,latest)){
+          const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
           mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
-          s.notice='The image was already committed and has now been verified. No duplicate catalog update was sent.';
+          s.notice='The image change was verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':pending.publication_number?' (publication #'+pending.publication_number+')':'')+'. No duplicate catalog metadata update was sent.';
           return;
         }
         if(pending.stage==='committed_unverified'){
@@ -836,7 +916,8 @@
         const payload=mediaPayload(kind,record,nextCurrent,nextPrevious);
         const result=await write(mediaAction(kind),payload);
         await verifyMediaRecord(kind,id,result,nextCurrent,nextPrevious);
-        s.notice=mode==='restore'?'Backup restored. The former current image is now the backup. No Storage object was deleted.':'Current image reference removed. The previous image remains available as a backup. No Storage object was deleted.';
+        const publication=await publishLatestRevision();
+        s.notice=(mode==='restore'?'Backup restored':'Current image reference removed')+' and published to the customer Website (publication #'+publication.publication_number+'). The previous image remains available as a backup. No Storage object was deleted.';
       }finally{s.mediaBusy=false;render();}
     }
     async function inspectPendingMedia(reconciliation){
@@ -850,14 +931,16 @@
           pending.kind==='categories'?reconciliation.result&&reconciliation.result.record:
           reconciliation.result&&reconciliation.result.record&&reconciliation.result.record.deal;
         if(mediaRecordMatchesPending(pending,record)){
+          const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
           mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
-          s.notice='A previous image save was safely reconciled and verified.';
+          s.notice='A previous image save was safely reconciled, verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':'.');
           render();return;
         }
       }
-      if((pending.stage==='linking'||pending.stage==='committed_unverified')&&mediaRecordMatchesPending(pending,currentMediaRecord(pending.kind,pending.entity_id))){
+      if((pending.stage==='linking'||pending.stage==='committed_unverified'||pending.stage==='published')&&mediaRecordMatchesPending(pending,currentMediaRecord(pending.kind,pending.entity_id))){
+        const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
         mediaRecoveryStore.clear(pending.path);s.pendingMedia=null;
-        s.notice='A previous image save was already committed and has been verified.';
+        s.notice='A previous image save was verified and published to the customer Website'+(publication?' (publication #'+publication.publication_number+')':pending.publication_number?' (publication #'+pending.publication_number+')':'.');
       }else if(pending.stage==='linking'){
         const existing=getPendingMutation?getPendingMutation():null;
         if(!existing||existing.action!==pending.action||JSON.stringify(existing.payload)!==JSON.stringify(pending.payload)){
@@ -2337,10 +2420,19 @@
         const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(s.saving||s.mediaBusy)return;
         if(s.error){s.notice='Correct the highlighted issue before saving again, or close the editor.';return;}
         s.saving=true;s.error=null;s.notice=null;
+        const mutationCountBefore=s.mutationCount;
         const submitButton=event.submitter&&event.submitter.matches('button[type="submit"]')?event.submitter:null;
         const originalLabel=submitButton?submitButton.textContent:'';
         if(submitButton){submitButton.disabled=true;submitButton.textContent='Saving…';}
-        try{await submit(form);}
+        try{
+          await submit(form);
+          if(s.mutationCount>mutationCountBefore){
+            if(submitButton&&submitButton.isConnected)submitButton.textContent='Publishing…';
+            const publication=await publishLatestRevision();
+            s.notice='Saved and published to the customer Website (publication #'+publication.publication_number+').';
+            render();
+          }
+        }
         catch(e){
           s.error=e&&e.message||'Catalog save failed.';
           const modal=el.querySelector('.fcv3-editor-modal');
@@ -2359,7 +2451,7 @@
         if(event.key==='Escape'&&s.editor){event.preventDefault();s.editor=null;s.editorRevision=null;s.notice=null;render();}
       };
     }
-    return {canSwitch:(page)=>!s.editor||normalizePrimaryCatalogSection(page)===s.page,mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');el=element;s.page=section;request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
+    return {canSwitch:(page)=>!s.editor||normalizePrimaryCatalogSection(page)===s.page,mount:async(element,requestFn,mediaOptions={},page='products')=>{if(!element||typeof requestFn!=='function')throw Error('Primary catalog editor requires a root and authenticated request handler.');const section=normalizePrimaryCatalogSection(page);if(!section)throw Error('Choose a valid primary catalog section.');el=element;s.page=section;request=requestFn;mediaClient=mediaOptions&&mediaOptions.client||null;mediaRecoveryStore=mediaOptions&&mediaOptions.recoveryStore||null;mediaUserId=mediaOptions&&mediaOptions.userId||null;getPendingMutation=mediaOptions&&mediaOptions.getPendingMutation||null;createRequestId=mediaOptions&&mediaOptions.createRequestId||null;bind();await refresh();await inspectPendingMedia(mediaOptions&&mediaOptions.reconciliation||null);},showPage:(element,page)=>{const section=normalizePrimaryCatalogSection(page);if(!element||!section)throw Error('Choose a valid primary catalog section.');if(section===s.page)return false;if(s.editor)throw Error('Save or close the current catalog editor before switching sections; unsaved changes have been preserved.');el=element;s.page=section;bind();render();return true;},refresh,getState:()=>JSON.parse(JSON.stringify(s))};
   }
   return {READ,WRITE,normalizePrimaryCatalogSection,normalizeProductDraft,isVariantLinkedToProduct,normalizeBranchAvailabilityDraft,verifyBranchAvailabilityReadback,normalizeModifierGroupDraft,verifyModifierGroupReadback,buildModifierAssignmentPayload,verifyModifierAssignmentReadback,buildFixedComponentGroups,buildIncludedMappings,buildFixedDealEditDraft,groupDealScheduleWindows,normalizeDealScheduleDraft,sameDealSchedule,verifyScheduleReadback,sameFixedDealComponents,assertDealIdentity,eligibleChoiceProducts,verifyFixedDealDetail,createWorkspace};
 });

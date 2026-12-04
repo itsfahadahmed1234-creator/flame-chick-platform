@@ -6,12 +6,14 @@ on:
       - work/production-source-audit
       - work/admin-dashboard-release
       - cloudflare/admin-production
+      - work/admin-save-auto-publish-2026-12-04
     paths:
       - "supabase/functions/**"
       - "apps/flame-chick-website/js/catalog-v3.js"
       - "apps/flame-chick-website/js/catalog-v3-deal-view.js"
       - "tests/flame-chick-order-pricing.test.mjs"
       - "tests/edge-function-contract-hygiene.test.mjs"
+      - "tests/catalog-actions.test.mjs"
       - "supabase/functions/flame-chick-order-api/index_test.ts"
       - "supabase/migrations/20261124050000_flame_chick_unified_pos_order_sync_v1.sql"
       - "tests/fixtures/flame-chick-published-menu-v3-fixture.cjs"
@@ -49,4 +51,4 @@ jobs:
       - name: Exercise actual Website Order API quote and checkout routes with synthetic Supabase responses
         run: deno test --allow-env --allow-read supabase/functions/flame-chick-order-api/index_test.ts
       - name: Check Flame Chick RPC, catalog pricing and key contracts
-        run: node --test tests/flame-chick-order-pricing.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/website-order-quote-token.test.mjs tests/order-api-deployment-bundle.test.mjs
+        run: node --test tests/flame-chick-order-pricing.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/website-order-quote-token.test.mjs tests/order-api-deployment-bundle.test.mjs tests/catalog-actions.test.mjs

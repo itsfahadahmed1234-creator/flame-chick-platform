@@ -12,17 +12,19 @@
 - These cleanup changes did not alter production catalog rows, publication pointer, product/deal/category values, orders, customers, Storage objects, migrations or Edge Functions. No image has been uploaded and no draft has been published.
 - Do not modify `main`.
 
-## Essential technical truth: existing catalog publication behavior
+## Production catalog behavior and approved Save rule
 
-The current public Website already loads the current immutable published V3 catalog dynamically through the read-only `flame-chick-catalog` Edge Function. It validates publication metadata, checksum and V3 schema. It does not read the unpublished Admin draft.
+The production customer Website dynamically loads only the current immutable V3 publication through the read-only `flame-chick-catalog` Edge Function. It validates publication metadata, checksum and the V3 schema; it never reads draft rows.
 
-The current Admin primary Menu editor saves revisions to the unpublished draft using authenticated, revisioned, audited Staff Admin commands. Saving alone does not update the production Website. A distinct catalog publication operation currently switches the immutable current publication pointer, after which `flamechick.pages.dev` fetches the new publication on its next load without needing a Website code redeploy.
+**User decision (2026-12-04): every successful Save in Admin must immediately publish its completed catalog change to the real customer Website.** There is no separate Publish button and no preview route. Admin must finish all related writes and exact read-backs for the Save first, then call the existing `flame_chick_catalog_publish` publisher once against the exact final draft revision. The publisher validates the complete catalog, creates the immutable V3 snapshot and atomically updates the current publication pointer. `flamechick.pages.dev` sees it on its next catalog load; no Website code redeploy is required for ordinary catalog changes.
 
-**This is the production integration gap to resolve:** make the intended Admin workflow update the production catalog safely, using the existing published-catalog path—not a preview page or a replacement Website. Before implementing, the user must decide whether:
-1. every Admin Save should immediately publish to the production customer Website; or
-2. Admin Save keeps a draft, and a separate explicit **Publish to Website** action makes the approved changes live.
+A multi-step product/deal Save must never publish midway through the sequence. If any related write/read-back fails, no publication is attempted. If publication validation fails or another Admin advances the revision before publication, the previous customer publication remains current; Admin must clearly report that the draft save completed but the Website was not updated, with validation or concurrent-revision details. Retry/reconciliation must preserve the same publisher request ID and exact revision, and must never create duplicate publications or silently publish a newer revision than the Save being confirmed. No rollback action is exposed by the Menu editor.
 
-Do not assume one of these behaviors. Ask the user once and implement exactly the selected workflow. Do not perform an actual production catalog publication or modify live menu data until the user explicitly authorizes the first production write/publication. Preserve publication validation, rollback and audit protection.
+The implementation is isolated in PR #35 on `work/admin-save-auto-publish-2026-12-04`. Admin static checks pass on the current PR head `bcfc5b28633033ff8f4efcfe30a19f76e361bc9b`; Admin/Edge Deno checks passed on the same Staff Admin source revision. The updated `flame-chick-staff-admin` gateway has already been deployed to Production as version **21**, ACTIVE, with `verify_jwt=true`. It accepts the strict `catalog_publish` action through the authenticated Staff Admin path and no longer includes the retired Website-draft-preview read action/CORS origin. Admin Pages UI is not yet merged or deployed; it must follow the v21 gateway release.
+
+**Important first-publication state (read-only check on 2026-12-04):** the saved Admin draft is revision **122**, while the current customer Website publication is **publication #2 / draft revision 92**. The full current draft passes publication validation (`ok=true`, zero errors). Therefore, after the auto-publish Admin UI is released, the next successful Save will publish the complete validated revision-122 snapshot, including all pending changes between revisions 92 and 122—not only the one field touched in that Save. No such publisher call has been made. Do not publish the current draft or merge/deploy the Admin Save UI until the user explicitly confirms this initial baseline publication. After this initial publication, later Saves publish their own exact final revisions automatically. No catalog rows, publication pointers, Storage objects, orders or customer records have been changed by this implementation.
+
+The existing publisher and database migrations already exist; no migration is planned. Preserve its full-catalog validation, atomic pointer switch, audit, idempotency and rollback protections.
 
 ## Website/Admin and image workflow
 
