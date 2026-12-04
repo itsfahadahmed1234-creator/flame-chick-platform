@@ -1,7 +1,7 @@
 # Production Customer Website ↔ Admin Catalog Integration and Image Workflow
 
 **Date:** 2026-12-04  
-**Controlling user direction:** The customer target is the actual production Website, `https://flamechick.pages.dev/`. The user does **not** want a separate website, an alternate preview deployment, or a private Admin draft-preview page as the solution. The objective is for Admin catalog changes to appear on the existing production customer Website.
+**Controlling user direction:** The customer target is the actual production Website, `https://flamechick.pages.dev/`. The user does **not** want any separate Website, preview deployment, catalog-preview page or Admin draft-preview page. Both old Website preview pages and the Admin top-bar shortcut have been removed from the respective Production source branches and successfully deployed. The objective is for Admin catalog changes to appear on this existing production customer Website.
 
 ## Production targets
 
@@ -17,17 +17,16 @@
 
 Do not use another Website URL/project for customer acceptance. Do not change `main`.
 
-## Correction: remove the unintended preview workflow
+## Completed correction: all separate Website preview pages removed from Production
 
-PR #30 added a direct Admin top-bar link to `https://flamechick.pages.dev/admin-draft-preview.html`. The user clarified that this is not the requested solution and explicitly said they do not want a preview. PR #32 on `work/admin-remove-preview-shortcut-2026-12-04` removes the Admin shortcut and its CSS/test. It must pass Admin checks and deploy before we claim the shortcut has disappeared from Production.
+PR #30 briefly added a direct Admin top-bar link to the private preview. The user clarified that this was not wanted. PR #32 removed the shortcut, CSS and old expectation from tests; it is merged and deployed to Admin Production at commit `923565780d1bc75949d4e75cc69f40bb58d36d85`, successful Cloudflare deployment `374f7740-07bd-41d8-a6a5-a469517d890e`.
 
-The private draft-preview route currently exists at these source paths on the Website Production branch:
-- `apps/flame-chick-website/admin-draft-preview.html`
-- `apps/flame-chick-website/css/admin-draft-preview.css`
-- `apps/flame-chick-website/js/admin-draft-preview.js`
-- `tests/website-admin-draft-preview.test.mjs`
+PR #33 removed both production-facing preview pages and their page-only assets/tests from the real Website Production branch:
+- `admin-draft-preview.html`, its CSS/JS and `website-admin-draft-preview.test.mjs`.
+- `catalog-preview.html`, its CSS/JS/orchestrator and the matching preview-page tests.
+- It also removed the local synthetic preview Website harness and its tests, plus corresponding CI commands; the live production homepage and V3 customer order/checkout modules were retained.
 
-Remove the private preview page/asset/test from the real Website Production branch through a separate PR, remove its references from the Website CI workflow, run full Website tests, merge and deploy to the normal `flamechick.pages.dev` alias. The user does not want a replacement route or preview environment. Do not leave the private page online after the removal release.
+PR #33 merged to `work/website-reliability-phase1-review` at `afaf675f84181db7db701fc63e616fae9dcb4435`. Full Website static checks passed before merge. Cloudflare Pages Production deployment `2486fdc5-16f4-4a06-a3df-29a0005f3f9a` completed queued, initialize, clone, build and deploy successfully. The ordinary customer alias is still `https://flamechick.pages.dev/`. Do not add a replacement preview route or preview project.
 
 A narrow read-only `catalog_preview` action was added to Staff Admin v20 for that route. It may remain dormant until a reviewed Edge Function cleanup is carried out; it does not make the customer Website read unpublished drafts. Do not redeploy or change the Staff Admin Function merely to remove the UI route unless the full action call graph and permissions are reviewed. The user did not ask to change general Admin read permissions.
 
@@ -101,13 +100,13 @@ Do not invent or upload placeholders, change production menu records, publish im
 - Category images are supported in Admin draft metadata and the dormant preview UI, but the public V3 menu view-model and category renderer do not currently display category artwork.
 - The category-artwork change was proposed in closed PR #31 and was not merged/deployed. Reconsider only after the user provides the Website UI brief and production-publishing decision. If included, implement only in the actual Website Production branch and test using production read-only data/current published assets; do not add a private preview page.
 
-## Deployment / acceptance workflow
+## Remaining production integration / acceptance sequence
 
-1. Complete Admin PR #32: remove the preview link; pass checks; confirm Admin Production deployment on `flamechickadmin.pages.dev`.
-2. Remove the private Admin draft-preview route from the Website source; pass full Website tests; deploy to `flamechick.pages.dev`; verify the old route is gone.
-3. Ask the single outstanding Save-vs-Publish workflow decision and implement the chosen secure production publication path.
-4. Complete image upload acceptance using user-approved image files and explicit first Storage-write permission; keep catalog publication separate until approved.
-5. Continue the user's additional customer Website UI tasks against the real Production Website source and verify on `https://flamechick.pages.dev/`.
+1. **Still unresolved:** user must decide whether each Admin Save should immediately publish to the customer Website, or Admin Save should retain the draft and a separate explicit `Publish to Website` action should make it live. The existing code currently works as draft-save followed by an explicit catalog publish operation. Do not silently change this behavior until the user answers.
+2. Implement the selected secure Admin→published-catalog path using the existing immutable V3 snapshot, publisher validation, audit trail and rollback mechanisms. User has not yet authorized the first live catalog mutation/publication.
+3. Complete real image upload/replace/restore/remove acceptance using user-approved files and explicit authorization for the first Production Storage object write. No preview page should be recreated; acceptance is against the real production workflow without exposing unpublished content to customers.
+4. Continue the user's additional customer Website UI tasks against the real Website Production source and verify on `https://flamechick.pages.dev/`.
+5. Only after production Website integration and image handling are accepted, start the generic deal configurator.
 
 ## Future work dependency
 
