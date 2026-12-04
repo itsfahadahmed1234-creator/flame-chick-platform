@@ -65,6 +65,7 @@ The user decided on 2026-12-04: **pressing Save in Admin must make the saved cha
 - PR #35 merged to Admin Production at `af483a9a691358fdae2b7b64d04552e0a33e04f6`; Cloudflare Pages deployment `55fe6778-f0e2-4a6b-89cf-b9ab6f9faece` succeeded.
 - Staff Admin Edge Function v21 is ACTIVE with JWT verification enabled and supports the finite authenticated publisher command.
 - PR #36 merged at `168d670883a5ec6cd3be89b0cd7bb27c59d0171d`; Admin static checks passed and Cloudflare Pages production deployment `88bf86af-870b-41c8-bdf3-5b8899c08b77` succeeded from that exact commit.
+- PR #37 fixed image-recovery errors blocking Product Edit, separated `mediaError` from catalog integrity errors, retained the pending upload's fail-closed Save guard, and corrected the stale auto-publish header copy. It merged at `7fd8700a8587946697eaabb925a351ba1bf158ab`; Admin static checks workflow run `47371271593` succeeded; Cloudflare Pages production deployment `8c2f4fe0-8220-4ec5-bc89-64531937a8da` completed successfully from that exact commit.
 - Production Admin alias remains `https://flamechickadmin.pages.dev/`.
 
 ### One-time initial publication bootstrap
@@ -78,7 +79,7 @@ The user approved the complete draft revision **122** as the initial customer We
 
 **Latest read-only Production state after deployment:** draft revision **122**; customer Website publication **#2 / revision 92**; validation passes with zero errors. The one-time publisher has not yet run because the new Admin page has not been refreshed and Menu opened in the signed-in Admin browser session. **Next step:** refresh `https://flamechickadmin.pages.dev/`, sign in if required, and open Menu once. That will activate the approved baseline through the authenticated session—no dummy Save or manual edit is needed. Every later successful Save publishes automatically.
 
-No production catalog rows, publication pointer, Storage objects, orders or customer records were modified during either code release. No migration was applied.
+No production catalog rows, publication pointer, Storage objects, orders or customer records were modified during these Admin code releases. No migration was applied.
 
 ## Image upload: current implementation vs acceptance still outstanding
 
@@ -97,6 +98,20 @@ Its existing safeguards include:
 - Revisioned Staff Admin command to link image path to current draft metadata, then read-back verification.
 - Replace rotates the previous path to the backup reference; restore switches references; remove clears the current reference but retains old objects.
 - Old objects are retained. No speculative delete or unreviewed orphan cleanup.
+
+### User-reported failed upload and Admin recovery fix (2026-12-04)
+
+The user reported that uploading an image failed, retrying recovery also failed, and after closing the editor could no longer open another Product editor. The Menu page showed a pending `uploading` record:
+- Entity: Product `d3322835-545a-4c8e-9d99-3c22ca3b6553`.
+- Reserved path: `products/d3322835-545a-4c8e-9d99-3c22ca3b6553/1b70ab2d-b53c-4c82-9687-629be2626b97.jpg`.
+
+Source review found that upload/recovery error text was written into the same `s.error` state used for catalog-data integrity. A broad click guard then blocked the `product-edit` action. PR #37 separated transient image failures into `s.mediaError`, while keeping true catalog errors distinct. The product editor can open despite a media-recovery error. The recovery panel is still shown at page level because it represents a workspace-level pending operation, not a product input field.
+
+**Important safety behavior after PR #37:** the pending marker remains intact, and catalog Saves plus new media-reference changes remain blocked until that exact pending operation is reconciled. For `uploading`, the Admin requires the exact original file (SHA-256, extension, MIME and size match), then verifies the reserved Storage object before attempting catalog metadata linkage. No different file may be substituted. No object may be manually deleted or the recovery marker manually cleared. The UI recovery error no longer blocks Product Edit, but Save must wait until reconciliation.
+
+The original failed upload's Storage state is still unknown; no Storage object metadata or successful catalog image reference was verified in this task. Do not claim real image-upload acceptance is complete. The user should hard-refresh the Admin after the deployment and retry only through the in-Admin recovery control with the exact original file. If this fails again, capture the visible error/status and investigate through safe non-Logs methods; never access Supabase Logs Explorer or log-query APIs.
+
+The recovery UI also now displays the correct released Save→auto-publish behavior. No database changes, migrations, catalog writes, publication calls, Storage writes/deletes or Edge Function changes were part of PR #37.
 
 Production read-only inspection on 2026-12-04 confirmed the existing migrations `20261127090849_flame_chick_catalog_product_media_v1` and `20261128092721_flame_chick_category_deal_media_v1` were applied and the `flame-chick-media` bucket/policies existed. No Storage object was uploaded/deleted in this task.
 
@@ -118,15 +133,15 @@ Do not invent or upload placeholders, change production menu records, publish im
 - Product artwork is already rendered by the active customer Homepage from the published product image path with a category-appropriate fallback.
 - Deal artwork is already rendered from the published deal image path; the previously hard-coded generic deal image reuse is absent in current source.
 - Category images are supported in Admin draft metadata and the dormant preview UI, but the public V3 menu view-model and category renderer do not currently display category artwork.
-- The category-artwork change was proposed in closed PR #31 and was not merged/deployed. Reconsider only after the user provides the Website UI brief and production-publishing decision. If included, implement only in the actual Website Production branch and test using production read-only data/current published assets; do not add a private preview page.
+- The category-artwork change was proposed in closed PR #31 and was not merged/deployed. Reconsider only after the user provides the Website UI brief. If included, implement only in the actual Website Production branch and test using production read-only data/current published assets; do not add a private preview page.
 
 ## Remaining production integration / acceptance sequence
 
-1. **Still unresolved:** user must decide whether each Admin Save should immediately publish to the customer Website, or Admin Save should retain the draft and a separate explicit `Publish to Website` action should make it live. The existing code currently works as draft-save followed by an explicit catalog publish operation. Do not silently change this behavior until the user answers.
-2. Implement the selected secure Admin→published-catalog path using the existing immutable V3 snapshot, publisher validation, audit trail and rollback mechanisms. User has not yet authorized the first live catalog mutation/publication.
-3. Complete real image upload/replace/restore/remove acceptance using user-approved files and explicit authorization for the first Production Storage object write. No preview page should be recreated; acceptance is against the real production workflow without exposing unpublished content to customers.
-4. Continue the user's additional customer Website UI tasks against the real Website Production source and verify on `https://flamechick.pages.dev/`.
-5. Only after production Website integration and image handling are accepted, start the generic deal configurator.
+1. Hard-refresh `https://flamechickadmin.pages.dev/` and verify Product Edit opens despite the pending image warning. Keep the exact original image file available.
+2. Reconcile the exact pending upload via the existing Admin recovery control. Verify Storage existence, size, MIME, authenticated catalog metadata read-back and the exact auto-publication receipt. If it fails again, preserve the marker and capture the displayed error; do not clear session storage or delete a file manually.
+3. Complete actual upload/replace/restore/remove acceptance for Product, then Deal and Category as appropriate, preserving backup objects and checking the production Website `https://flamechick.pages.dev/` after publication. This acceptance is not yet complete.
+4. Continue the user's customer Website UI tasks against `work/website-reliability-phase1-review` and validate on the single real production customer Website.
+5. Only after Website and image workflow acceptance, start the generic deal configurator.
 
 ## Future work dependency
 
