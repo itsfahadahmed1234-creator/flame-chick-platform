@@ -60,7 +60,7 @@ test("each completed catalog Save publishes one immutable snapshot at the exact 
   assert.match(source, /mutationCount:0,lastMutationRevision:null/);
   assert.match(source, /async function write\(action,payload,requestOptions=\{\}\)\{s\.lastMutationRevision=null;const r=await request\(action,payload,true,requestOptions\)/);
   assert.match(source, /s\.lastMutationRevision=r\.draft_revision/);
-  assert.match(source, /options\.expectedRevision\)\?options\.expectedRevision:s\.lastMutationRevision/);
+  assert.ok(source.includes("const expectedRevision=Number.isSafeInteger(options.expectedRevision)?options.expectedRevision:s.lastMutationRevision;"));
   assert.match(source, /const mutationCountBefore=s\.mutationCount/);
   assert.match(source, /await submit\(form\);[\s\S]*if\(s\.mutationCount>mutationCountBefore\)[\s\S]*await publishLatestRevision\(\)/);
   assert.match(source, /result\.draft_revision!==expectedRevision/);
@@ -366,7 +366,7 @@ test("primary editor publishes only through the finite Staff Admin action after 
   assert.match(source, /request\('catalog_publish',\{\},true,requestOptions\)/);
   assert.doesNotMatch(source, /catalog_rollback|publish_current|rollback_current/);
   assert.match(source, /async function publishLatestRevision/);
-  assert.match(source, /request\(action,payload,true,requestOptions\)/);
+  assert.ok(source.includes("request(action,payload,true,requestOptions)"));
   assert.match(app, /expected_revision:requestedRevision/);
   assert.match(app, /request_id:requestedId\|\|window\.FlameChickAdminConnection\.createUuid\(\)/);
   assert.match(app, /pendingCatalogStore\.write\(record\)/);
