@@ -26,7 +26,8 @@ A multi-step product/deal Save must never publish midway through the sequence. A
 - Production `flame-chick-staff-admin` Edge Function is **v21 ACTIVE**, `verify_jwt=true`. It accepts the finite authenticated `catalog_publish` action; no browser direct PostgREST CRUD or service-role secret was added.
 - Admin Pages project `flamechickadmin` successfully deployed PR #35 as deployment `55fe6778-f0e2-4a6b-89cf-b9ab6f9faece`.
 - PR #36 merged at `168d670883a5ec6cd3be89b0cd7bb27c59d0171d`. It adds a one-time baseline bootstrap in the existing Menu workspace; Admin static checks passed.
-- Admin Pages successfully deployed PR #36 as production deployment `88bf86af-870b-41c8-bdf3-5b8899c08b77` from that exact commit. Production alias remains `https://flamechickadmin.pages.dev/`.
+- Admin Pages successfully deployed PR #36 as production deployment `88bf86af-870b-41c8-bdf3-5b8899c08b77` from that exact commit.
+- PR #37 fixed image-recovery errors locking the product editor and corrected the stale auto-publish explanation. It merged at `7fd8700a8587946697eaabb925a351ba1bf158ab`; Admin static checks passed and Cloudflare Pages production deployment `8c2f4fe0-8220-4ec5-bc89-64531937a8da` completed successfully from that exact commit. The production alias remains `https://flamechickadmin.pages.dev/`.
 
 ### First publication: exact approved baseline
 
@@ -49,17 +50,25 @@ No product/category/deal fields, orders, customers or Storage objects were chang
 - The existing `flame-chick-media` bucket and related migrations were present in Production at the 2026-12-04 read-only check. No real upload/replace/restore/remove acceptance is complete. It needs user-supplied/approved image assets and explicit authorization for the first Production Storage object write.
 - Product and deal artwork is already rendered by the current customer Website source from **published** image paths. Do not redo these renderers without a concrete failing browser case.
 - The public customer Website menu category view does not yet pass category image paths through or display category banners. The attempted category-artwork PR #31 was closed and not merged. Reassess this after the user clarifies Website UI and publishing behavior, then implement on the true Website Production branch if wanted.
-- Image writes should link to the Admin catalog draft using the existing secure uploader; they should not silently publish or modify the customer Website until the selected production publishing workflow authorizes it.
+- Image upload/replace/restore/remove-reference operations publish only after Storage verification, authenticated revisioned metadata write, exact read-back and exact-revision publication. This is the selected and released Save→auto-publish behavior; do not reintroduce a separate Publish action.
 - Preserve old Storage objects and backup references; no physical object deletion or orphan cleanup until safe publication-aware reference logic is designed.
+
+## Latest image-upload recovery incident and Admin correction (2026-12-04)
+
+- User attempted an image upload, then retry/recovery failed. The Admin showed a pending record for product `d3322835-545a-4c8e-9d99-3c22ca3b6553`, state `uploading`, path `products/d3322835-545a-4c8e-9d99-3c22ca3b6553/1b70ab2d-b53c-4c82-9687-629be2626b97.jpg`.
+- Source inspection found the editor-lock bug: image upload/recovery failures were stored in the same `s.error` state as catalog-load/save integrity failures. A broad action guard then blocked the Product Edit click. PR #37 separates `s.mediaError` from catalog errors, so the error message no longer prevents opening another product editor.
+- The exact pending image recovery record remains user/session-bound and preserved. Product/catalog Saves and new image-reference changes remain blocked until that exact operation is reconciled. The recovery banner is intentionally visible outside the editor, but it is a global pending-operation notice, not a product field. It instructs the user to use the exact original file and/or check Storage; do not clear the recovery marker manually, upload a different file into that reserved path, or delete any Storage object.
+- PR #37 merged to `cloudflare/admin-production` at `7fd8700a8587946697eaabb925a351ba1bf158ab`; workflow run `47371271593` (Admin static checks) passed. Cloudflare Pages deployment `8c2f4fe0-8220-4ec5-bc89-64531937a8da` deployed this exact commit successfully. No catalog rows, publication pointer, Storage objects, orders, customer records, migrations or Edge Functions were changed by the fix.
+- The Admin heading now describes the actual Save→auto-publish rule rather than the obsolete separate-publish wording.
+- The reported upload failure itself is not yet diagnosed end-to-end: there is no confirmed Storage object metadata or successful image linkage. Do not report image-upload acceptance complete until the user retries the exact original file and confirms the published Website result.
 
 ## Ordered next work
 
-1. Finish PR #32 removing the unwanted Admin preview shortcut, pass Admin CI and its Cloudflare Pages deployment, and update handoffs.
-2. Remove the separate private Admin draft-preview webpage and related presentation/test assets from the Website production source; run the normal Website checks and deploy the removal to `https://flamechick.pages.dev/`. Do not create a new preview branch or preview site.
-3. Confirm the user's chosen production publishing behavior (Save auto-publishes vs separate Publish to Website). Then design and implement the secure Admin→published-catalog transition using existing server commands, snapshot validation, publish/rollback and audit controls.
-4. Complete real image upload/replace/restore/remove acceptance using the user's approved assets. Then confirm the public production Website shows those images only under the chosen publication behavior.
-5. Continue the user's additional customer Website UI changes in grouped, coherent work on `work/website-reliability-phase1-review`, with visual checks against the real production target. No alternate app/URL or private preview surface.
-6. Only after the Website production and image work is accepted, begin the future reusable deal configurator in [the generic category-based deal design handoff](docs/handoffs/2026-12-04-admin-generic-category-deal-choice-configurator-design.md).
+1. User hard-refreshes `https://flamechickadmin.pages.dev/` and confirms that Product Edit opens even while the pending-image warning remains. Keep the exact original image file for recovery.
+2. Reconcile the existing pending image path using the existing Admin recovery interface only. Verify Storage size/MIME, exact metadata read-back and exact publication receipt. If recovery fails again, preserve the pending record and diagnose the displayed error/status without touching Logs Explorer or deleting objects.
+3. Complete production image acceptance for replace, restore and remove-reference using user-approved assets; preserve existing backup objects. Confirm customer Website rendering from the actual published product paths.
+4. Continue any requested customer Website UI updates only on `work/website-reliability-phase1-review`, verifying against `https://flamechick.pages.dev/`.
+5. After Website and image workflow acceptance, begin the reusable deal configurator in [the generic category-based deal design handoff](docs/handoffs/2026-12-04-admin-generic-category-deal-choice-configurator-design.md).
 
 ## Existing agreed future deal configurator
 
