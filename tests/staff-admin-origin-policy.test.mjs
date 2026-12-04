@@ -230,3 +230,19 @@ test("invitation RPC failures explain whether to cancel or finalize without send
   );
   assert.match(staffRpcErrorMessage("STAFF_ADMIN_FORBIDDEN"), /STAFF_ADMIN_FORBIDDEN/);
 });
+
+test("catalog publication validation tells Admin that the Website was not updated and lists safe validator messages", () => {
+  const details = JSON.stringify({
+    ok: false,
+    error_count: 2,
+    errors: [
+      { code: "ACTIVE_PRODUCT_VARIANT_PRICE_MISSING", message: "A standalone variant needs a price." },
+      { code: "ACTIVE_DEAL_WITHOUT_ACTIVE_VARIANT", message: "A deal needs an active variant." }
+    ]
+  });
+  const message = staffRpcErrorMessage("CATALOG_PUBLISH_VALIDATION_FAILED", details);
+  assert.match(message, /saved, but were not published to the customer Website/);
+  assert.match(message, /A standalone variant needs a price/);
+  assert.match(message, /A deal needs an active variant/);
+  assert.doesNotMatch(message, /publication pointer|service_role|stack/i);
+});
