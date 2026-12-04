@@ -245,4 +245,7 @@ test("catalog publication validation tells Admin that the Website was not update
   assert.match(message, /A standalone variant needs a price/);
   assert.match(message, /A deal needs an active variant/);
   assert.doesNotMatch(message, /publication pointer|service_role|stack/i);
+  const conflict = staffRpcErrorMessage("CATALOG_REVISION_CONFLICT");
+  assert.match(conflict, /saved, but another Admin changed the catalog before publication/i);
+  assert.match(conflict, /customer Website remains on its previous version/i);
 });
