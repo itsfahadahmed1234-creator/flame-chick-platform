@@ -446,3 +446,7 @@ test('product and deal artwork use published images and category-appropriate fal
   assert.match(order, /appendDealArtwork\(art, deal\)/);
   assert.doesNotMatch(order, /flame-chick-burger-2\.png/);
 });
+
+test("production customer Website does not ship a separate mock visual-review storefront", () => {
+  assert.equal(existsSync(join(root, "visual-review/index.html")), false);
+});
