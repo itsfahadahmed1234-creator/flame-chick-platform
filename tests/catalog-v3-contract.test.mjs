@@ -14,6 +14,31 @@ test('accepts a complete, internally consistent V3 publication', () => {
   assert.equal(result.money.minorUnits(0), 0);
 });
 
+test('validates the database-defined product kind enum and rejects missing or unknown values', () => {
+  const supportedKinds = [
+    'STANDARD', 'PIZZA', 'BURGER', 'SANDWICH', 'DRINK',
+    'SHAKE', 'SIDE', 'PLATTER', 'DESSERT', 'CUSTOM'
+  ];
+  for (const productKind of supportedKinds) {
+    const snapshot = createSnapshot();
+    snapshot.products[0].productKind = productKind;
+    const result = contract.validateSnapshot(snapshot);
+    assert.equal(result.ok, true, productKind + ': ' + JSON.stringify(result.errors));
+  }
+
+  const missing = createSnapshot();
+  delete missing.products[0].productKind;
+  assert.ok(contract.validateSnapshot(missing).errors.some(
+    error => error.path === 'products[0].productKind' && error.code === 'FIELD_MISSING'
+  ));
+
+  const unknown = createSnapshot();
+  unknown.products[0].productKind = 'UNRECOGNIZED';
+  assert.ok(contract.validateSnapshot(unknown).errors.some(
+    error => error.path === 'products[0].productKind' && error.code === 'FIELD_INVALID'
+  ));
+});
+
 test('rejects V2 and unknown schema versions without attempting conversion', () => {
   for (const version of [2, 4, '3', null]) {
     const snapshot = createSnapshot();
