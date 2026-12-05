@@ -1429,6 +1429,9 @@ html,body{background:var(--bg);overflow:hidden}
   .status-stack .inbox-refresh-btn.is-refreshing .refresh-glyph{animation:none}
 }
 </style>
+<style id="flame-chick-pos-tab-brand">
+.top-nav .nav-btn .pos-tab-mark{display:block;width:19px;height:21px;flex:0 0 19px;object-fit:contain;padding:2px;border-radius:4px;background:#fff}
+</style>
 </head>
 <body>
 <div class="app">
@@ -1449,7 +1452,7 @@ html,body{background:var(--bg);overflow:hidden}
 <header class="top">
   <div class="brand"><img class="brand-logo" src="assets/flame-chick-brand.svg" alt="Flame Chick"><small class="brand-subtitle">POS · Fast local-first cashier</small></div>
   <nav class="top-nav" aria-label="Main navigation">
-    <button class="nav-btn active" id="navNewOrder" type="button">POS Orders</button>
+    <button class="nav-btn active" id="navNewOrder" type="button"><img class="pos-tab-mark" src="/assets/flame-chick-receipt-mark.svg" alt="" aria-hidden="true"> POS Orders</button>
     <button class="nav-btn" id="navOrders" type="button">Online Orders <span id="onlineNavBadge" class="nav-badge">0</span></button>
     <button class="nav-btn" id="navTables" type="button" hidden>Open Tables</button>
   </nav>
