@@ -62,12 +62,15 @@
     return {raw,data};
   }
 
-  function createRecoveryStore(storage,key,userId){
+  function createRecoveryStore(storage,key,userId,cleanupStorage=storage){
     if(!storage||typeof storage.getItem!=="function"||typeof storage.setItem!=="function"||typeof storage.removeItem!=="function")
       throw new TypeError("A persistent media recovery store is required.");
     if(typeof key!=="string"||!key||!UUID_RE.test(String(userId||"")))
       throw new TypeError("Media recovery identity is invalid.");
-    const MAX_RECORDS=10,MAX_TOTAL_BYTES=65536;
+    const MAX_RECORDS=10,MAX_TOTAL_BYTES=65536,CLEANUP_LIMIT=100;
+    const cleanupKey=key+":failed-upload-cleanup:"+userId;
+    if(!cleanupStorage||typeof cleanupStorage.getItem!=="function"||typeof cleanupStorage.setItem!=="function"||typeof cleanupStorage.removeItem!=="function")
+      throw new TypeError("A persistent failed-upload cleanup store is required.");
     function validate(record){
       const actionByKind={products:"catalog_product_upsert",categories:"catalog_category_upsert",deals:"catalog_deal_upsert"};
       const previous=record&&record.payload&&record.payload.image_previous_path;
@@ -159,7 +162,55 @@
       records.splice(index,1);
       persist(records);
     }
-    return Object.freeze({read,readAll,write,clear});
+    function readCleanup(){
+      const raw=cleanupStorage.getItem(cleanupKey);
+      if(raw==null)return [];
+      let rows;
+      try{rows=JSON.parse(raw);}catch{
+        throw fail("The automatic image cleanup queue cannot be read.","MediaCleanupQueueError");
+      }
+      if(!Array.isArray(rows)||rows.length>CLEANUP_LIMIT)
+        throw fail("The automatic image cleanup queue is invalid or too large.","MediaCleanupQueueError");
+      const seen=new Set();
+      return rows.map(row=>{
+        if(!row||typeof row!=="object"||!isManagedPath(row.path)||
+           !Number.isSafeInteger(row.retry_at)||row.retry_at<0||seen.has(row.path))
+          throw fail("The automatic image cleanup queue contains an invalid task.","MediaCleanupQueueError");
+        seen.add(row.path);
+        return {path:row.path,retry_at:row.retry_at};
+      }).sort((a,b)=>a.retry_at-b.retry_at);
+    }
+    function persistCleanup(rows){
+      const encoded=JSON.stringify(rows);
+      cleanupStorage.setItem(cleanupKey,encoded);
+      if(cleanupStorage.getItem(cleanupKey)!==encoded)
+        throw fail("The automatic image cleanup task could not be saved.","MediaCleanupQueueError");
+    }
+    function scheduleCleanup(path,retryAt=Date.now()+15000){
+      if(!isManagedPath(path)||!Number.isSafeInteger(retryAt)||retryAt<0)
+        throw fail("Refusing to queue an invalid failed-image cleanup path.","MediaPathValidationError");
+      const rows=readCleanup(),index=rows.findIndex(row=>row.path===path);
+      if(index>=0)rows[index]={path,retry_at:Math.max(rows[index].retry_at,retryAt)};
+      else{
+        if(rows.length>=CLEANUP_LIMIT)
+          throw fail("The automatic image cleanup queue is full.","MediaCleanupQueueError");
+        rows.push({path,retry_at:retryAt});
+      }
+      persistCleanup(rows);
+      return true;
+    }
+    function clearCleanup(path){
+      if(!isManagedPath(path))throw fail("Refusing to clear an invalid failed-image cleanup path.","MediaPathValidationError");
+      const rows=readCleanup(),remaining=rows.filter(row=>row.path!==path);
+      if(remaining.length===rows.length)return;
+      if(remaining.length)persistCleanup(remaining);
+      else{
+        cleanupStorage.removeItem(cleanupKey);
+        if(cleanupStorage.getItem(cleanupKey)!=null)
+          throw fail("The completed image cleanup task could not be cleared.","MediaCleanupQueueError");
+      }
+    }
+    return Object.freeze({read,readAll,write,clear,readCleanup,scheduleCleanup,clearCleanup});
   }
 
   function createClient(options={}){
@@ -234,44 +285,53 @@
       if(inspected.extension!==plan.extension||inspected.mimeType!==plan.mimeType||inspected.size!==plan.size||inspected.fingerprint!==plan.fingerprint)
         throw fail("The selected image no longer matches the reserved upload.","MediaFileValidationError");
       const responseUrl=baseUrl+"/storage/v1/object/"+encodeURIComponent(bucket)+"/"+encodePath(plan.path);
-      let response=null,uploadFailure=null;
       try{
-        response=await send(responseUrl,{
-          method:"POST",
-          headers:{
-            "Content-Type":inspected.mimeType,
-            "cache-control":"31536000",
-            "x-upsert":"false"
-          },
-          body:file
-        });
-      }catch(error){uploadFailure=error;}
-      if(response&&!response.ok){
-        const parsed=await readJson(response);
-        const status=Number(response.status);
-        if(status<500&&![408,425,429].includes(status))
-          throw fail(parsed.data.message||parsed.data.error||"Image upload was rejected ("+status+").","MediaStorageError",{status,path:plan.path});
-        uploadFailure=fail("The Storage upload response was uncertain ("+status+").","MediaUploadUncertainError",{status,path:plan.path,uncertain:true});
+        let response=null,uploadFailure=null;
+        try{
+          response=await send(responseUrl,{
+            method:"POST",
+            headers:{
+              "Content-Type":inspected.mimeType,
+              "cache-control":"31536000",
+              "x-upsert":"false"
+            },
+            body:file
+          });
+        }catch(error){uploadFailure=error;}
+        if(response&&!response.ok){
+          const parsed=await readJson(response);
+          const status=Number(response.status);
+          if(status<500&&![408,425,429].includes(status))
+            throw fail(parsed.data.message||parsed.data.error||"Image upload was rejected ("+status+").","MediaStorageError",{status,path:plan.path});
+          uploadFailure=fail("The Storage upload response was uncertain ("+status+").","MediaUploadUncertainError",{status,path:plan.path,uncertain:true});
+        }
+        let stored;
+        try{stored=await info(plan.path);}
+        catch(error){
+          throw fail("The image upload could not be verified. It was not attached to the catalog.","MediaUploadUncertainError",{path:plan.path,uncertain:true,cause:error});
+        }
+        if(!stored){
+          if(uploadFailure)throw fail("The image upload did not complete; no catalog metadata was changed.","MediaStorageError",{path:plan.path,cause:uploadFailure});
+          throw fail("Storage did not return a verifiable image object. No catalog metadata was changed.","MediaUploadUncertainError",{path:plan.path,uncertain:true});
+        }
+        if(stored.size!==inspected.size||stored.mimeType!==inspected.mimeType)
+          throw fail("The uploaded object did not match the original file size and MIME type.","MediaUploadValidationError",{path:plan.path});
+        return {path:plan.path,extension:plan.extension,mimeType:plan.mimeType,size:plan.size,fingerprint:plan.fingerprint};
+      }catch(error){
+        // Each attempt owns a fresh UUID path; cleanup never touches the current
+        // image or backup path stored on the catalog item.
+        try{
+          await remove(plan.path);
+          error.cleanupAttempted=true;
+          error.cleanupComplete=true;
+        }catch(cleanupError){
+          error.cleanupAttempted=true;
+          error.cleanupComplete=false;
+          error.cleanupError=cleanupError;
+          error.cleanupPath=plan.path;
+        }
+        throw error;
       }
-      let stored;
-      try{stored=await info(plan.path);}
-      catch(error){
-        throw fail("The image upload could not be verified. It was not attached to the catalog; retain this path for safe reconciliation: "+plan.path,
-          "MediaUploadUncertainError",{path:plan.path,uncertain:true,cause:error});
-      }
-      if(!stored){
-        if(uploadFailure)throw fail("The image upload did not complete; no catalog metadata was changed.","MediaStorageError",{path:plan.path,cause:uploadFailure});
-        throw fail("Storage accepted the upload but the file could not be found for verification. It was not attached; retain this path for reconciliation: "+plan.path,
-          "MediaUploadUncertainError",{path:plan.path,uncertain:true});
-      }
-      if(stored.size!==inspected.size||stored.mimeType!==inspected.mimeType){
-        let cleanupError=null;
-        try{await remove(plan.path);}catch(error){cleanupError=error;}
-        throw fail("The uploaded object did not match the original file size and MIME type."+
-          (cleanupError?" Cleanup failed; retain this orphan path: "+plan.path:""),
-          "MediaUploadValidationError",{path:plan.path,cleanupError});
-      }
-      return {path:plan.path,extension:plan.extension,mimeType:plan.mimeType,size:plan.size,fingerprint:plan.fingerprint};
     }
     async function upload(kind,id,file){
       const plan=await prepareUpload(kind,id,file);
