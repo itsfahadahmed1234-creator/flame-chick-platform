@@ -118,3 +118,11 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - No deployment is made yet. The owner asked to collect remaining Website changes and deploy them together in one release. Do not merge/release until the owner confirms the requested change list is complete.
 - Detailed checkpoint: [Website Product Cards and Dialog Polish — 5 December 2026](2026-12-05-website-product-and-dialog-polish.md).
 - Additional request collected for the same pending batch: make the product-popup header contextual (Choose an option / Customize product / Product details based on the product's actual variant/modifier state), and remove the misleading generic customization fallback description. Staged in PR #42; still not deployed.
+
+## 5 December 2026 — Deal popup sticky Add action (pending release)
+
+- Added an independently scrollable deal-options area and a persistent bottom action footer so long included-item lists do not hide the Add to cart button.
+- Footer keeps the deal total and validation message visible alongside the action; mobile safe-area padding is included.
+- Feature branch: `fix/website-deal-dialog-sticky-add-2026-12-05`, based on the production Website branch after PR #42.
+- Static regression coverage added. This change is not deployed; wait for user approval before merging.
+- Detailed checkpoint: [Deal Popup Sticky Add Action — 5 December 2026](2026-12-05-deal-dialog-sticky-add-action.md).

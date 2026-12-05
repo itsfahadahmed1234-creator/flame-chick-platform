@@ -11,6 +11,7 @@ on:
       - work/website-product-schedule-production-release
       - fix/website-category-nav-scrollspy-2026-12-05
       - fix/website-product-and-dialog-polish-bundle-2026-12-05
+      - fix/website-deal-dialog-sticky-add-2026-12-05
     paths:
       - "apps/flame-chick-website/**"
       - "supabase/functions/flame-chick-order-api/**"

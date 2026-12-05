@@ -420,10 +420,12 @@
       var focusKey = options.restoreFocusKey || null;
       var controls = Object.create(null);
       var fragment = doc.createDocumentFragment();
+      var scrollArea = makeElement(doc, 'div', 'fc-deal-config-scroll');
+      var footer = makeElement(doc, 'div', 'fc-deal-config-footer');
 
-      fragment.appendChild(makeElement(doc, 'h3', 'fc-deal-config-title', deal.title));
-      if (deal.description) fragment.appendChild(makeElement(doc, 'p', 'fc-deal-config-description', deal.description));
-      if (readOnly) fragment.appendChild(makeElement(doc, 'p', 'fc-deal-config-status', 'This deal is currently outside its orderable context. Details are shown for information only.'));
+      scrollArea.appendChild(makeElement(doc, 'h3', 'fc-deal-config-title', deal.title));
+      if (deal.description) scrollArea.appendChild(makeElement(doc, 'p', 'fc-deal-config-description', deal.description));
+      if (readOnly) scrollArea.appendChild(makeElement(doc, 'p', 'fc-deal-config-status', 'This deal is currently outside its orderable context. Details are shown for information only.'));
 
       var orderableVariants = variants.filter(function (item) { return item.branchSatisfiable === true; });
       if (orderableVariants.length === 1 && selectedVariantId !== orderableVariants[0].id) {
@@ -463,7 +465,7 @@
           }
           variantSet.appendChild(label);
         });
-        fragment.appendChild(variantSet);
+        scrollArea.appendChild(variantSet);
       }
 
       function appendUnitCustomizations(group, option, unit, target) {
@@ -712,7 +714,7 @@
               }
             });
           }
-          fragment.appendChild(groupSet);
+          scrollArea.appendChild(groupSet);
         });
       }
       var dealQuantityRow = makeElement(doc, 'div', 'fc-deal-quantity-row');
@@ -749,7 +751,7 @@
       });
       dealQuantityStepper.appendChild(dealPlus);
       dealQuantityRow.appendChild(dealQuantityStepper);
-      fragment.appendChild(dealQuantityRow);
+      scrollArea.appendChild(dealQuantityRow);
 
       var priceEstimate = getPriceEstimate();
       var priceSummary = makeElement(doc, 'div', 'fc-deal-price-summary');
@@ -785,7 +787,7 @@
         priceSummary.appendChild(makeElement(doc, 'p', 'fc-deal-price-note',
           priceEstimate.message || 'Choose a deal option to see its price.'));
       }
-      fragment.appendChild(priceSummary);
+      footer.appendChild(priceSummary);
 
       validation = validate();
       var status = makeElement(doc, 'p', 'fc-deal-config-status', lastError
@@ -793,7 +795,7 @@
         : (validation.ok ? 'Selections are complete.' : validation.message));
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
-      fragment.appendChild(status);
+      footer.appendChild(status);
 
       var continueButton = makeElement(doc, 'button', 'fc-deal-config-continue', options.completeButtonLabel || 'Continue');
       continueButton.type = 'button';
@@ -810,7 +812,9 @@
         }
         options.onComplete(payload);
       });
-      fragment.appendChild(continueButton);
+      footer.appendChild(continueButton);
+      fragment.appendChild(scrollArea);
+      fragment.appendChild(footer);
       container.replaceChildren(fragment);
       if (focusKey && controls[focusKey] && typeof controls[focusKey].focus === 'function') {
         controls[focusKey].focus({ preventScroll: true });
