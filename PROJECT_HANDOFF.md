@@ -7,6 +7,7 @@ User-approved behavior: a failed Storage-only image upload is a disposable attem
 - Storage client failures now attempt to delete only the failed attempt's newly allocated UUID path; current catalog image and backup paths are never targeted.
 - Admin releases failed Storage-only attempts from the visible recovery list and starts fresh uploads at new paths. Failed cleanup paths are held in a hidden user-scoped cleanup queue in localStorage when available (sessionStorage fallback), silently retried and resumed on next Menu open.
 - Legacy `uploading`, `uploaded`, and `cleanup_required` recovery records are silently retired/cleaned rather than asking Admin to reconcile them.
+- If the persistent cleanup queue cannot be written because browser storage is unavailable/full, a volatile in-memory retry is kept while the Admin page remains open. If the browser closes before cleanup succeeds and neither localStorage nor sessionStorage can persist, cleanup cannot be guaranteed until a later online session.
 - Only `linking` / `committed_unverified` remain visible because their catalog metadata command may already have reached the server. Never delete an object while its catalog reference outcome is uncertain.
 - Existing authenticated Storage requests, validation, backup/restore, revision/idempotency and Save-to-Website auto-publish behavior remain.
 - Detailed handoff: `docs/handoffs/2026-12-05-admin-disposable-failed-image-uploads.md`.
