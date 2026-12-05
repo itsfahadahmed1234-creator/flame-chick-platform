@@ -5845,6 +5845,25 @@ No database migrations or writes, Storage changes, order/payment/rider changes, 
 Detailed record: `docs/handoffs/2026-12-05-pos-product-schedule-catalog-fix.md`. The user's already-open browser tab predates v21; hard-refresh the live POS (`Ctrl+Shift+R`) and verify that publication #47 refreshes and its 20 published product images load. Five products have no published image and will retain the existing placeholder. No test order is required.
 
 
-## CURRENT POS FOLLOW-UP — productKind V3 catalog compatibility (2026-12-05)
+## CURRENT PRODUCTION POS — productKind V3 catalog compatibility fix (2026-12-05)
 
-POS v21 serves the corrected `productScheduleAssignments` contract, but a further live-catalog validation failure was discovered: each published product row includes the required database-backed `productKind` field. Read-only verification confirmed its exact 10-value enum and that the current 25 products use `STANDARD`; the current image Storage URL test returned HTTP 200 / image/png. A narrow follow-up contract/test correction is prepared on `fix/pos-product-kind-catalog-contract-2026-12-05`. It updates the POS, Website and Order API contract copies consistently plus fixture/regression tests. No production deployment or Supabase write has been performed for this follow-up. See `docs/handoffs/2026-12-05-pos-product-kind-catalog-compatibility.md`. Deploy only after CI and explicit user release approval.
+The further product-row schema mismatch was corrected in PR [#46](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/46), squash-merged to `release/pos-rider-delivery-optimization-2026-11-28` as `b386143736a007c9959365ab13806742e0dbd6ac`. The strict V3 contract now requires `productKind` and validates the exact 10-value enum enforced by the live database. The POS, Website and Order API contract copies remain byte-identical. Tests cover all allowed values and missing/unsupported values.
+
+CI and deployment:
+- PR POS CI [47545821963](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47545821963): passed.
+- Post-merge POS CI [47546437895](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47546437895): passed full POS regression suite, asset build and Wrangler dry-run.
+- POS production release [47546437808](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47546437808): all stages passed.
+
+**Live POS Worker v22**
+- Version ID: `1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`
+- Deployment ID: `f79aa7ee-4534-4f59-b28f-a143c00e1386`
+- Traffic: **100% to v22**
+- POS URL: https://flamechickpos.itsfahadahmed1234.workers.dev
+- Compatibility date `2026-11-27`, usage model `standard`, and existing `ASSETS` / `QZ_SIGNING_PRIVATE_KEY` bindings are intact. The QZ signing secret value was not read or changed.
+- GitHub `main` remains untouched.
+
+Read-only checks confirmed the published catalog #47 uses the expected keys and the image URL responds with HTTP 200 / `image/png`. No database writes, Storage changes, production orders/payments/rider changes, Vercel deployments, or paid upgrades were performed. Supabase log and Log Ingestion facilities were not touched.
+
+**Remaining browser acceptance:** hard-refresh the live POS (`Ctrl+Shift+R`), verify the cache updates to publication #47 (`sha256:e35572...`) and the 20 published product images appear. Five products have no published image and retain the existing placeholder. No test order is needed.
+
+Detailed record: `docs/handoffs/2026-12-05-pos-product-kind-catalog-compatibility.md`.
