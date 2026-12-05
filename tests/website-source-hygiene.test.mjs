@@ -403,14 +403,15 @@ test("order status preserves the visual base class and exits the loading state a
   assert.match(html, /\.fc-home-order-status\.error/);
 });
 
-test("deal cards display published base prices and configurator prices remain estimates outside the payload", () => {
+test("deal cards display published base prices and configurator displays Deal total outside the payload", () => {
   const configurator = readFileSync(join(root, "js/catalog-v3-deal-configurator.js"), "utf8");
   assert.match(order, /fc-deal-base-price/);
   assert.match(order, /Number\.isSafeInteger\(variant\.basePriceMinor\)/);
   assert.match(order, /Price unavailable/);
   assert.match(configurator, /function getPriceEstimate\(\)/);
   assert.match(configurator, /fc-deal-price-summary/);
-  assert.match(configurator, /priceEstimate\.complete \? \('Total for ' \+ priceEstimate\.dealQuantity/);
+  assert.match(configurator, /makeElement\(doc, 'span', '', 'Deal total'\)/);
+  assert.doesNotMatch(configurator, /Current estimate for /);
   assert.match(configurator, /getPriceEstimate: getPriceEstimate/);
   const payloadStart = configurator.indexOf("function toPayload()");
   const estimateStart = configurator.indexOf("function getPriceEstimate()", payloadStart);
