@@ -204,7 +204,7 @@ test('an object accepted just before a rejected upload response is deleted by ex
   const mock=mockClient({rejectUpload:413,storeBeforeReject:true});
   await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x12])),error=>{
     assert.equal(error.cleanupComplete,true);
-    assert.match(error.cleanupPath,/^products\\//);
+    assert.ok(error.cleanupPath.startsWith('products/'));
     return true;
   });
   assert.equal(mock.objects.size,0);
