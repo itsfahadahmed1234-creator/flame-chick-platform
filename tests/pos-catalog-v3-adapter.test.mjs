@@ -180,7 +180,7 @@ test('POS catalog projection preserves published product image metadata from the
   assert.match(adapter, /ImageCurrentPath: product\.imagePublished === true \? String\(product\.imageCurrentPath \|\| ''\) : ''/);
   assert.match(adapter, /ImagePublished: product\.imagePublished === true/);
   assert.match(html, /FlameChickPosMedia\?\.getPublicUrl/);
-  assert.match(media, /storage\/v1\/object\/public\/ '\s*\+ encodeURIComponent\(bucket\)/);
+  assert.match(media, /storage\/v1\/object\/public\/'\s*\+\s*encodeURIComponent\(bucket\)/);
   assert.match(media, /ALLOWED_ROOTS = new Set\(\['products', 'categories', 'deals', 'images'\]\)/);
 });
 
