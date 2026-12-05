@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/assets/flame-chick-receipt-mark.svg">
 <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script>
 <script src="/qz-printing.js" defer></script>
 <title>Flame Chick POS — Local First · Cashier</title>
@@ -1428,6 +1429,9 @@ html,body{background:var(--bg);overflow:hidden}
   .status-stack .inbox-refresh-btn.is-refreshing .refresh-glyph{animation:none}
 }
 </style>
+<style id="flame-chick-pos-tab-brand">
+.top-nav .nav-btn .pos-tab-mark{display:block;width:19px;height:21px;flex:0 0 19px;object-fit:contain;padding:2px;border-radius:4px;background:#fff}
+</style>
 </head>
 <body>
 <div class="app">
@@ -1448,7 +1452,7 @@ html,body{background:var(--bg);overflow:hidden}
 <header class="top">
   <div class="brand"><img class="brand-logo" src="assets/flame-chick-brand.svg" alt="Flame Chick"><small class="brand-subtitle">POS · Fast local-first cashier</small></div>
   <nav class="top-nav" aria-label="Main navigation">
-    <button class="nav-btn active" id="navNewOrder" type="button">POS Orders</button>
+    <button class="nav-btn active" id="navNewOrder" type="button"><img class="pos-tab-mark" src="/assets/flame-chick-receipt-mark.svg" alt="" aria-hidden="true"> POS Orders</button>
     <button class="nav-btn" id="navOrders" type="button">Online Orders <span id="onlineNavBadge" class="nav-badge">0</span></button>
     <button class="nav-btn" id="navTables" type="button" hidden>Open Tables</button>
   </nav>
@@ -1628,6 +1632,7 @@ html,body{background:var(--bg);overflow:hidden}
 <script src="./catalog-v3.js"></script>
 <script src="./catalog-v3-deal-view.js"></script>
 <script src="./catalog-v3-adapter.js"></script>
+<script src="./media-url.js"></script>
   <script src="./sync-v3.js"></script>
 <script src="./payment-collection.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0"></script>
@@ -3338,6 +3343,8 @@ async function init(){
     syncPending();
     syncStatusUpdates();
     updateSystemPanel();
+    if(menu.length)void refreshCachedMenuInBackground();
+    else void ensureMenu().catch(error=>console.debug('Menu initialization will retry when online.',error?.message||error));
     if(flameChickStaffSession?.access_token){startFlameChickRealtime();loadInitialOnlineInbox();}
   });
   window.addEventListener('offline',()=>{
@@ -3526,11 +3533,29 @@ async function refreshMenu(force=false){
   $('notice').className='notice ok';
   render();showToast('Published V3 Flame Chick menu updated');
 }
+let backgroundCatalogRefreshPromise=null;
+function refreshCachedMenuInBackground(){
+  if(!navigator.onLine)return Promise.resolve(false);
+  if(backgroundCatalogRefreshPromise)return backgroundCatalogRefreshPromise;
+  backgroundCatalogRefreshPromise=refreshMenu(false).then(()=>true).catch(error=>{
+    console.debug('Published catalog refresh skipped; the last verified local menu remains available.',error?.message||error);
+    const notice=$('notice');
+    if(notice&&menu.length){
+      notice.textContent='Local menu ready · catalog update check unavailable';
+      notice.className='notice off';
+    }
+    return false;
+  }).finally(()=>{backgroundCatalogRefreshPromise=null;});
+  return backgroundCatalogRefreshPromise;
+}
 async function ensureMenu(){
   if(menu.length){
     $('notice').textContent='Local menu ready · '+menu.length+' items';
     $('notice').className='notice ok';
     render();
+    // Keep the local-first menu immediately usable, then check the published
+    // version in the background so newly published images and menu edits arrive.
+    void refreshCachedMenuInBackground();
     return;
   }
   if(navigator.onLine){
@@ -3602,6 +3627,12 @@ function renderSubcategoryBar(){
     renderMenuOnly();
   });
 }
+function posPublicImageUrl(path){
+  return window.FlameChickPosMedia?.getPublicUrl(path,{
+    supabaseUrl:FLAME_CHICK_SUPABASE_URL,
+    bucket:'flame-chick-media'
+  })||'';
+}
 function posImageUrl(row){
   if(row?.ImagePublished!==true)return '';
   let path=String(row?.ImageCurrentPath||'').trim();
@@ -3609,16 +3640,7 @@ function posImageUrl(row){
     const ext=String(row.ImageExtension||'jpg').toLowerCase();
     if(/^(?:jpg|jpeg|png|webp)$/.test(ext))path='images/'+String(row.ImageFolderKey).trim()+'/'+String(row.ImageGroupID).trim()+'.'+ext;
   }
-  if(!path)return '';
-  if(/^https?:\/\//i.test(path))return path;
-  const encoded=path.split('/').map(encodeURIComponent).join('/');
-  if(/^(products|categories|deals)\/[0-9a-f-]{36}\//i.test(path)){
-    return FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+encoded;
-  }
-  if(/^images\//i.test(path)){
-    return 'https://adkrxfnawdiljhjaavnj.supabase.co/storage/v1/object/public/flame-chick-media/'+encoded;
-  }
-  return '';
+  return posPublicImageUrl(path);
 }
 function posProductImage(row,name){
   const src=posImageUrl(row);
@@ -3645,11 +3667,7 @@ function posDealScheduleOverrideAvailable(deal){
 }
 function renderDealCard(deal){
   const imagePath=String(deal.ImagePath||'').trim();
-  let src='';
-  if(imagePath&&/^(deals\/[A-Za-z0-9._-]+|deals\/[0-9a-f-]{36}\/[A-Za-z0-9._-]+)\.(?:webp|jpe?g|png)$/i.test(imagePath)){
-    if(/^[0-9a-f-]{36}\//i.test(imagePath.slice(6)))src=FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+imagePath.split('/').map(encodeURIComponent).join('/');
-    else src='https://adkrxfnawdiljhjaavnj.supabase.co/storage/v1/object/public/flame-chick-media/'+imagePath.split('/').map(encodeURIComponent).join('/');
-  }
+  const src=posPublicImageUrl(imagePath);
   const title=String(deal.Title||'Deal');
   const description=String(deal.Description||'').trim();
   const art=src?'<div class="item-thumb"><img src="'+esc(src)+'" alt="'+esc(title)+'" loading="lazy" decoding="async" onerror="this.parentElement.classList.add(String.fromCharCode(110,111,45,112,104,111,116,111));this.remove()"></div>':'<div class="item-thumb no-photo"><span>🎁</span></div>';
@@ -4003,8 +4021,8 @@ function posDealEstimatedPrice(st){
 function posDealOptionImage(option){
   const product=(catalogSnapshot?.products||[]).find(x=>String(x.productId)===String(option.productId));
   if(!product||product.imagePublished!==true||!product.imageCurrentPath)return '<span class="deal-choice-placeholder">🍔</span>';
-  const path=String(product.imageCurrentPath).trim();
-  const url=/^https?:\/\//i.test(path)?path:FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+path.split('/').map(encodeURIComponent).join('/');
+  const url=posPublicImageUrl(product.imageCurrentPath);
+  if(!url)return '<span class="deal-choice-placeholder">🍔</span>';
   return '<img class="deal-choice-image" src="'+esc(url)+'" alt="" loading="lazy" onerror="this.remove()">';
 }
 function renderPOSDealChoice(){
