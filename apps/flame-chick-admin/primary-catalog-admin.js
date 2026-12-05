@@ -631,12 +631,82 @@
       return result;
     }
     let mediaClient=null,mediaRecoveryStore=null,mediaUserId=null,getPendingMutation=null,createRequestId=null;
-    function pendingMediaList(){return Array.isArray(s.pendingMedia)?s.pendingMedia:(s.pendingMedia?[s.pendingMedia]:[]);}
+    const STORAGE_ONLY_MEDIA_STAGES=['uploading','uploaded','cleanup_required'];
+    let mediaCleanupBusy=false,mediaCleanupTimer=null;
+    const volatileMediaCleanupPaths=new Map();
+    function retainVolatileCleanup(path){
+      if(typeof path==='string'&&path)volatileMediaCleanupPaths.set(path,Date.now()+30000);
+    }
+    function allPendingMediaList(){return Array.isArray(s.pendingMedia)?s.pendingMedia:(s.pendingMedia?[s.pendingMedia]:[]);}
+    function pendingMediaList(){return allPendingMediaList().filter(item=>item&&['linking','committed_unverified'].includes(item.stage));}
     function syncPendingMedia(){s.pendingMedia=mediaRecoveryStore?mediaRecoveryStore.readAll():[];return s.pendingMedia;}
     function writePendingMedia(record){mediaRecoveryStore.write(record);syncPendingMedia();return record;}
     function clearPendingMedia(path){mediaRecoveryStore.clear(path);syncPendingMedia();}
     function pendingMediaFor(kind,id){return pendingMediaList().find(item=>item&&item.kind===kind&&item.entity_id===id)||null;}
-    function hasUnsafePendingMedia(){return pendingMediaList().some(item=>item&&['linking','committed_unverified'].includes(item.stage));}
+    function hasUnsafePendingMedia(){return pendingMediaList().length>0;}
+    function scheduleMediaCleanupRetry(delayMs){
+      if(mediaCleanupTimer!==null)clearTimeout(mediaCleanupTimer);
+      mediaCleanupTimer=setTimeout(()=>{
+        mediaCleanupTimer=null;
+        processMediaCleanupQueue().catch(()=>{});
+      },Math.max(1000,Number(delayMs)||1000));
+    }
+    async function processMediaCleanupQueue(){
+      if(mediaCleanupBusy||!mediaClient||!mediaRecoveryStore)return;
+      mediaCleanupBusy=true;
+      let nextDelay=null;
+      try{
+        const persisted=mediaRecoveryStore.readCleanup();
+        const tasks=[...new Map([...persisted,...Array.from(volatileMediaCleanupPaths,(entry)=>({path:entry[0],retry_at:entry[1]}))]
+          .map(task=>[task.path,task])).values()];
+        const now=Date.now();
+        for(const task of tasks){
+          if(task.retry_at>now){
+            const delay=task.retry_at-now;
+            nextDelay=nextDelay===null?delay:Math.min(nextDelay,delay);
+            continue;
+          }
+          try{
+            const stored=await mediaClient.info(task.path);
+            if(stored)await mediaClient.remove(task.path);
+            try{mediaRecoveryStore.clearCleanup(task.path);}catch{}
+            volatileMediaCleanupPaths.delete(task.path);
+          }catch{
+            try{mediaRecoveryStore.scheduleCleanup(task.path,Date.now()+30000);}
+            catch{retainVolatileCleanup(task.path);}
+            nextDelay=nextDelay===null?30000:Math.min(nextDelay,30000);
+          }
+        }
+        const remaining=mediaRecoveryStore.readCleanup();
+        if(remaining.length){
+          const delay=Math.min(...remaining.map(task=>Math.max(1000,task.retry_at-Date.now())));
+          nextDelay=nextDelay===null?delay:Math.min(nextDelay,delay);
+        }
+      }catch{}
+      finally{mediaCleanupBusy=false;}
+      if(nextDelay!==null)scheduleMediaCleanupRetry(nextDelay);
+    }
+    async function releaseFailedStorageOnlyAttempt(pending,error){
+      if(!pending||!pending.path||!mediaClient||!mediaRecoveryStore)return;
+      pending.retired=true;
+      if(error&&error.cleanupComplete===true){
+        try{mediaRecoveryStore.clearCleanup(pending.path);}catch{}
+        try{clearPendingMedia(pending.path);}catch{}
+        return;
+      }
+      // Queue separately first, then release the active image slot immediately.
+      try{mediaRecoveryStore.scheduleCleanup(pending.path,Date.now()+15000);}catch{}
+      try{clearPendingMedia(pending.path);}catch{try{syncPendingMedia();}catch{}}
+      try{
+        const stored=await mediaClient.info(pending.path);
+        if(stored)await mediaClient.remove(pending.path);
+        try{mediaRecoveryStore.clearCleanup(pending.path);}catch{}
+      }catch{
+        try{mediaRecoveryStore.scheduleCleanup(pending.path,Date.now()+30000);}
+        catch{retainVolatileCleanup(pending.path);}
+        scheduleMediaCleanupRetry(30000);
+      }
+    }
     function mediaCurrent(kind,record){return record&&record.image_current_path||null;}
     function mediaPrevious(kind,record){return record&&record.image_previous_path||null;}
     function mediaExtension(path){const match=String(path||'').toLowerCase().match(/\.([a-z0-9]+)$/);return match?match[1]:null;}
@@ -830,16 +900,17 @@
         throw Error('The exact draft revision for this image save is unavailable. The uploaded image was retained and not linked.');
       pending.stage='linking';writePendingMedia(pending);render();
       let result;
+      // Set this only after the fail-closed marker is durably persisted and
+      // immediately before dispatching the catalog command. A local persistence
+      // failure before this line is still a Storage-only failure and is disposable.
+      pending.catalogWriteStarted=true;
       try{result=await write(pending.action,pending.payload,{
         requestId:pending.catalog_request_id,
         expectedRevision:pending.catalog_expected_revision
       });}
       catch(error){
-        if(definiteMediaRejection(error)){
-          pending.stage='cleanup_required';writePendingMedia(pending);
-          try{await mediaClient.remove(pending.path);clearPendingMedia(pending.path);}
-          catch(cleanupError){throw Error(error.message+' The unreferenced new image could not be cleaned up; recovery path: '+pending.path+'. '+cleanupError.message);}
-        }
+        if(definiteMediaRejection(error))
+          await releaseFailedStorageOnlyAttempt(pending,error);
         throw error;
       }
       pending.stage='committed_unverified';
@@ -855,20 +926,21 @@
     async function uploadMedia(kind,id,file){
       if(!mediaClient||!mediaRecoveryStore)throw Error('Secure catalog image management is not configured.');
       if(s.error)throw Error('Catalog data is not verified. Refresh successfully before uploading an image.');
-      if(getPendingMutation&&getPendingMutation())throw Error('A previous catalog save is awaiting reconciliation. Resolve that exact save before uploading an image.');
+      if(getPendingMutation&&getPendingMutation())throw Error('A previous catalog save is awaiting reconciliation. Resolve that exact catalog save before uploading an image.');
       if(s.mediaBusy)throw Error('Another catalog image operation is already running.');
       const record=currentMediaRecord(kind,id);
       if(!record)throw Error('Refresh and reopen this catalog item before changing its image.');
-      const pendingRows=syncPendingMedia();
-      if(pendingRows.some(item=>item.kind===kind&&item.entity_id===id))
-        throw Error('This item already has an interrupted image operation. Retry or reconcile that image first; other catalog items can still be edited.');
+      if(pendingMediaList().some(item=>item.kind===kind&&item.entity_id===id))
+        throw Error('This item has an image-reference change that may already have reached the catalog. Verify that exact change before replacing its image.');
       if(hasUnsafePendingMedia())
-        throw Error('Another image metadata update may already have reached the catalog. Reconcile that exact operation before starting another image change.');
-      if(pendingRows.length>=10)
-        throw Error('The image recovery queue is full. Retry or reconcile one pending image before starting another.');
+        throw Error('Another image-reference update may already have reached the catalog. Verify that exact catalog change before starting another image change.');
       s.mediaBusy=true;s.mediaError=null;s.notice=null;render();
       let pending=null;
       try{
+        // Retire an old pre-release Storage-only record without making the
+        // operator retry or reconcile it. Only catalog-write uncertainty survives.
+        const stale=syncPendingMedia().filter(item=>item.kind===kind&&item.entity_id===id&&STORAGE_ONLY_MEDIA_STAGES.includes(item.stage));
+        for(const old of stale)await releaseFailedStorageOnlyAttempt(old,null);
         const plan=await mediaClient.prepareUpload(kind,id,file);
         const current=mediaCurrent(kind,record),backup=current||mediaPrevious(kind,record);
         const payload=mediaPayload(kind,record,plan.path,backup);
@@ -879,56 +951,21 @@
         pending.stage='uploaded';writePendingMedia(pending);
         await finishPendingMedia(pending);
       }catch(error){
-        if(pending&&error&&error.name==='MediaStorageError'&&Number(error.status)>0&&Number(error.status)<500&&![408,425,429].includes(Number(error.status))){
-          try{
-            const stored=await mediaClient.info(pending.path);
-            if(!stored)clearPendingMedia(pending.path);
-            else syncPendingMedia();
-          }catch{syncPendingMedia();}
-        }else if(pending&&error&&error.name==='MediaUploadValidationError'&&error.cleanupError){
-          pending.stage='cleanup_required';
-          try{writePendingMedia(pending);}catch{}
-          syncPendingMedia();
-        }else if(pending&&error&&error.name==='MediaUploadValidationError'){
-          try{
-            const stored=await mediaClient.info(pending.path);
-            if(!stored)clearPendingMedia(pending.path);
-            else syncPendingMedia();
-          }catch{syncPendingMedia();}
-        }else if(pending){
-          syncPendingMedia();
+        if(pending&&!pending.retired){
+          let saved=null;
+          try{saved=syncPendingMedia().find(item=>item.path===pending.path)||null;}catch{}
+          const state=saved||pending;
+          const catalogWriteStarted=pending.catalogWriteStarted===true;
+          if(STORAGE_ONLY_MEDIA_STAGES.includes(state.stage)||
+             (state.stage==='linking'&&(!catalogWriteStarted||definiteMediaRejection(error)))){
+            await releaseFailedStorageOnlyAttempt(state,error);
+          }else{
+            try{syncPendingMedia();}catch{}
+          }
         }
         s.mediaError=error&&error.message||'Image upload failed.';
         throw error;
       }finally{s.mediaBusy=false;render();}
-    }
-    async function resumePendingUpload(file,path){
-      if(!mediaClient||!mediaRecoveryStore)throw Error('Secure catalog image management is not configured.');
-      if(s.mediaBusy)throw Error('Another catalog image operation is already running.');
-      const pending=syncPendingMedia().find(item=>item.path===path&&item.stage==='uploading');
-      if(!pending)throw Error('This interrupted upload is no longer awaiting file re-selection. Refresh the Menu and inspect the remaining recovery items.');
-      if(pending.user_id!==mediaUserId)throw Error('This pending image belongs to another signed-in account.');
-      const plan={kind:pending.kind,id:pending.entity_id,path:pending.path,extension:pending.extension,
-        mimeType:pending.mimeType,size:pending.size,fingerprint:pending.fingerprint};
-      s.mediaBusy=true;s.mediaError=null;render();
-      try{
-        let uploadError=null;
-        try{await mediaClient.uploadPrepared(plan,file);}
-        catch(error){
-          if(error&&error.name==='MediaFileValidationError')throw error;
-          uploadError=error;
-        }
-        const stored=await mediaClient.info(pending.path);
-        if(!stored){
-          syncPendingMedia();
-          throw uploadError||Error('Storage still does not contain this image. The operation is kept for another retry; select the exact original file again when ready.');
-        }
-        if(stored.size!==pending.size||stored.mimeType!==pending.mimeType)
-          throw Error('The reserved Storage object does not match its saved MIME type and size. It was not linked or deleted.');
-        pending.stage='uploaded';writePendingMedia(pending);
-        await finishPendingMedia(pending);
-      }catch(error){s.mediaError=error&&error.message||'Image upload recovery failed.';syncPendingMedia();throw error;}
-      finally{s.mediaBusy=false;render();}
     }
     async function recoverPendingMedia(path){
       if(!mediaClient||!mediaRecoveryStore)throw Error('Secure catalog image management is not configured.');
@@ -1003,11 +1040,13 @@
     }
     async function inspectPendingMedia(reconciliation){
       if(!mediaRecoveryStore)return;
-      const records=syncPendingMedia();
-      if(!records.length){render();return;}
-      const notices=[];
+      const records=syncPendingMedia(),notices=[];
       for(const pending of records){
         if(pending.user_id!==mediaUserId)throw Error('A pending image operation belongs to another account.');
+        if(STORAGE_ONLY_MEDIA_STAGES.includes(pending.stage)){
+          await releaseFailedStorageOnlyAttempt(pending,null);
+          continue;
+        }
         if(reconciliation&&reconciliation.action===pending.action&&
            JSON.stringify(reconciliation.payload)===JSON.stringify(pending.payload)){
           const record=pending.kind==='products'?reconciliation.result&&reconciliation.result.record&&reconciliation.result.record.product:
@@ -1016,7 +1055,7 @@
           if(mediaRecordMatchesPending(pending,record)){
             const publication=pending.stage==='published'?null:await publishPendingMedia(pending);
             clearPendingMedia(pending.path);
-            notices.push('A previous image save was safely reconciled and published'+(publication?' (publication #'+publication.publication_number+')':'.'));
+            notices.push('A previous image save was safely verified and published'+(publication?' (publication #'+publication.publication_number+')':'.'));
             continue;
           }
         }
@@ -1027,15 +1066,20 @@
           notices.push('A previous image save was verified and published'+(publication?' (publication #'+publication.publication_number+')':pending.publication_number?' (publication #'+pending.publication_number+')':'.'));
           continue;
         }
+        if(pending.stage==='published'){
+          clearPendingMedia(pending.path);
+          continue;
+        }
         if(pending.stage==='linking'){
           const existing=getPendingMutation?getPendingMutation():null;
           if(!existing||existing.action!==pending.action||JSON.stringify(existing.payload)!==JSON.stringify(pending.payload)){
             pending.stage='committed_unverified';writePendingMedia(pending);
-            s.mediaError='An image metadata save may already have reached the database, but its matching idempotency record is unavailable. That exact item is held for reconciliation; other items with only interrupted Storage uploads remain available.';
+            s.mediaError='An image metadata save may already have reached the database, but its matching idempotency record is unavailable. That exact catalog change is held for verification; failed Storage-only attempts never require user reconciliation.';
           }
         }
       }
       syncPendingMedia();
+      await processMediaCleanupQueue();
       if(notices.length)s.notice=notices.join(' ');
       render();
     }
@@ -1700,10 +1744,9 @@
           (s.pages.collections.hasMore&&s.pages.collections.cursor?'<button class="fcv3-button" data-action="load-more" data-kind="collections">Load 50 more deal collections</button>':'');
       }
       const pendingMediaHtml=pendingMediaList().length?
-        '<div class="fcv3-warning fcv3-media-recovery" role="status"><strong>Pending image recovery ('+pendingMediaList().length+')</strong><p>These image operations are isolated. You can continue editing other products and uploading other items. Retry each upload with its exact original file.</p>'+
+        '<div class="fcv3-warning fcv3-media-recovery" role="status"><strong>Image change needs verification ('+pendingMediaList().length+')</strong><p>A catalog image-reference command may already have reached the server. Verify this exact change before replacing that image. Ordinary failed uploads are cleaned automatically and do not occupy an image slot.</p>'+
         pendingMediaList().map(pending=>'<section class="fcv3-media-recovery-item"><strong>'+esc(pending.kind)+' · '+esc(pending.entity_id)+'</strong><small>'+esc(pending.stage)+' · '+esc(pending.path)+'</small>'+
-          (pending.stage==='uploading'?'<label class="fcv3-media-upload"><span>Retry this image — choose the exact original file</span><input type="file" accept="image/jpeg,image/png,image/webp" data-media-resume-upload data-path="'+esc(pending.path)+'" '+(s.mediaBusy?'disabled':'')+'></label>':'')+
-          '<button type="button" class="fcv3-button" data-action="media-recover" data-path="'+esc(pending.path)+'"'+(s.mediaBusy?' disabled':'')+'>'+(pending.stage==='uploading'?'Check Storage or continue upload':'Continue this saved image operation')+'</button></section>').join('')+'</div>':'';
+          '<button type="button" class="fcv3-button" data-action="media-recover" data-path="'+esc(pending.path)+'"'+(s.mediaBusy?' disabled':'')+'>Verify image change</button></section>').join('')+'</div>':'';
       const pageFeedback=s.editor?'':((s.loading?'<div class="fcv3-notice" role="status">Loading bounded catalog records…</div>':'')+
         (s.error?'<div class="fcv3-error" role="alert">'+esc(s.error)+'</div>':'')+
         (s.mediaError?'<div class="fcv3-error" data-media-error role="alert" aria-live="assertive">'+esc(s.mediaError)+'</div>':'')+
@@ -2424,8 +2467,6 @@
           el.querySelector('[data-editor-notice]')?.remove();
         }
         if(event.target.matches('[data-modifier-product-select]')){if(s.editor){event.target.value=s.modifierProduct?s.modifierProduct.id:'';s.notice='Save or close the open modifier editor before changing products.';render();return;}const id=event.target.value;if(id)loadModifierAssignments(id).catch(error=>{s.error=error.message||'Unable to load product modifiers.';render();});else{s.modifierProduct=null;s.modifierAssignments=[];s.modifierContextRevision=null;render();}return;}
-        const resumeInput=event.target.closest('[data-media-resume-upload]');
-        if(resumeInput){const file=resumeInput.files&&resumeInput.files[0],path=resumeInput.dataset.path;resumeInput.value='';if(file)resumePendingUpload(file,path).catch(()=>{});return;}
         const mediaInput=event.target.closest('[data-media-upload]');
         if(mediaInput){const file=mediaInput.files&&mediaInput.files[0],kind=mediaInput.dataset.kind,id=mediaInput.dataset.id;mediaInput.value='';if(file)uploadMedia(kind,id,file).catch(()=>{});return;}
         if(event.target.matches('[data-field="selection_mode"]')||event.target.name==='selection_mode'){

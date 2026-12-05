@@ -178,8 +178,10 @@ function catalogMediaOptions(){
   });
  }
  if(!S.catalogMediaRecoveryStore||S.catalogMediaRecoveryUser!==S.user.id){
+  let cleanupStorage=sessionStorage;
+  try{if(window.localStorage)cleanupStorage=window.localStorage;}catch{}
   S.catalogMediaRecoveryStore=factory.createRecoveryStore(
-   sessionStorage,C.sessionStorageKey+":catalog-media-pending",S.user.id
+   sessionStorage,C.sessionStorageKey+":catalog-media-pending",S.user.id,cleanupStorage
   );
   S.catalogMediaRecoveryUser=S.user.id;
  }
