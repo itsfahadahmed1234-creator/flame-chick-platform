@@ -450,3 +450,18 @@ test('product and deal artwork use published images and category-appropriate fal
 test("production customer Website does not ship a separate mock visual-review storefront", () => {
   assert.equal(existsSync(join(root, "visual-review/index.html")), false);
 });
+
+
+test("product customizer shrink-wraps its content and keeps mobile typography readable", () => {
+  assert.match(html, /\.fc-home-product-dialog\[open\]\{[\s\S]*?inset:50% auto auto 50%[\s\S]*?transform:translate\(-50%,-50%\)[\s\S]*?height:fit-content/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-home-dialog-content\{[\s\S]*?flex:0 1 auto[\s\S]*?overflow-y:auto/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-description\{[\s\S]*?font:500 14px\/1\.45/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-price strong\{[\s\S]*?23px/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-quantity-label\{[\s\S]*?14px/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-add\{[\s\S]*?min-height:52px[\s\S]*?16px/);
+  assert.match(order, /priceCaption\.textContent = 'Price'/);
+  assert.match(order, /var validationMessage = groups\.length \? document\.createElement\('p'\) : null/);
+  assert.match(order, /if \(validationMessage\) content\.appendChild\(validationMessage\)/);
+  assert.match(order, /Your selections are ready\./);
+  assert.doesNotMatch(order, /priceCaption\.textContent = 'Published price'/);
+});

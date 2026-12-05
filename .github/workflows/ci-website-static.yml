@@ -9,6 +9,7 @@ on:
       - work/website-remove-visual-review-page-2026-12-04
       - work/website-remove-private-draft-preview-2026-12-04
       - work/website-product-schedule-production-release
+      - fix/website-product-dialog-polish-2026-12-05
     paths:
       - "apps/flame-chick-website/**"
       - "supabase/functions/flame-chick-order-api/**"
