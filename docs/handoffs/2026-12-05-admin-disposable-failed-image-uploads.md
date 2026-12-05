@@ -44,7 +44,7 @@ The existing Admin app, authenticated Storage client, catalog command API, backu
 
 ## Verification and rollout state
 
-<badge color="success">Released to Admin Production</badge>
+**Released to Admin Production**
 
 - PR #39: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/39
 - Merge commit: `2748a2b6530857dbfd00f29640210384c39bfe84` on `cloudflare/admin-production`.
