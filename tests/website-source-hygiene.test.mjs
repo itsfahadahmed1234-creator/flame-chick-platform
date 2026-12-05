@@ -490,7 +490,7 @@ test("product customizer dialog removes viewport-sized empty space and restores 
   assert.match(order, /var validationMessage = groups\.length \? document\.createElement\('p'\) : null/);
   assert.match(order, /if \(validationMessage\) content\.appendChild\(validationMessage\)/);
   assert.doesNotMatch(order, /priceCaption\.textContent = 'Published price'/);
-  assert.doesNotMatch(order, /validationMessage\.textContent = validation && validation\.ok/);
+  assert.match(order, /if \(validationMessage\) \{[\s\S]*?validationMessage\.textContent = validation && validation\.ok/);
 });
 
 test("mobile product card Add actions use the full card width", () => {
