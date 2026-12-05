@@ -99,3 +99,13 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - Existing catalog data, product/deal prices, order payloads, checkout and other apps are unchanged.
 - Website static-check coverage is extended; visual browser verification and production deployment follow this review.
 - Detailed checkpoint: [5 December category navigation and Deals heading cleanup](2026-12-05-website-category-nav-scrollspy.md).
+
+
+## 5 December 2026 — Category navigation and Deals divider deployed
+
+- PR [#41](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/41) was merged to the Cloudflare Pages Website production branch at `808e3b761130ec4880aa9575eb3b46a04fe8112f`.
+- Website Static Checks run [47506947096](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47506947096) passed.
+- Cloudflare Pages Production deployment `f5b1b778-875b-4741-b2d3-71ad8b8de758` succeeded; all stages completed and the canonical Production pointer references it.
+- Customer Website: https://flamechick.pages.dev/
+- The blank untitled deal-collection header is suppressed; the sticky category strip follows the menu/Deals scroll position and centers the active category chip. Phone-browser visual acceptance still needs a forced refresh after deployment.
+- Detailed record: [5 December category navigation and Deals heading cleanup](2026-12-05-website-category-nav-scrollspy.md).
