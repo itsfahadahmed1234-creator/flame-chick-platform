@@ -88,3 +88,14 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - Website merge: `11fa656973549b978e5f8bfecde9755e7caa9042`; Cloudflare deployment: `15669382-a36e-4f07-a4a5-5dff0ea2e5ab`, all stages successful. Website CI run [46686396869](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46686396869) passed.
 - Full handoff: [2026-12-01 Website Admin draft preview release](2026-12-01-website-admin-draft-preview-production-release.md).
 - Pending: user sign-in/browser acceptance and checking one saved existing draft-field change via Refresh. No test data was created and nothing was published.
+
+
+## 5 December 2026 — Product customization dialog mobile polish
+
+- Source-only correction is on `fix/website-product-dialog-polish-2026-12-05`, based on `work/website-reliability-phase1-review` commit `98b37f20ba1839a46c855ea19e8d014baf6a3793`.
+- The product dialog's fixed viewport positioning and flex-growing content area are corrected so short product forms size to their actual content. Long option lists remain vertically scrollable within a bounded dialog.
+- Product-dialog typography is given a clearer hierarchy: larger product title, readable description, stronger price, more legible quantity controls and a more usable Add to cart action. The small-screen version is tuned separately.
+- The customer-facing price caption is now **Price**. Products with no modifier groups no longer display the redundant “Selections are ready” message; configurable products retain their accessible live status and validation.
+- Deal configurator, catalog data, prices, cart payloads, checkout behaviour and other applications are unchanged.
+- Regression assertions are added in `tests/website-source-hygiene.test.mjs`. CI/browser verification is pending. The feature branch is not deployed to the customer Production alias.
+- Detailed checkpoint: [5 December product customization dialog polish](2026-12-05-product-customizer-mobile-dialog-polish.md).
