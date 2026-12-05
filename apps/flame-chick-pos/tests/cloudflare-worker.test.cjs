@@ -24,7 +24,7 @@ test('public asset build includes only the approved POS browser assets', () => {
   assert.deepEqual(files.sort(), [
     'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg',
     'catalog-v3-adapter.js','catalog-v3-deal-view.js','catalog-v3.js',
-    'index.html','payment-collection.js','qz-printing.js',
+    'index.html','media-url.js','payment-collection.js','qz-printing.js',
     'qz/digital-certificate.txt','sync-v3.js'
   ].sort());
   assert.equal(files.some((file) => file.startsWith('api/') || file.startsWith('tests/')), false);
@@ -88,4 +88,15 @@ test('Wrangler config deploys the isolated Worker and routes only the signer thr
   assert.equal(config.assets.binding, 'ASSETS');
   assert.deepEqual(config.assets.run_worker_first, ['/api/qz/sign']);
   assert.equal(config.assets.directory, './dist');
+});
+
+
+test('browser build includes the brand favicon and shared image resolver integration', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/assets\/flame-chick-receipt-mark\.svg">/);
+  assert.match(html, /<img class="brand-logo" src="assets\/flame-chick-brand\.svg" alt="Flame Chick">/);
+  assert.match(html, /<script src="\.\/media-url\.js"><\/script>/);
+  assert.match(html, /function posPublicImageUrl\(path\)/);
+  assert.match(html, /const src=posPublicImageUrl\(imagePath\)/);
+  assert.match(html, /const url=posPublicImageUrl\(product\.imageCurrentPath\)/);
 });
