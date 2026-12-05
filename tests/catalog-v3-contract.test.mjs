@@ -374,12 +374,20 @@ test('rejects malformed, duplicate, or unresolved product schedule assignments',
   ));
 
   const duplicateId = createSnapshot();
-  duplicateId.productScheduleAssignments.push({
-    assignmentId: IDS.dealSchedule,
-    productId: IDS.product,
-    branchId: null,
-    scheduleSetId: IDS.schedule
-  });
+  duplicateId.productScheduleAssignments.push(
+    {
+      assignmentId: IDS.productSchedule,
+      productId: IDS.product,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    },
+    {
+      assignmentId: IDS.productSchedule,
+      productId: IDS.drinkProduct,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    }
+  );
   assert.ok(contract.validateSnapshot(duplicateId).errors.some(error =>
     error.path === 'productScheduleAssignments[1].assignmentId' && error.code === 'DUPLICATE_ID'
   ));
