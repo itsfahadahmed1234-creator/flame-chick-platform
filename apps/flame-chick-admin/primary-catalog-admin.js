@@ -899,6 +899,10 @@
         throw Error('The exact draft revision for this image save is unavailable. The uploaded image was retained and not linked.');
       pending.stage='linking';writePendingMedia(pending);render();
       let result;
+      // Set this only after the fail-closed marker is durably persisted and
+      // immediately before dispatching the catalog command. A local persistence
+      // failure before this line is still a Storage-only failure and is disposable.
+      pending.catalogWriteStarted=true;
       try{result=await write(pending.action,pending.payload,{
         requestId:pending.catalog_request_id,
         expectedRevision:pending.catalog_expected_revision
@@ -950,8 +954,9 @@
           let saved=null;
           try{saved=syncPendingMedia().find(item=>item.path===pending.path)||null;}catch{}
           const state=saved||pending;
+          const catalogWriteStarted=pending.catalogWriteStarted===true;
           if(STORAGE_ONLY_MEDIA_STAGES.includes(state.stage)||
-             (state.stage==='linking'&&definiteMediaRejection(error))){
+             (state.stage==='linking'&&(!catalogWriteStarted||definiteMediaRejection(error)))){
             await releaseFailedStorageOnlyAttempt(state,error);
           }else{
             try{syncPendingMedia();}catch{}
