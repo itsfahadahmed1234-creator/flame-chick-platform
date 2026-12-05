@@ -11,6 +11,7 @@
 5. Clicking the dimmed transparent area outside either modal should close it.
 6. The deal popup label "Current estimate for 1 deal(s)" is unnecessary for the current fixed/included pricing and should use plain wording.
 7. Included components in deal configuration should stand out using the Flame Chick theme.
+8. Product-popup header should be contextual: avoid saying “Customize product” for products with no customizable choices.
 
 The separate navigation/empty Deals-divider change has already been released. This feature branch starts from the latest production Website source, including that category navigation fix.
 
@@ -19,6 +20,7 @@ The separate navigation/empty Deals-divider change has already been released. Th
 - Product modal now sizes to its actual content, with a bounded maximum height and an inner scroll area for genuinely long forms.
 - Product modal title, description, price, quantity, and primary action use a stronger mobile type hierarchy. The customer-facing price label is **Price**.
 - Products with no custom options no longer show the redundant "Selections are ready" status line. Configurable products retain accessible status/validation.
+- Product-popup header now reflects the actual state: **Choose an option** before a required variant selection, **Customize product** only when modifier groups exist, and **Product details** when no customization is available. The generic fallback description that incorrectly promised customization is omitted when no product description is published.
 - Mobile product-card Add buttons fill the card's available width and have a more usable touch height.
 - The deal dialog header aligns the Close button to the upper-right.
 - Clicking only the actual backdrop area outside the modal rectangle closes the product/deal dialog. Clicks within blank content areas or on controls do not trigger backdrop close.
