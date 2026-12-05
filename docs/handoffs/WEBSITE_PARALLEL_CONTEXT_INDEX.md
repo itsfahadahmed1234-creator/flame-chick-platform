@@ -109,3 +109,11 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - Customer Website: https://flamechick.pages.dev/
 - The blank untitled deal-collection header is suppressed; the sticky category strip follows the menu/Deals scroll position and centers the active category chip. Phone-browser visual acceptance still needs a forced refresh after deployment.
 - Detailed record: [5 December category navigation and Deals heading cleanup](2026-12-05-website-category-nav-scrollspy.md).
+
+
+## 5 December 2026 — Product card and product/deal dialog corrections (pending combined release)
+
+- Current Website UI change batch is staged on `fix/website-product-and-dialog-polish-bundle-2026-12-05`, based on production source `f51ba0e23ebff8434208ed85425827a909522323`.
+- Scope includes the product-popup empty-space/typography fix, full-width mobile Add buttons, top-right deal-popup Close, close-on-backdrop for product and deal dialogs, plain **Deal total** wording, and theme-aligned gold Included badges for included deal components.
+- No deployment is made yet. The owner asked to collect remaining Website changes and deploy them together in one release. Do not merge/release until the owner confirms the requested change list is complete.
+- Detailed checkpoint: [Website Product Cards and Dialog Polish — 5 December 2026](2026-12-05-website-product-and-dialog-polish.md).

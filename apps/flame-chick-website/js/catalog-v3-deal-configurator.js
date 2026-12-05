@@ -650,14 +650,20 @@
               var optionLabel = group.options.length === 1
                 ? group.name : productOptionLabel(group, option);
               var fixedGroup = isFixedGroup(group);
-              var priceLabel = option.pricingTreatment === 'INCLUDED'
-                ? 'Included'
+              var isIncluded = option.pricingTreatment === 'INCLUDED';
+              var priceLabel = isIncluded
+                ? ''
                 : (option.pricingTreatment === 'SURCHARGE'
                   ? '+' + formatAmount(option.surchargeMinor, viewModel.currencyCode, options.formatMoney)
                   : '+' + formatAmount(option.standalonePriceMinor, viewModel.currencyCode, options.formatMoney));
               var optionRow = makeElement(doc, 'div', 'fc-deal-component-option');
-              var copy = makeElement(doc, 'span', 'fc-deal-component-label',
-                optionLabel + ' · ' + priceLabel);
+              if (isIncluded) optionRow.classList.add('is-included');
+              var copy = makeElement(doc, 'span', 'fc-deal-component-label', optionLabel);
+              if (isIncluded) {
+                copy.appendChild(makeElement(doc, 'span', 'fc-deal-included-badge', 'Included'));
+              } else {
+                copy.appendChild(makeElement(doc, 'span', 'fc-deal-component-price', priceLabel));
+              }
               optionRow.appendChild(copy);
 
               var current = selectedCount(group, option);
@@ -765,7 +771,7 @@
         }
 
         var totalRow = makeElement(doc, 'div', 'fc-deal-price-row is-total');
-        totalRow.appendChild(makeElement(doc, 'span', '', priceEstimate.complete ? ('Total for ' + priceEstimate.dealQuantity + ' deal(s)') : ('Current estimate for ' + priceEstimate.dealQuantity + ' deal(s)')));
+        totalRow.appendChild(makeElement(doc, 'span', '', 'Deal total'));
         totalRow.appendChild(makeElement(doc, 'strong', '', formatAmount(
           priceEstimate.totalMinor, viewModel.currencyCode, options.formatMoney
         )));

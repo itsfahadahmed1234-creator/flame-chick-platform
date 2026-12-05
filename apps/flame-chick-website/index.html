@@ -2586,6 +2586,174 @@ body.fc-catalog-dialog-open .ana-sticky{
 }
 .cats-in .chip{scroll-snap-align:center}
 
+
+/* Product customizer: fit short content and restore a calm, readable hierarchy. */
+.fc-home-product-dialog[open]{
+  inset:50% auto auto 50%;
+  transform:translate(-50%,-50%);
+  height:fit-content;
+  max-height:min(78vh,680px);
+  max-height:min(78dvh,680px);
+}
+.fc-home-product-dialog .fc-home-dialog-head{min-height:52px;padding:10px 16px}
+.fc-home-product-dialog .fc-home-dialog-head .fc-home-kicker{
+  font-size:13px;
+  font-weight:800;
+  letter-spacing:.14em;
+}
+.fc-home-product-dialog .fc-home-dialog-head .fc-home-close{
+  min-height:38px;
+  padding:6px 13px;
+  font-size:14px;
+}
+.fc-home-product-dialog .fc-home-dialog-content{
+  flex:0 1 auto;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  padding:16px 18px 18px;
+}
+.fc-home-product-dialog .fc-home-dialog-content h2{
+  margin:0;
+  font:800 24px/1.1 var(--f-ui);
+  letter-spacing:.005em;
+}
+.fc-home-product-dialog .fc-product-popup-top{
+  grid-template-columns:84px minmax(0,1fr);
+  gap:13px;
+}
+.fc-home-product-dialog .fc-product-popup-art{
+  width:84px;
+  height:84px;
+  border-radius:14px;
+}
+.fc-home-product-dialog .fc-product-popup-intro{gap:6px}
+.fc-home-product-dialog .fc-product-popup-description{
+  display:block;
+  overflow:visible;
+  -webkit-line-clamp:unset;
+  -webkit-box-orient:initial;
+  color:var(--muted);
+  font:500 14px/1.45 var(--f-body);
+}
+.fc-home-product-dialog .fc-product-popup-price{
+  margin-top:13px;
+  padding:10px 13px;
+}
+.fc-home-product-dialog .fc-product-popup-price span{
+  font:700 12px/1.2 var(--f-ui);
+  letter-spacing:.04em;
+}
+.fc-home-product-dialog .fc-product-popup-price strong{
+  font:700 23px/1.1 var(--f-display);
+}
+.fc-home-product-dialog .fc-product-popup-quantity-row{
+  min-height:56px;
+  margin-top:11px;
+  padding:8px 11px;
+}
+.fc-home-product-dialog .fc-product-popup-quantity-label{
+  font:800 14px/1.2 var(--f-ui);
+  letter-spacing:.02em;
+}
+.fc-home-product-dialog .fc-product-popup-stepper{gap:10px}
+.fc-home-product-dialog .fc-product-popup-step{
+  width:40px;
+  height:40px;
+  border-radius:10px;
+  font-size:21px;
+}
+.fc-home-product-dialog .fc-product-popup-quantity-value{
+  min-width:24px;
+  font-size:18px;
+}
+.fc-home-product-dialog .fc-product-popup-prompt{
+  margin:9px 0 0;
+  font:500 13px/1.4 var(--f-body);
+}
+.fc-home-product-dialog .fc-product-popup-add{
+  min-height:52px;
+  margin-top:12px;
+  padding:12px 16px;
+  border-radius:12px;
+  font:800 16px/1.2 var(--f-ui);
+}
+@media(max-width:520px){
+  .fc-home-product-dialog .fc-home-dialog-content{padding:15px 16px 17px}
+  .fc-home-product-dialog .fc-home-dialog-head{min-height:48px;padding:8px 13px}
+}
+@media(max-width:380px){
+  .fc-home-product-dialog .fc-home-dialog-content{padding:13px 14px 15px}
+  .fc-home-product-dialog .fc-product-popup-top{
+    grid-template-columns:72px minmax(0,1fr);
+    gap:10px;
+  }
+  .fc-home-product-dialog .fc-product-popup-art{width:72px;height:72px}
+  .fc-home-product-dialog .fc-home-dialog-content h2{font-size:21px}
+  .fc-home-product-dialog .fc-product-popup-description{font-size:13px}
+}
+
+/* Product card Add actions span the available card width on mobile. */
+@media(max-width:699px){
+  .fc-home-product-card .foot{
+    align-items:stretch;
+    flex-direction:column;
+    gap:8px;
+  }
+  .fc-home-product-card .price{width:100%}
+  .fc-home-product-card .add{
+    display:flex;
+    width:100%;
+    min-height:44px;
+    align-items:center;
+    justify-content:center;
+    padding:0 14px;
+    border-radius:999px;
+    font-size:14px;
+  }
+}
+
+/* The deal modal has one action in its header: align Close to the upper-right. */
+.fc-home-deal-dialog .fc-home-dialog-head{justify-content:flex-end}
+
+/* Make no-extra-cost deal components instantly recognisable with Flame Chick gold. */
+.fc-home-deal-dialog .fc-deal-component-option.is-included{
+  margin:4px 0;
+  padding:8px 9px;
+  border:1px solid rgba(202,157,42,.55);
+  border-radius:10px;
+  background:linear-gradient(105deg,#fff6d9 0%,#fffdf6 100%);
+}
+.fc-home-deal-dialog .fc-deal-component-option.is-included .fc-deal-component-label{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  color:#32151a;
+  font-weight:700;
+  font-size:12px;
+}
+.fc-home-deal-dialog .fc-deal-included-badge{
+  display:inline-flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:center;
+  min-height:22px;
+  padding:3px 9px;
+  border:1px solid rgba(148,101,10,.35);
+  border-radius:999px;
+  background:var(--gold);
+  color:#4b2608;
+  font:900 10px/1 var(--f-ui);
+  letter-spacing:.06em;
+  text-transform:uppercase;
+}
+.fc-home-deal-dialog .fc-deal-component-price{
+  flex:0 0 auto;
+  color:var(--red);
+  font:800 11px/1.2 var(--f-ui);
+}
+
 </style>
 <script src="js/catalog-v3.js"></script>
 <script src="js/catalog-v3-client.js"></script>

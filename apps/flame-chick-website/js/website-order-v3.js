@@ -1101,7 +1101,7 @@
       }
 
       var priceRow = document.createElement('div'); priceRow.className = 'fc-product-popup-price';
-      var priceCaption = document.createElement('span'); priceCaption.textContent = 'Published price';
+      var priceCaption = document.createElement('span'); priceCaption.textContent = 'Price';
       var priceValue = document.createElement('strong');
       priceValue.textContent = variant ? cardPrice(variant.priceMinor) : 'Choose an option';
       priceRow.append(priceCaption, priceValue); content.appendChild(priceRow);
@@ -1195,14 +1195,20 @@
       quantityControl.append(quantityMinus, quantityValue, quantityPlus);
       quantityField.append(quantityLabel, quantityControl);
       content.appendChild(quantityField);
-      var validationMessage = document.createElement('p'); validationMessage.className = 'fc-product-popup-prompt';
-      validationMessage.setAttribute('role', 'status'); validationMessage.setAttribute('aria-live', 'polite');
+      var validationMessage = groups.length ? document.createElement('p') : null;
+      if (validationMessage) {
+        validationMessage.className = 'fc-product-popup-prompt';
+        validationMessage.setAttribute('role', 'status');
+        validationMessage.setAttribute('aria-live', 'polite');
+      }
       var add = document.createElement('button'); add.type = 'button';
       add.className = 'fc-product-popup-add'; add.textContent = 'Add to cart';
       add.addEventListener('click', function () {
         var validation = root.FlameChickCatalogV3DealView.validateModifierSelections(groups, selections);
         if (!validation || validation.ok !== true) {
-          validationMessage.textContent = validation?.message || 'Complete the required options.';
+          var validationText = validation?.message || 'Complete the required options.';
+          if (validationMessage) validationMessage.textContent = validationText;
+          else status(validationText, 'error');
           return;
         }
         var qty = quantity;
@@ -1219,13 +1225,16 @@
         animateCartAdded();
         status(product.name + ' added to your cart.');
       });
-      content.append(validationMessage, add);
+      if (validationMessage) content.appendChild(validationMessage);
+      content.appendChild(add);
 
       function updateAddState() {
         var validation = root.FlameChickCatalogV3DealView.validateModifierSelections(groups, selections);
         add.disabled = !validation || validation.ok !== true || !canEdit();
-        validationMessage.textContent = validation && validation.ok
-          ? 'Selections are ready.' : (validation?.message || 'Complete the required options.');
+        if (validationMessage) {
+          validationMessage.textContent = validation && validation.ok
+            ? 'Your selections are ready.' : (validation?.message || 'Complete the required options.');
+        }
       }
       updateAddState();
     }
@@ -1611,10 +1620,23 @@
     }
   }
 
+  function bindDialogBackdropClose(dialog) {
+    if (!dialog) return;
+    dialog.addEventListener('click', function (event) {
+      if (event.target !== dialog || !dialog.open) return;
+      var rect = dialog.getBoundingClientRect();
+      var clickedOutside = event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom;
+      if (clickedOutside) dialog.close();
+    });
+  }
+
   function bindEvents() {
 
     $('product-dialog').addEventListener('close', syncCatalogDialogState);
     $('deal-dialog').addEventListener('close', syncCatalogDialogState);
+    bindDialogBackdropClose($('product-dialog'));
+    bindDialogBackdropClose($('deal-dialog'));
     $('close-product-dialog').addEventListener('click', function () { $('product-dialog').close(); });
     $('close-deal-dialog').addEventListener('click', function () { $('deal-dialog').close(); });
     $('place-order').addEventListener('click', function () { submitOrder(false); });

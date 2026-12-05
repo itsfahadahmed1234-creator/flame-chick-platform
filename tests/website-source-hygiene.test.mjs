@@ -18,6 +18,7 @@ const activeFiles = [
 const source = Object.fromEntries(activeFiles.map((file) => [file, readFileSync(join(root, file), "utf8")]));
 const html = source["index.html"];
 const order = source["js/website-order-v3.js"];
+const dealConfigurator = source["js/catalog-v3-deal-configurator.js"];
 
 test("active storefront is Flame Chick branded and contains no retired brand/config identifiers", () => {
   const runtimeFiles = Object.entries(source).filter(([file]) => file !== "index.html").map(([, content]) => content);
@@ -476,4 +477,50 @@ test("untitled deal collections do not render an empty decorative heading or div
   assert.match(renderer, /var collectionTitle = String\(collection\.title \|\| ''\)\.trim\(\)/);
   assert.match(renderer, /if \(collectionTitle\) \{/);
   assert.match(renderer, /heading\.append\(headingText, line\); section\.appendChild\(heading\)/);
+});
+
+
+test("product customizer dialog removes viewport-sized empty space and restores readable mobile hierarchy", () => {
+  assert.match(html, /\.fc-home-product-dialog\[open\]\{[\s\S]*?inset:50% auto auto 50%[\s\S]*?transform:translate\(-50%,-50%\)[\s\S]*?height:fit-content/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-home-dialog-content\{[\s\S]*?flex:0 1 auto[\s\S]*?overflow-y:auto/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-description\{[\s\S]*?font:500 14px\/1\.45/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-price strong\{[\s\S]*?23px/);
+  assert.match(html, /\.fc-home-product-dialog \.fc-product-popup-add\{[\s\S]*?min-height:52px/);
+  assert.match(order, /priceCaption\.textContent = 'Price'/);
+  assert.match(order, /var validationMessage = groups\.length \? document\.createElement\('p'\) : null/);
+  assert.match(order, /if \(validationMessage\) content\.appendChild\(validationMessage\)/);
+  assert.doesNotMatch(order, /priceCaption\.textContent = 'Published price'/);
+  assert.doesNotMatch(order, /validationMessage\.textContent = validation && validation\.ok/);
+});
+
+test("mobile product card Add actions use the full card width", () => {
+  assert.match(html, /@media\(max-width:699px\)\{[\s\S]*?\.fc-home-product-card \.foot\{[\s\S]*?flex-direction:column/);
+  assert.match(html, /\.fc-home-product-card \.add\{[\s\S]*?width:100%[\s\S]*?min-height:44px/);
+});
+
+test("product and deal dialogs close when the dimmed area outside the dialog is clicked", () => {
+  assert.match(order, /function bindDialogBackdropClose\(dialog\)/);
+  assert.match(order, /event\.target !== dialog \|\| !dialog\.open/);
+  assert.match(order, /event\.clientX < rect\.left \|\| event\.clientX > rect\.right/);
+  assert.match(order, /if \(clickedOutside\) dialog\.close\(\)/);
+  assert.match(order, /bindDialogBackdropClose\(\$\('product-dialog'\)\)/);
+  assert.match(order, /bindDialogBackdropClose\(\$\('deal-dialog'\)\)/);
+});
+
+test("deal popup Close control is right-aligned at the top", () => {
+  assert.match(html, /\.fc-home-deal-dialog \.fc-home-dialog-head\{justify-content:flex-end\}/);
+});
+
+test("deal totals use plain customer wording instead of current estimate language", () => {
+  assert.match(dealConfigurator, /makeElement\(doc, 'span', '', 'Deal total'\)/);
+  assert.doesNotMatch(dealConfigurator, /Current estimate for /);
+});
+
+test("included deal components are separated into theme-aligned badges", () => {
+  assert.match(dealConfigurator, /var isIncluded = option\.pricingTreatment === 'INCLUDED'/);
+  assert.match(dealConfigurator, /fc-deal-included-badge/);
+  assert.match(dealConfigurator, /optionRow\.classList\.add\('is-included'\)/);
+  assert.match(html, /\.fc-home-deal-dialog \.fc-deal-component-option\.is-included/);
+  assert.match(html, /\.fc-home-deal-dialog \.fc-deal-included-badge/);
+  assert.match(html, /background:var\(--gold\)/);
 });
