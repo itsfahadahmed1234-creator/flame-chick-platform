@@ -1,5 +1,24 @@
 # Production Customer Website ↔ Admin Catalog Integration and Image Workflow
 
+## Latest image uploader decision — 2026-12-05
+
+The user explicitly approved a simpler failure policy: failed Storage-only uploads are disposable attempts. They must not permanently reserve a product/category/deal image slot, require Continue/reconciliation, or require the same original file. Admin should be able to pick a different image immediately and start a fresh upload at a new unique Storage path.
+
+Implementation is being prepared on `work/admin-disposable-failed-image-uploads-2026-12-05`, based on `cloudflare/admin-production`. See `docs/handoffs/2026-12-05-admin-disposable-failed-image-uploads.md`.
+
+The proposed implementation:
+- Automatically attempts deletion of the failed attempt's exact unique Storage path after rejection, timeout, failed verification or size/MIME mismatch. Existing catalog current/backup objects are never targeted.
+- Releases the active image attempt and removes it from the visible recovery queue. Fresh upload creates a new UUID path; the old exact-file retry control is retired.
+- If deletion cannot be confirmed, records the exact path in a hidden per-user cleanup queue, preferably in localStorage with sessionStorage fallback. The Admin silently retries deletion without occupying an image slot and resumes cleanup when Menu is opened again.
+- Silently retires legacy Storage-only recovery records from the earlier uploader version.
+- Retains visible verification only for `linking` and `committed_unverified`, where a catalog metadata command may already have succeeded. That image must not be deleted/replaced until its exact catalog reference is checked.
+- Keeps the existing secure Storage JWT, image fingerprint/MIME/signature/size validation, revisioned Admin commands, backup/restore behavior and automatic publication flow.
+
+**Status: implementation in review, not merged or deployed.** Run the Admin Static Checks workflow and review the PR before merging. No Production Storage object, catalog row, customer record, order, publication pointer, Supabase migration/Edge Function or Cloudflare production deployment has been changed by this implementation.
+
+A browser cannot guarantee object deletion while it is offline, closed or rejected by Storage. In that case the hidden cleanup task persists and resumes later; it must not become a user-facing reconciliation requirement for ordinary failed uploads. Never delete an image whose catalog metadata write outcome is uncertain.
+
+
 **Date:** 2026-12-04  
 **Controlling user direction:** The customer target is the actual production Website, `https://flamechick.pages.dev/`. The user does **not** want any separate Website, preview deployment, catalog-preview page or Admin draft-preview page. Both catalog preview pages, the remaining mock visual-review storefront, and the Admin top-bar shortcut have been removed from the respective Production source branches and successfully deployed. The objective is for Admin catalog changes to appear on this existing production customer Website.
 
@@ -116,7 +135,7 @@ The user then clarified that a single failed image must not prevent other images
 - When a delayed Storage upload is finally linked, the image metadata payload is rebuilt from the latest catalog item record before the authenticated revisioned command is sent. This prevents unrelated edits made while an upload was waiting from being overwritten by stale data.
 - Storage-only pending states (`uploading`, `uploaded`, `cleanup_required`, and already `published`) do not globally lock other catalog work. The strict global Save guard is retained only for `linking` or `committed_unverified`, where a metadata command may already have reached the database and must be reconciled without duplicate requests.
 - The original upload's Storage state is still unknown. No successful Storage metadata check, catalog image read-back, or publication receipt has been established for this image. Do not mark image acceptance complete until the user retries and the Admin verifies each step.
-- The user should hard-refresh `https://flamechickadmin.pages.dev/` (Ctrl+F5), open Menu, and retry the existing pending record with the exact original file. Other items should remain usable at the same time. Do not clear browser sessionStorage or delete Storage objects manually.
+- The earlier retry-with-original-file instruction is superseded by the 2026-12-05 disposable-failure policy above. Once that implementation is released, opening Menu will silently retire legacy Storage-only pending records and schedule cleanup; the user can then choose any fresh image normally. Do not clear browser sessionStorage or delete Storage objects manually.
 
 PR #38 merged at `28233ff182e3bc25fcc012b731a05631135037b2`; static-check run `47376305680` passed 225/225 tests; Cloudflare Pages deployment `b8f68979-2410-4607-82aa-7d7efffedc6b` completed successfully from that exact merge commit. The change did not modify Supabase schema, catalog rows, publication pointers, Storage objects, orders, customers or Edge Functions.
 Production read-only inspection on 2026-12-04 confirmed the existing migrations `20261127090849_flame_chick_catalog_product_media_v1` and `20261128092721_flame_chick_category_deal_media_v1` were applied and the `flame-chick-media` bucket/policies existed. No Storage object was uploaded/deleted in this task.
@@ -143,8 +162,8 @@ Do not invent or upload placeholders, change production menu records, publish im
 
 ## Remaining production integration / acceptance sequence
 
-1. User hard-refreshes `https://flamechickadmin.pages.dev/` (Ctrl+F5), opens Menu, and retries the existing pending Product upload using the exact original image file. Confirm another product can be edited/saved and another item can start an upload while this Storage-only retry remains pending.
-2. Verify the retried image at its original reserved Storage path (existence, exact size and MIME), then verify authenticated catalog metadata read-back and the exact auto-publication receipt. If it fails again, preserve the recovery record and capture the visible error/status; do not clear sessionStorage or delete objects manually.
+1. Release the 2026-12-05 disposable-failure uploader correction after CI and PR review. Then the user hard-refreshes `https://flamechickadmin.pages.dev/` (Ctrl+F5), opens Menu, and selects a fresh image; the old Storage-only pending operation should be retired automatically without manual reconciliation.
+2. Verify the new image at its newly reserved Storage path (existence, exact size and MIME), then verify authenticated catalog metadata read-back and the exact auto-publication receipt. If a fresh upload fails, Admin should automatically clean its exact path and immediately accept another image; only uncertain catalog metadata writes remain visible for verification.
 3. Complete actual Product image upload/replace/restore/remove acceptance and confirm the production Website `https://flamechick.pages.dev/` renders the current published path while retaining backup objects.
 4. Repeat image acceptance for Deals and Categories as appropriate.
 5. Continue the user's customer Website UI tasks against `work/website-reliability-phase1-review` and validate on the single real production customer Website.
