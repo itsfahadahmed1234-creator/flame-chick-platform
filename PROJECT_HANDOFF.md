@@ -5844,3 +5844,7 @@ No database migrations or writes, Storage changes, order/payment/rider changes, 
 
 Detailed record: `docs/handoffs/2026-12-05-pos-product-schedule-catalog-fix.md`. The user's already-open browser tab predates v21; hard-refresh the live POS (`Ctrl+Shift+R`) and verify that publication #47 refreshes and its 20 published product images load. Five products have no published image and will retain the existing placeholder. No test order is required.
 
+
+## CURRENT POS FOLLOW-UP — productKind V3 catalog compatibility (2026-12-05)
+
+POS v21 serves the corrected `productScheduleAssignments` contract, but a further live-catalog validation failure was discovered: each published product row includes the required database-backed `productKind` field. Read-only verification confirmed its exact 10-value enum and that the current 25 products use `STANDARD`; the current image Storage URL test returned HTTP 200 / image/png. A narrow follow-up contract/test correction is prepared on `fix/pos-product-kind-catalog-contract-2026-12-05`. It updates the POS, Website and Order API contract copies consistently plus fixture/regression tests. No production deployment or Supabase write has been performed for this follow-up. See `docs/handoffs/2026-12-05-pos-product-kind-catalog-compatibility.md`. Deploy only after CI and explicit user release approval.
