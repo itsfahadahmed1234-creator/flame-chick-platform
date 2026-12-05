@@ -45,7 +45,10 @@ function mockClient(options={}){
     if(request.method==='POST'&&url.includes('/storage/v1/object/')){
       postCount++;
       const path=decodeURIComponent(url.split('/storage/v1/object/flame-chick-media/')[1]||'');
-      if(options.rejectUpload)return fakeResponse({message:'upload rejected'},options.rejectUpload);
+      if(options.rejectUpload){
+        if(options.storeBeforeReject)objects.set(path,{size:request.body.size,mimeType:request.headers['Content-Type']});
+        return fakeResponse({message:'upload rejected'},options.rejectUpload);
+      }
       if(options.ambiguousUpload){
         objects.set(path,{size:request.body.size,mimeType:request.headers['Content-Type']});
         throw new Error('connection reset after upload');
@@ -195,6 +198,37 @@ test('a failed attempt releases the product so a fresh image uses a new Storage 
   assert.equal(replacement.path,'products/'+ENTITY_ID+'/'+nextUuid+'.jpg');
   assert.notEqual(replacement.path,originalPath);
   assert.equal(mock.objects.size,1);
+});
+
+test('an object accepted just before a rejected upload response is deleted by exact-path cleanup',async()=>{
+  const mock=mockClient({rejectUpload:413,storeBeforeReject:true});
+  await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x12])),error=>{
+    assert.equal(error.cleanupComplete,true);
+    assert.match(error.cleanupPath,/^products\\//);
+    return true;
+  });
+  assert.equal(mock.objects.size,0);
+  assert.equal(mock.calls.filter(call=>call.method==='DELETE').length,1);
+});
+
+test('when Storage rejects cleanup, its orphan path is kept in the hidden queue, not the active image queue',async()=>{
+  const mock=mockClient({rejectUpload:413,storeBeforeReject:true,rejectDelete:503});
+  const path='products/'+ENTITY_ID+'/'+UUID+'.jpg';
+  await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x13])),error=>{
+    assert.equal(error.cleanupComplete,false);
+    return true;
+  });
+  assert.equal(mock.objects.has(path),true);
+  const session=memoryStorage(),local=memoryStorage();
+  const store=media.createRecoveryStore(session,'pending-media',USER_ID,local);
+  store.scheduleCleanup(path,1200);
+  assert.deepEqual(store.readAll(),[]);
+  assert.deepEqual(store.readCleanup(),[{path,retry_at:1200}]);
+  mock.options.rejectDelete=0;
+  await mock.client.remove(path);
+  store.clearCleanup(path);
+  assert.equal(mock.objects.has(path),false);
+  assert.deepEqual(store.readCleanup(),[]);
 });
 
 test('failed cleanup has a validated independent queue, not an active image reservation',async()=>{
