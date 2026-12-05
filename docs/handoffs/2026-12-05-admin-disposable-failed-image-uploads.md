@@ -15,7 +15,7 @@ The existing Admin app, authenticated Storage client, catalog command API, backu
 - Production Admin alias remains `https://flamechickadmin.pages.dev/`.
 - Production customer Website remains `https://flamechick.pages.dev/`.
 
-## Intended behavior implemented for review
+## Released behavior
 
 1. Each upload attempt continues to use a newly generated UUID Storage path with `x-upsert=false`.
 2. The Storage client verifies the exact object metadata. If the upload request is rejected, times out, returns an unverifiable object, or the uploaded object fails size/MIME verification, the client attempts to delete only that attempt's new path. It never deletes the current catalog image or backup.
@@ -44,8 +44,16 @@ The existing Admin app, authenticated Storage client, catalog command API, backu
 
 ## Verification and rollout state
 
-**Implementation is in review; not merged or deployed.** The next release gate is the Admin Static Checks workflow on the pull request, including the new tests for rejected uploads, cleanup attempts, hidden retry-queue storage, and repeated fresh uploads. Review the generated PR diff and workflow outcome before merging.
+<badge color="success">Released to Admin Production</badge>
 
-No Production Storage object, catalog row, customer record, order, publication pointer, Edge Function, migration, or Cloudflare production deployment was changed by this implementation. Do not use Supabase Logs Explorer or any log-query/Log Ingestion path.
+- PR #39: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/39
+- Merge commit: `2748a2b6530857dbfd00f29640210384c39bfe84` on `cloudflare/admin-production`.
+- Admin Static Checks run `47494986935`: **230 passed, 0 failed**. Post-merge push run `47495031605` completed successfully.
+- Cloudflare Pages project `flamechickadmin` deployment `0fd624c7-4c57-4f26-a33c-bb0eb0fa6b32` deployed the exact merge commit. Queued, initialize, clone, build and deploy stages all succeeded.
+- Production Admin alias: `https://flamechickadmin.pages.dev/`.
 
-After CI passes and the PR is reviewed, merge only into `cloudflare/admin-production` and verify the exact successful Cloudflare Pages production deployment SHA. Then hard-refresh the existing Admin alias and perform user-authorized browser acceptance with an approved image. A real Storage upload/delete must not be performed as synthetic QA.
+No Production Storage object, catalog row, customer record, order, publication pointer, Edge Function or migration was changed by this code release. No real upload/delete browser acceptance test has been run. Do not use Supabase Logs Explorer or any log-query/Log Ingestion path.
+
+**Next acceptance:** hard-refresh the existing Admin alias (Ctrl+F5), open Menu, then choose a fresh approved image. Legacy Storage-only pending records should retire automatically. Verify the new image's exact Storage metadata, authenticated catalog read-back and exact-revision auto-publication receipt. A real Storage upload/delete test must use a user-approved image, not a synthetic placeholder.
+
+If cleanup cannot be completed because the network or Storage is unavailable, the hidden exact-path cleanup task retries later; it is not a user-facing slot reservation. Uncertain catalog metadata writes remain protected and must be verified before deleting/replacing their image.
