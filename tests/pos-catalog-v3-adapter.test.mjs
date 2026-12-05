@@ -59,6 +59,23 @@ test('projects published V3 products and category IDs without legacy IDs', () =>
   assert.equal(result.menu.some(row => row.LegacyProductID || row.LegacyVariantID), false);
 });
 
+
+test('accepts published product schedule assignments without changing the POS product projection', () => {
+  const snapshot = createSnapshot();
+  snapshot.productScheduleAssignments.push({
+    assignmentId: '17000000-0000-4000-8000-000000000001',
+    productId: IDS.product,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  });
+
+  const result = adapt(snapshot);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.menu.length, 2);
+  assert.equal(result.menu.some(row => row.ProductID === IDS.product), true);
+  assert.equal(result.deals.length, 1);
+});
+
 test('uses branch availability and only exposes sellable priced variants', () => {
   const snapshot = createSnapshot();
   snapshot.branchVariantAvailability.push({
@@ -159,9 +176,12 @@ test('POS visual refinement styles product cards consistently and colours the br
 test('POS catalog projection preserves published product image metadata from the shared Supabase media bucket', () => {
   const adapter = readFileSync('apps/flame-chick-pos/catalog-v3-adapter.js', 'utf8');
   const html = readFileSync('apps/flame-chick-pos/index.html', 'utf8');
+  const media = readFileSync('apps/flame-chick-pos/media-url.js', 'utf8');
   assert.match(adapter, /ImageCurrentPath: product\.imagePublished === true \? String\(product\.imageCurrentPath \|\| ''\) : ''/);
   assert.match(adapter, /ImagePublished: product\.imagePublished === true/);
-  assert.match(html, /storage\/v1\/object\/public\/flame-chick-media/);
+  assert.match(html, /FlameChickPosMedia\?\.getPublicUrl/);
+  assert.match(media, /storage\/v1\/object\/public\/'\s*\+\s*encodeURIComponent\(bucket\)/);
+  assert.match(media, /ALLOWED_ROOTS = new Set\(\['products', 'categories', 'deals', 'images'\]\)/);
 });
 
 test('POS deal picker displays fixed quantities as included summaries and uses cards for selectable components', () => {

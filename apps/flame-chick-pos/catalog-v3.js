@@ -23,7 +23,7 @@
     'modifierGroups', 'modifiers', 'modifierGroupAssignments', 'modifierPriceRules',
     'drinkOptions', 'dealCollections', 'deals', 'dealVariants',
     'dealComponentGroups', 'dealComponentOptions', 'dealVariantComponentOptions',
-    'scheduleSets', 'dealScheduleAssignments', 'branchProductAvailability',
+    'scheduleSets', 'dealScheduleAssignments', 'productScheduleAssignments', 'branchProductAvailability',
     'branchVariantAvailability', 'branchDealAvailability', 'deliveryAreas',
     'promotions', 'versionId', 'publicationId', 'publicationNumber',
     'draftRevision', 'pricingEngineVersion', 'snapshotSha256'
@@ -230,6 +230,9 @@
     dealScheduleAssignments: {
       assignmentId: 'uuid', dealId: 'uuid', branchId: 'nullableUuid', scheduleSetId: 'uuid'
     },
+    productScheduleAssignments: {
+      assignmentId: 'uuid', productId: 'uuid', branchId: 'nullableUuid', scheduleSetId: 'uuid'
+    },
     branchProductAvailability: {
       branchId: 'uuid', productId: 'uuid', isAvailable: 'boolean'
     },
@@ -246,7 +249,7 @@
     'modifierGroups', 'modifiers', 'modifierGroupAssignments', 'modifierPriceRules',
     'drinkOptions', 'dealCollections', 'deals', 'dealVariants', 'dealComponentGroups',
     'dealComponentOptions', 'dealVariantComponentOptions', 'scheduleSets',
-    'dealScheduleAssignments', 'branchProductAvailability',
+    'dealScheduleAssignments', 'productScheduleAssignments', 'branchProductAvailability',
     'branchVariantAvailability', 'branchDealAvailability', 'deliveryAreas', 'promotions'
   ];
 
@@ -579,6 +582,25 @@
         if (branch && schedule.timezone !== branch.timezone) addError(errors, 'dealScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch deal schedule timezone must match the branch timezone.');
       }
     });
+    var productScheduleKeys = Object.create(null);
+    s.productScheduleAssignments.forEach(function (row, i) {
+      checkComposite(productScheduleKeys, row.productId + ':' + (row.branchId || 'GLOBAL'),
+        'productScheduleAssignments[' + i + ']', errors);
+      var product = maps.products[row.productId];
+      var schedule = maps.schedules[row.scheduleSetId];
+      checkReference(maps.branches, row.branchId, 'productScheduleAssignments[' + i + '].branchId', errors, true);
+      if (!product) addError(errors, 'productScheduleAssignments[' + i + '].productId', 'REFERENCE_MISSING', 'Product schedule assignment product is missing.');
+      if (!schedule) addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_MISSING', 'Product schedule assignment schedule is missing.');
+      if (schedule && row.branchId === null && schedule.timezone !== s.settings.timezone) {
+        addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Global product schedule timezone must match the restaurant timezone.');
+      }
+      if (schedule && row.branchId !== null) {
+        var productBranch = maps.branches[row.branchId];
+        if (productBranch && schedule.timezone !== productBranch.timezone) {
+          addError(errors, 'productScheduleAssignments[' + i + '].scheduleSetId', 'SCHEDULE_TIMEZONE_SCOPE_INVALID', 'Branch product schedule timezone must match the branch timezone.');
+        }
+      }
+    });
     var availabilityPairs = Object.create(null);
     s.branchProductAvailability.forEach(function (row, i) {
       checkReference(maps.branches, row.branchId, 'branchProductAvailability[' + i + '].branchId', errors);
@@ -690,7 +712,8 @@
       dealCollections: 'dealCollectionId', deals: 'dealId', dealVariants: 'dealVariantId',
       dealComponentGroups: 'componentGroupId', dealComponentOptions: 'componentOptionId',
       dealVariantComponentOptions: 'dealVariantComponentOptionId',
-      dealScheduleAssignments: 'assignmentId'
+      dealScheduleAssignments: 'assignmentId',
+      productScheduleAssignments: 'assignmentId'
     };
     Object.keys(idKeys).forEach(function (key) { duplicateCheck(snapshot, key, idKeys[key], errors); });
     duplicateCheck(snapshot, 'scheduleSets', 'scheduleSetId', errors);

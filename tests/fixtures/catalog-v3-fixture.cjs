@@ -31,7 +31,8 @@ const IDS = Object.freeze({
   drinkDealVariantOption: 'f0000000-0000-4000-8000-000000000002',
   schedule: '11000000-0000-4000-8000-000000000001',
   window: '12000000-0000-4000-8000-000000000001',
-  dealSchedule: '13000000-0000-4000-8000-000000000001'
+  dealSchedule: '13000000-0000-4000-8000-000000000001',
+  productSchedule: '17000000-0000-4000-8000-000000000001'
 });
 
 function createSnapshot() {
@@ -179,6 +180,7 @@ function createSnapshot() {
       assignmentId: id.dealSchedule, dealId: id.deal, branchId: null,
       scheduleSetId: id.schedule
     }],
+    productScheduleAssignments: [],
     branchProductAvailability: [],
     branchVariantAvailability: [],
     branchDealAvailability: [],

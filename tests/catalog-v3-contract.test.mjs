@@ -322,3 +322,121 @@ test('validates database time only when transport metadata is present', () => {
   assert.equal(contract.isIsoUtcDateTime('2026-11-23T12:00:00+05:00'), false);
   assert.equal(contract.isIsoUtcDateTime('2026-02-30T12:00:00Z'), false);
 });
+
+test('accepts and validates published product schedule assignments', () => {
+  const snapshot = createSnapshot();
+  assert.deepEqual(snapshot.productScheduleAssignments, []);
+
+  snapshot.productScheduleAssignments.push({
+    assignmentId: IDS.productSchedule,
+    productId: IDS.product,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  });
+  const result = contract.validateSnapshot(snapshot);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+});
+
+test('rejects malformed, duplicate, or unresolved product schedule assignments', () => {
+  const missingCollection = createSnapshot();
+  delete missingCollection.productScheduleAssignments;
+  assert.ok(contract.validateSnapshot(missingCollection).errors.some(
+    error => error.path === '$.productScheduleAssignments' && error.code === 'ARRAY_REQUIRED'
+  ));
+
+  const malformed = createSnapshot();
+  malformed.productScheduleAssignments.push({
+    assignmentId: IDS.productSchedule,
+    productId: IDS.product,
+    branchId: null
+  });
+  assert.ok(contract.validateSnapshot(malformed).errors.some(
+    error => error.path === 'productScheduleAssignments[0].scheduleSetId' &&
+      error.code === 'FIELD_MISSING'
+  ));
+
+  const missingReferences = createSnapshot();
+  missingReferences.productScheduleAssignments.push({
+    assignmentId: IDS.productSchedule,
+    productId: '18000000-0000-4000-8000-000000000001',
+    branchId: '19000000-0000-4000-8000-000000000001',
+    scheduleSetId: '1a000000-0000-4000-8000-000000000001'
+  });
+  const referenceErrors = contract.validateSnapshot(missingReferences).errors;
+  assert.ok(referenceErrors.some(error =>
+    error.path === 'productScheduleAssignments[0].productId' && error.code === 'REFERENCE_MISSING'
+  ));
+  assert.ok(referenceErrors.some(error =>
+    error.path === 'productScheduleAssignments[0].branchId' && error.code === 'REFERENCE_MISSING'
+  ));
+  assert.ok(referenceErrors.some(error =>
+    error.path === 'productScheduleAssignments[0].scheduleSetId' && error.code === 'SCHEDULE_MISSING'
+  ));
+
+  const duplicateId = createSnapshot();
+  duplicateId.productScheduleAssignments.push(
+    {
+      assignmentId: IDS.productSchedule,
+      productId: IDS.product,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    },
+    {
+      assignmentId: IDS.productSchedule,
+      productId: IDS.drinkProduct,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    }
+  );
+  assert.ok(contract.validateSnapshot(duplicateId).errors.some(error =>
+    error.path === 'productScheduleAssignments[1].assignmentId' && error.code === 'DUPLICATE_ID'
+  ));
+
+  const duplicateRelation = createSnapshot();
+  duplicateRelation.productScheduleAssignments.push(
+    {
+      assignmentId: IDS.productSchedule,
+      productId: IDS.product,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    },
+    {
+      assignmentId: '1b000000-0000-4000-8000-000000000001',
+      productId: IDS.product,
+      branchId: null,
+      scheduleSetId: IDS.schedule
+    }
+  );
+  assert.ok(contract.validateSnapshot(duplicateRelation).errors.some(error =>
+    error.path === 'productScheduleAssignments[1]' && error.code === 'DUPLICATE_RELATION'
+  ));
+});
+
+test('enforces product schedule timezone scope for global and branch assignments', () => {
+  const globalMismatch = createSnapshot();
+  globalMismatch.settings.timezone = 'UTC';
+  globalMismatch.productScheduleAssignments.push({
+    assignmentId: IDS.productSchedule,
+    productId: IDS.product,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  });
+  assert.ok(contract.validateSnapshot(globalMismatch).errors.some(error =>
+    error.path === 'productScheduleAssignments[0].scheduleSetId' &&
+      error.code === 'SCHEDULE_TIMEZONE_SCOPE_INVALID'
+  ));
+
+  const branchMismatch = createSnapshot();
+  branchMismatch.branches[0].timezone = 'UTC';
+  branchMismatch.productScheduleAssignments.push({
+    assignmentId: IDS.productSchedule,
+    productId: IDS.product,
+    branchId: IDS.branch,
+    scheduleSetId: IDS.schedule
+  });
+  assert.ok(contract.validateSnapshot(branchMismatch).errors.some(error =>
+    error.path === 'productScheduleAssignments[0].scheduleSetId' &&
+      error.code === 'SCHEDULE_TIMEZONE_SCOPE_INVALID'
+  ));
+});
+
