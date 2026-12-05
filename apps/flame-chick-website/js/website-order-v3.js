@@ -1060,20 +1060,26 @@
     if (!canEdit()) return;
     var dialog = $('product-dialog');
     var content = $('product-dialog-content');
+    var dialogTitle = $('product-dialog-title');
     var selectedVariantId = initialVariantId ||
       (product.variants.length === 1 ? product.variants[0].id : null);
 
     function renderVariant() {
       content.replaceChildren();
       var variant = product.variants.find(function (row) { return row.id === selectedVariantId; }) || null;
+      if (dialogTitle) dialogTitle.textContent = variant ? 'Product details' : 'Choose an option';
       var top = document.createElement('div'); top.className = 'fc-product-popup-top';
       var art = document.createElement('div'); art.className = 'art fc-product-popup-art';
       appendProductArtwork(art, product, '');
       var intro = document.createElement('div'); intro.className = 'fc-product-popup-intro';
       var heading = document.createElement('h2'); heading.textContent = product.name;
-      var description = document.createElement('p'); description.className = 'fc-product-popup-description';
-      description.textContent = product.description || 'Choose your preferred option and customize your order.';
-      intro.append(heading, description);
+      var descriptionText = String(product.description || '').trim();
+      intro.appendChild(heading);
+      if (descriptionText) {
+        var description = document.createElement('p'); description.className = 'fc-product-popup-description';
+        description.textContent = descriptionText;
+        intro.appendChild(description);
+      }
       top.append(art, intro); content.appendChild(top);
 
       if (product.variants.length > 1) {
@@ -1118,6 +1124,7 @@
       }
 
       var groups = productModifierGroups(product, variant.id);
+      if (dialogTitle) dialogTitle.textContent = groups.length ? 'Customize product' : 'Product details';
       var selections = Object.create(null);
       groups.forEach(function (group) { selections[group.id] = []; });
       var groupInputs = [];
