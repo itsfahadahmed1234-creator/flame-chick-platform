@@ -157,7 +157,7 @@
       nameEn: 'string', nameUr: 'nullableString', sortOrder: 'integer'
     },
     products: {
-      productId: 'uuid', categoryId: 'uuid', subcategoryId: 'nullableUuid',
+      productId: 'uuid', productKind: 'enum:STANDARD|PIZZA|BURGER|SANDWICH|DRINK|SHAKE|SIDE|PLATTER|DESSERT|CUSTOM', categoryId: 'uuid', subcategoryId: 'nullableUuid',
       legacyId: 'nullableString', nameEn: 'string', nameUr: 'nullableString',
       descriptionEn: 'nullableString', descriptionUr: 'nullableString',
       imageFolderKey: 'nullableString', imageGroupId: 'nullableString',
