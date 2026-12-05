@@ -1629,6 +1629,7 @@ html,body{background:var(--bg);overflow:hidden}
 <script src="./catalog-v3.js"></script>
 <script src="./catalog-v3-deal-view.js"></script>
 <script src="./catalog-v3-adapter.js"></script>
+<script src="./media-url.js"></script>
   <script src="./sync-v3.js"></script>
 <script src="./payment-collection.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0"></script>
@@ -3623,6 +3624,12 @@ function renderSubcategoryBar(){
     renderMenuOnly();
   });
 }
+function posPublicImageUrl(path){
+  return window.FlameChickPosMedia?.getPublicUrl(path,{
+    supabaseUrl:FLAME_CHICK_SUPABASE_URL,
+    bucket:'flame-chick-media'
+  })||'';
+}
 function posImageUrl(row){
   if(row?.ImagePublished!==true)return '';
   let path=String(row?.ImageCurrentPath||'').trim();
@@ -3630,16 +3637,7 @@ function posImageUrl(row){
     const ext=String(row.ImageExtension||'jpg').toLowerCase();
     if(/^(?:jpg|jpeg|png|webp)$/.test(ext))path='images/'+String(row.ImageFolderKey).trim()+'/'+String(row.ImageGroupID).trim()+'.'+ext;
   }
-  if(!path)return '';
-  if(/^https?:\/\//i.test(path))return path;
-  const encoded=path.split('/').map(encodeURIComponent).join('/');
-  if(/^(products|categories|deals)\/[0-9a-f-]{36}\//i.test(path)){
-    return FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+encoded;
-  }
-  if(/^images\//i.test(path)){
-    return 'https://adkrxfnawdiljhjaavnj.supabase.co/storage/v1/object/public/flame-chick-media/'+encoded;
-  }
-  return '';
+  return posPublicImageUrl(path);
 }
 function posProductImage(row,name){
   const src=posImageUrl(row);
@@ -3666,11 +3664,7 @@ function posDealScheduleOverrideAvailable(deal){
 }
 function renderDealCard(deal){
   const imagePath=String(deal.ImagePath||'').trim();
-  let src='';
-  if(imagePath&&/^(deals\/[A-Za-z0-9._-]+|deals\/[0-9a-f-]{36}\/[A-Za-z0-9._-]+)\.(?:webp|jpe?g|png)$/i.test(imagePath)){
-    if(/^[0-9a-f-]{36}\//i.test(imagePath.slice(6)))src=FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+imagePath.split('/').map(encodeURIComponent).join('/');
-    else src='https://adkrxfnawdiljhjaavnj.supabase.co/storage/v1/object/public/flame-chick-media/'+imagePath.split('/').map(encodeURIComponent).join('/');
-  }
+  const src=posPublicImageUrl(imagePath);
   const title=String(deal.Title||'Deal');
   const description=String(deal.Description||'').trim();
   const art=src?'<div class="item-thumb"><img src="'+esc(src)+'" alt="'+esc(title)+'" loading="lazy" decoding="async" onerror="this.parentElement.classList.add(String.fromCharCode(110,111,45,112,104,111,116,111));this.remove()"></div>':'<div class="item-thumb no-photo"><span>🎁</span></div>';
@@ -4024,8 +4018,8 @@ function posDealEstimatedPrice(st){
 function posDealOptionImage(option){
   const product=(catalogSnapshot?.products||[]).find(x=>String(x.productId)===String(option.productId));
   if(!product||product.imagePublished!==true||!product.imageCurrentPath)return '<span class="deal-choice-placeholder">🍔</span>';
-  const path=String(product.imageCurrentPath).trim();
-  const url=/^https?:\/\//i.test(path)?path:FLAME_CHICK_SUPABASE_URL+'/storage/v1/object/public/flame-chick-media/'+path.split('/').map(encodeURIComponent).join('/');
+  const url=posPublicImageUrl(product.imageCurrentPath);
+  if(!url)return '<span class="deal-choice-placeholder">🍔</span>';
   return '<img class="deal-choice-image" src="'+esc(url)+'" alt="" loading="lazy" onerror="this.remove()">';
 }
 function renderPOSDealChoice(){
