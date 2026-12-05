@@ -59,6 +59,23 @@ test('projects published V3 products and category IDs without legacy IDs', () =>
   assert.equal(result.menu.some(row => row.LegacyProductID || row.LegacyVariantID), false);
 });
 
+
+test('accepts published product schedule assignments without changing the POS product projection', () => {
+  const snapshot = createSnapshot();
+  snapshot.productScheduleAssignments.push({
+    assignmentId: '17000000-0000-4000-8000-000000000001',
+    productId: IDS.product,
+    branchId: null,
+    scheduleSetId: IDS.schedule
+  });
+
+  const result = adapt(snapshot);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.menu.length, 2);
+  assert.equal(result.menu.some(row => row.ProductID === IDS.product), true);
+  assert.equal(result.deals.length, 1);
+});
+
 test('uses branch availability and only exposes sellable priced variants', () => {
   const snapshot = createSnapshot();
   snapshot.branchVariantAvailability.push({
