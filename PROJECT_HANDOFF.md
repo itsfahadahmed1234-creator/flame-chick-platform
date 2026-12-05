@@ -5805,19 +5805,23 @@ See `docs/handoffs/2026-12-03-pos-receipt-manager-integration.md` for the detail
 The receipt-confirmation and Manager Flame Hour changes passed their POS/Edge checks and the production Worker deployment workflow. Rider, order API and website deployments were not changed. No Production orders/payments, migrations or database writes were created. The prohibition on Supabase log queries and all log facilities remains absolute. Physical printer acceptance of the new receipt-confirmation flow is still outstanding.
 
 
-## CURRENT TWEAK — POS favicon 404 (2026-12-04)
+## COMPLETED TWEAK — POS favicon 404 (2026-12-05)
 
-The user reported a harmless browser-console 404 for `/favicon.ico`. The POS HTML currently has no explicit favicon link, and the root favicon path is absent. The selected existing asset is `/assets/flame-chick-receipt-mark.svg`.
+The previously deferred favicon fix was included in POS release PR #43 and deployed in Worker v20 on 2026-12-05. The POS now declares `/assets/flame-chick-receipt-mark.svg` as its browser favicon. It was bundled with the POS logo-tab and Storage image refresh instead of a separate cosmetic deployment.
 
-**Pending tweak for the next planned POS code deployment:** add an explicit favicon link to that SVG, verify the built asset path and that the browser stops receiving a favicon 404. Bundle this with the next planned POS release; **do not deploy separately for this cosmetic fix**.
-
-Detailed record: `docs/handoffs/2026-12-04-pos-favicon-cleanup.md`. This is documentation only; implementation and deployment remain pending. Continue on `release/pos-rider-delivery-optimization-2026-11-28`; do not modify GitHub `main`. The absolute Supabase logging prohibition remains in force.
+Detailed record: `docs/handoffs/2026-12-05-pos-brand-media-refresh.md`.
 
 
-## CURRENT POS TASK — branding tab and Storage image refresh (2026-12-05)
+## CURRENT PRODUCTION POS — branding and Storage image refresh (2026-12-05)
 
-Draft PR [#43](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/43) on `fix/pos-brand-media-refresh-2026-12-05` adds the Flame Chick mark inside the POS Orders top navigation tab and as the browser favicon, adds a shared safe Supabase Storage image URL resolver across product/deal/deal-choice cards, and checks for new published catalog versions in the background when POS already has a cached menu and after network reconnection.
+PR [#43](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/43) was squash-merged to `release/pos-rider-delivery-optimization-2026-11-28` as `803f514eeb330b21cdac1f7f5dabc4ae38889c8f`. The dedicated POS Cloudflare production release succeeded.
 
-The `flame-chick-media` bucket is already public; representative published product image objects exist. The POS previously skipped health/version refresh whenever a local catalog was already cached. The full POS arrival/layout CI (including the build, media tests and Wrangler dry-run) and POS History regression passed. A separate Cloudflare Builds check named `flame-chick-platform` failed; no dedicated `flamechickpos` production deployment was run.
+- Live POS Worker: **v20**, version ID `439c9009-2e02-422f-9e0f-f0c9a3a0f40e`
+- Deployment ID: `24021c71-cfa0-474f-bf9b-aae6d647ce2e`
+- Traffic: **100%** to v20
+- POS URL: https://flamechickpos.itsfahadahmed1234.workers.dev
+- GitHub `main` remains unchanged at `1036954de8dc9e1ed696069187bd350ffda4968a`
 
-Detailed record and remaining acceptance: `docs/handoffs/2026-12-05-pos-brand-media-refresh.md`. PR remains draft, **not merged or deployed**. Do not merge/deploy until explicit user approval. Keep production branch isolated and GitHub `main` untouched. Supabase logs and Log Ingestion remain absolutely prohibited.
+The release adds the Flame Chick mark to the POS Orders tab, explicit favicon, a shared safe Storage image URL resolver for product/deal/deal-choice cards, and a background published-catalog version refresh when a local catalog is already cached or when the browser reconnects. The `flame-chick-media` bucket remains public with no visibility/policy changes. Existing ASSETS and QZ_SIGNING_PRIVATE_KEY bindings remain present; the secret was not read or changed. All five dedicated POS/Rider release regression workflows passed. A separate preview build for the different `flame-chick-platform` Worker failed; it was not the live POS deployment and did not block the dedicated release.
+
+Detailed record: `docs/handoffs/2026-12-05-pos-brand-media-refresh.md`. The user's already-open POS browser tab predates the deployment and needs a hard refresh (`Ctrl+Shift+R`) before visual acceptance. After refresh, verify the tab mark/favicon and product/deal imagery on the live POS. No test order is needed. Keep GitHub `main` untouched; Supabase logs and Log Ingestion remain absolutely prohibited.
