@@ -534,3 +534,20 @@ test("product popup heading reflects actual choices instead of always claiming c
   assert.match(order, /var descriptionText = String\(product\.description \|\| ''\)\.trim\(\)/);
   assert.doesNotMatch(order, /Choose your preferred option and customize your order/);
 });
+
+test("deal popup keeps Add to cart visible while included-item choices scroll independently", () => {
+  const renderStart = dealConfigurator.indexOf("function render(container, options)");
+  const renderEnd = dealConfigurator.indexOf("\n    return {\n      ok: true,\n      dealId:", renderStart);
+  assert.ok(renderStart >= 0 && renderEnd > renderStart);
+  const render = dealConfigurator.slice(renderStart, renderEnd);
+  assert.match(render, /var scrollArea = makeElement\(doc, 'div', 'fc-deal-config-scroll'\)/);
+  assert.match(render, /var footer = makeElement\(doc, 'div', 'fc-deal-config-footer'\)/);
+  assert.match(render, /scrollArea\.appendChild\(groupSet\)/);
+  assert.match(render, /footer\.appendChild\(priceSummary\)/);
+  assert.match(render, /footer\.appendChild\(status\)/);
+  assert.match(render, /footer\.appendChild\(continueButton\)/);
+  assert.match(render, /fragment\.appendChild\(scrollArea\)[\s\S]*fragment\.appendChild\(footer\)/);
+  assert.match(html, /\.fc-home-deal-dialog\[open\]\{[\s\S]*?display:flex[\s\S]*?overflow:hidden/);
+  assert.match(html, /\.fc-home-deal-dialog \.fc-deal-config-scroll\{[\s\S]*?overflow-y:auto/);
+  assert.match(html, /\.fc-home-deal-dialog \.fc-deal-config-footer\{[\s\S]*?flex:0 0 auto/);
+});
