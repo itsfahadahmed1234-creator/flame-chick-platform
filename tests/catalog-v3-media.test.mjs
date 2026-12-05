@@ -204,7 +204,7 @@ test('an object accepted just before a rejected upload response is deleted by ex
   const mock=mockClient({rejectUpload:413,storeBeforeReject:true});
   await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x12])),error=>{
     assert.equal(error.cleanupComplete,true);
-    assert.ok(error.cleanupPath.startsWith('products/'));
+    assert.equal(mock.objects.has('products/'+ENTITY_ID+'/'+UUID+'.jpg'),false);
     return true;
   });
   assert.equal(mock.objects.size,0);
@@ -391,7 +391,7 @@ test('Primary Menu editor uses the shared secure catalog media service',async()=
   assert.match(source,/mediaEditor\('categories'/);
   assert.match(source,/mediaEditor\('deals'/);
   assert.match(source,/write\(mediaAction\(kind\),payload\)/);
-  assert.match(source,/resumePendingUpload/);
+  assert.doesNotMatch(source,/resumePendingUpload|data-media-resume-upload/);
   assert.match(source,/committed_unverified/);
   assert.match(source,/getPendingMutation/);
   assert.match(source,/No Storage object was deleted/);
