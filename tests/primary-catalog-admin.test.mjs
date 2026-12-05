@@ -394,18 +394,19 @@ test("primary catalog persists the image fingerprint before starting a resumable
 });
 
 test("failed Storage-only attempts are retired and do not reserve an image slot", () => {
-  assert.match(source, /pendingMedia:\\[\\]/);
-  assert.match(source, /function allPendingMediaList\\(\\)/);
-  assert.match(source, /function pendingMediaList\\(\\)\\{return allPendingMediaList\\(\\)\\.filter/);
-  assert.match(source, /STORAGE_ONLY_MEDIA_STAGES=\\['uploading','uploaded','cleanup_required'\\]/);
-  assert.match(source, /async function releaseFailedStorageOnlyAttempt\\(pending,error\\)/);
-  assert.match(source, /mediaRecoveryStore\\.scheduleCleanup\\(pending\\.path/);
-  assert.match(source, /async function processMediaCleanupQueue\\(\\)/);
-  assert.doesNotMatch(source, /data-media-resume-upload|resumePendingUpload/);
-  assert.doesNotMatch(source, /pendingRows\\.length>=10/);
-  assert.match(source, /Ordinary failed uploads are cleaned automatically and do not occupy an image slot/);
-  assert.match(source, /pending\\.payload=mediaPayload\\(pending\\.kind,latest,pending\\.path/);
-  assert.doesNotMatch(source, /Product edits and image changes are not automatically live/);
+  assert.ok(source.includes("pendingMedia:[]"));
+  assert.ok(source.includes("function allPendingMediaList()"));
+  assert.ok(source.includes("function pendingMediaList(){return allPendingMediaList().filter"));
+  assert.ok(source.includes("STORAGE_ONLY_MEDIA_STAGES=['uploading','uploaded','cleanup_required']"));
+  assert.ok(source.includes("async function releaseFailedStorageOnlyAttempt(pending,error)"));
+  assert.ok(source.includes("mediaRecoveryStore.scheduleCleanup(pending.path"));
+  assert.ok(source.includes("async function processMediaCleanupQueue()"));
+  assert.ok(!source.includes("data-media-resume-upload"));
+  assert.ok(!source.includes("resumePendingUpload"));
+  assert.ok(!source.includes("pendingRows.length>=10"));
+  assert.ok(source.includes("Ordinary failed uploads are cleaned automatically and do not occupy an image slot"));
+  assert.ok(source.includes("pending.payload=mediaPayload(pending.kind,latest,pending.path"));
+  assert.ok(!source.includes("Product edits and image changes are not automatically live"));
 });
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
   assert.ok(source.includes("async function openProduct(p){"));
