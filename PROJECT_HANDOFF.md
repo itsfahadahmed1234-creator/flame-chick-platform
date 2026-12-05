@@ -5812,3 +5812,12 @@ The user reported a harmless browser-console 404 for `/favicon.ico`. The POS HTM
 **Pending tweak for the next planned POS code deployment:** add an explicit favicon link to that SVG, verify the built asset path and that the browser stops receiving a favicon 404. Bundle this with the next planned POS release; **do not deploy separately for this cosmetic fix**.
 
 Detailed record: `docs/handoffs/2026-12-04-pos-favicon-cleanup.md`. This is documentation only; implementation and deployment remain pending. Continue on `release/pos-rider-delivery-optimization-2026-11-28`; do not modify GitHub `main`. The absolute Supabase logging prohibition remains in force.
+
+
+## CURRENT POS TASK — branding tab and Storage image refresh (2026-12-05)
+
+Draft PR [#43](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/43) on `fix/pos-brand-media-refresh-2026-12-05` adds the Flame Chick mark inside the POS Orders top navigation tab and as the browser favicon, adds a shared safe Supabase Storage image URL resolver across product/deal/deal-choice cards, and checks for new published catalog versions in the background when POS already has a cached menu and after network reconnection.
+
+The `flame-chick-media` bucket is already public; representative published product image objects exist. The POS previously skipped health/version refresh whenever a local catalog was already cached. The full POS arrival/layout CI (including the build, media tests and Wrangler dry-run) and POS History regression passed. A separate Cloudflare Builds check named `flame-chick-platform` failed; no dedicated `flamechickpos` production deployment was run.
+
+Detailed record and remaining acceptance: `docs/handoffs/2026-12-05-pos-brand-media-refresh.md`. PR remains draft, **not merged or deployed**. Do not merge/deploy until explicit user approval. Keep production branch isolated and GitHub `main` untouched. Supabase logs and Log Ingestion remain absolutely prohibited.
