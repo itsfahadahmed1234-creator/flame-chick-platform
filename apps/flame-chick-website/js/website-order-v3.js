@@ -35,6 +35,8 @@
     deliveryAreasBranchId: null,
     checkoutRequestId: null, checkoutBody: null, checkoutUncertain: false,
     productDialog: null, dealConfigurator: null,
+    categorySections: [], categoryScrollHandler: null, categoryScrollFrame: 0,
+    categoryScrollTargetId: null,
     busy: false, loaded: false, checkoutAttempted: false
   };
   var money = function (value) {
@@ -748,12 +750,17 @@
       dealsJump.className = 'chip fc-deals-category-chip';
       dealsJump.textContent = 'Deals';
       dealsJump.setAttribute('aria-label', 'Jump to Deals');
+      dealsJump.setAttribute('data-category-target', 'deals-section');
+      dealsJump.setAttribute('aria-controls', 'deals-section');
       dealsJump.addEventListener('click', function () {
+        state.categoryScrollTargetId = 'deals-section';
+        activateCategoryTab(dealsJump, 'smooth');
         var target = $('deals-section');
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       $('catsIn').appendChild(dealsJump);
     }
+    setupCategoryNavigation();
     return true;
   }
 
@@ -817,22 +824,124 @@
     appendPublishedArtwork(container, deal, fallbackLabel || 'Flame Chick deal', deal.title || 'Flame Chick deal');
   }
 
-    function renderProducts(model) {
+    function centerCategoryTab(button, behavior) {
+    var nav = $('catsIn');
+    if (!nav || !button) return;
+    var navRect = nav.getBoundingClientRect();
+    var buttonRect = button.getBoundingClientRect();
+    var desiredLeft = nav.scrollLeft + buttonRect.left - navRect.left -
+      ((nav.clientWidth - buttonRect.width) / 2);
+    var maxLeft = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    desiredLeft = Math.max(0, Math.min(maxLeft, desiredLeft));
+    if (typeof nav.scrollTo === 'function') {
+      nav.scrollTo({ left: desiredLeft, behavior: behavior === 'smooth' ? 'smooth' : 'auto' });
+    } else {
+      nav.scrollLeft = desiredLeft;
+    }
+  }
+
+  function activateCategoryTab(button, behavior) {
+    var nav = $('catsIn');
+    if (!nav || !button) return;
+    var changed = button.getAttribute('aria-current') !== 'true';
+    Array.prototype.forEach.call(nav.querySelectorAll('.chip[data-category-target]'), function (tab) {
+      if (tab === button) tab.setAttribute('aria-current', 'true');
+      else tab.removeAttribute('aria-current');
+    });
+    if (changed) centerCategoryTab(button, behavior || 'smooth');
+  }
+
+  function updateCategoryTabFromScroll() {
+    var nav = $('catsIn');
+    if (!nav || !state.categorySections.length) return;
+    var marker = nav.getBoundingClientRect().bottom + 18;
+    var activeSection = state.categorySections[0];
+
+    if (state.categoryScrollTargetId) {
+      var requested = state.categorySections.find(function (section) {
+        return section.id === state.categoryScrollTargetId;
+      });
+      if (requested) {
+        activeSection = requested;
+        if (requested.getBoundingClientRect().top <= marker + 2) {
+          state.categoryScrollTargetId = null;
+        }
+      } else {
+        state.categoryScrollTargetId = null;
+      }
+    }
+
+    if (!state.categoryScrollTargetId) {
+      state.categorySections.forEach(function (section) {
+        if (section.getBoundingClientRect().top <= marker) activeSection = section;
+      });
+    }
+
+    var activeTab = nav.querySelector('[data-category-target="' + activeSection.id + '"]');
+    if (activeTab) activateCategoryTab(activeTab, 'smooth');
+  }
+
+  function setupCategoryNavigation() {
+    var nav = $('catsIn');
+    if (!nav) return;
+    if (state.categoryScrollHandler) {
+      root.removeEventListener('scroll', state.categoryScrollHandler);
+      state.categoryScrollHandler = null;
+    }
+    if (state.categoryScrollFrame && typeof root.cancelAnimationFrame === 'function') {
+      root.cancelAnimationFrame(state.categoryScrollFrame);
+    }
+    state.categoryScrollFrame = 0;
+    state.categoryScrollTargetId = null;
+
+    var menu = $('menuRoot');
+    state.categorySections = menu
+      ? Array.prototype.filter.call(menu.children, function (section) {
+          return section.classList && section.classList.contains('cat') && section.id;
+        }) : [];
+    var dealsSection = $('deals-section');
+    if (dealsSection && !dealsSection.hidden &&
+        $('deal-catalog') && $('deal-catalog').children.length) {
+      state.categorySections.push(dealsSection);
+    }
+
+    var tabs = nav.querySelectorAll('.chip[data-category-target]');
+    if (!tabs.length || !state.categorySections.length) return;
+    var firstTab = nav.querySelector('[data-category-target="' + state.categorySections[0].id + '"]');
+    if (firstTab) activateCategoryTab(firstTab, 'auto');
+
+    state.categoryScrollHandler = function () {
+      if (state.categoryScrollFrame) return;
+      var schedule = typeof root.requestAnimationFrame === 'function'
+        ? root.requestAnimationFrame.bind(root)
+        : function (callback) { return root.setTimeout(callback, 16); };
+      state.categoryScrollFrame = schedule(function () {
+        state.categoryScrollFrame = 0;
+        updateCategoryTabFromScroll();
+      });
+    };
+    root.addEventListener('scroll', state.categoryScrollHandler, { passive: true });
+    updateCategoryTabFromScroll();
+  }
+
+  function renderProducts(model) {
     var nav = $('catsIn'), rootNode = $('menuRoot');
     nav.replaceChildren(); rootNode.replaceChildren();
     $('products-empty').hidden = model.categories.length > 0;
     model.categories.forEach(function (category) {
       var jump = document.createElement('button');
       jump.type = 'button'; jump.className = 'chip'; jump.textContent = category.name;
-      jump.addEventListener('click', function () {
-        var target = document.getElementById('fc-order-category-' + category.id);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-      nav.appendChild(jump);
-
       var section = document.createElement('section');
       section.className = 'cat';
       section.id = 'fc-order-category-' + category.id;
+      jump.setAttribute('data-category-target', section.id);
+      jump.setAttribute('aria-controls', section.id);
+      jump.addEventListener('click', function () {
+        state.categoryScrollTargetId = section.id;
+        activateCategoryTab(jump, 'smooth');
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      nav.appendChild(jump);
       var heading = document.createElement('div'); heading.className = 'cat-head';
       var headingText = document.createElement('h3'); headingText.className = 'cat-pill';
       headingText.textContent = category.name;
@@ -1134,11 +1243,14 @@
     (model.collections || []).forEach(function (collection) {
       var section = document.createElement('section');
       section.className = 'fc-home-deal-collection';
-      var heading = document.createElement('div'); heading.className = 'cat-head';
-      var headingText = document.createElement('h3'); headingText.className = 'cat-pill';
-      headingText.textContent = collection.title;
-      var line = document.createElement('span'); line.className = 'cat-line'; line.setAttribute('aria-hidden', 'true');
-      heading.append(headingText, line); section.appendChild(heading);
+      var collectionTitle = String(collection.title || '').trim();
+      if (collectionTitle) {
+        var heading = document.createElement('div'); heading.className = 'cat-head';
+        var headingText = document.createElement('h3'); headingText.className = 'cat-pill';
+        headingText.textContent = collectionTitle;
+        var line = document.createElement('span'); line.className = 'cat-line'; line.setAttribute('aria-hidden', 'true');
+        heading.append(headingText, line); section.appendChild(heading);
+      }
       var grid = document.createElement('div'); grid.className = 'items';
       (collection.deals || []).forEach(function (deal) {
         count += 1;

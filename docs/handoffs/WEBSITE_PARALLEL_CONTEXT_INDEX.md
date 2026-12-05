@@ -88,3 +88,14 @@ The Place Order button must behave correctly on the selected URL; the UI must ex
 - Website merge: `11fa656973549b978e5f8bfecde9755e7caa9042`; Cloudflare deployment: `15669382-a36e-4f07-a4a5-5dff0ea2e5ab`, all stages successful. Website CI run [46686396869](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/46686396869) passed.
 - Full handoff: [2026-12-01 Website Admin draft preview release](2026-12-01-website-admin-draft-preview-production-release.md).
 - Pending: user sign-in/browser acceptance and checking one saved existing draft-field change via Refresh. No test data was created and nothing was published.
+
+
+## 5 December 2026 — Customer Website category navigation and Deals heading cleanup
+
+- Source changes are isolated on `fix/website-category-nav-scrollspy-2026-12-05`, based on the current Cloudflare Pages Website production source commit `98b37f20ba1839a46c855ea19e8d014baf6a3793`.
+- Untitled deal collections no longer render a decorative empty heading pill and divider under the main **Deals** heading.
+- The existing sticky horizontal category bar now tracks scroll position for menu categories and Deals. The active tab is marked with `aria-current` and horizontally centered in the strip as the customer scrolls. Tapping a tab still smoothly scrolls to its section and keeps that tab centered.
+- Horizontal tab-strip scrolling remains touch-friendly with scroll snapping.
+- Existing catalog data, product/deal prices, order payloads, checkout and other apps are unchanged.
+- Website static-check coverage is extended; visual browser verification and production deployment follow this review.
+- Detailed checkpoint: [5 December category navigation and Deals heading cleanup](2026-12-05-website-category-nav-scrollspy.md).

@@ -2577,6 +2577,15 @@ body.fc-catalog-dialog-open .ana-sticky{
   }
 }
 
+/* Sticky category navigation follows the active section while scrolling. */
+.cats-in{
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  scroll-behavior:smooth;
+  scroll-snap-type:x proximity;
+}
+.cats-in .chip{scroll-snap-align:center}
+
 </style>
 <script src="js/catalog-v3.js"></script>
 <script src="js/catalog-v3-client.js"></script>
