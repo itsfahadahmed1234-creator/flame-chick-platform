@@ -11,10 +11,11 @@ User-approved behavior: a failed Storage-only image upload is a disposable attem
 - Only `linking` / `committed_unverified` remain visible because their catalog metadata command may already have reached the server. Never delete an object while its catalog reference outcome is uncertain.
 - Existing authenticated Storage requests, validation, backup/restore, revision/idempotency and Save-to-Website auto-publish behavior remain.
 - Detailed handoff: `docs/handoffs/2026-12-05-admin-disposable-failed-image-uploads.md`.
-- Status: implementation is in review; not merged or deployed. Run Admin Static Checks and review PR diff before merging to `cloudflare/admin-production`. No Production Storage object, catalog row, publication pointer, order, customer record, migration, Edge Function or Cloudflare production deployment changed during implementation.
+- **Released:** PR #39 (https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/39) merged to `cloudflare/admin-production` at `2748a2b6530857dbfd00f29640210384c39bfe84` on 2026-12-05. Admin Static Checks run `47494986935` passed all 230 tests; post-merge run `47495031605` also passed. Cloudflare Pages deployment `0fd624c7-4c57-4f26-a33c-bb0eb0fa6b32` deployed that exact commit; queued, initialize, clone, build and deploy stages all succeeded. The standard Admin alias remains `https://flamechickadmin.pages.dev/`.
+- No Production Storage object, catalog row, publication pointer, order, customer record, migration or Edge Function was changed as part of this release. No real upload/delete acceptance test has been run.
 - Network/browser downtime can delay Storage deletion. The hidden cleanup queue resumes later; it never becomes a user-facing reconciliation requirement for ordinary failed uploads.
 
-The previous instruction to retry the original image file is superseded for Storage-only failures once this PR is released. Do not clear browser sessionStorage or manually delete Storage objects.
+The previous instruction to retry the original image file is superseded for Storage-only failures. Hard-refresh `https://flamechickadmin.pages.dev/` (Ctrl+F5) and open Menu; legacy Storage-only pending records are retired automatically and their exact paths enter hidden cleanup. Then select a fresh image. Do not clear browser sessionStorage or manually delete Storage objects.
 
 
 
