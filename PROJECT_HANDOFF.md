@@ -5825,3 +5825,22 @@ PR [#43](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/
 The release adds the Flame Chick mark to the POS Orders tab, explicit favicon, a shared safe Storage image URL resolver for product/deal/deal-choice cards, and a background published-catalog version refresh when a local catalog is already cached or when the browser reconnects. The `flame-chick-media` bucket remains public with no visibility/policy changes. Existing ASSETS and QZ_SIGNING_PRIVATE_KEY bindings remain present; the secret was not read or changed. All five dedicated POS/Rider release regression workflows passed. A separate preview build for the different `flame-chick-platform` Worker failed; it was not the live POS deployment and did not block the dedicated release.
 
 Detailed record: `docs/handoffs/2026-12-05-pos-brand-media-refresh.md`. The user's already-open POS browser tab predates the deployment and needs a hard refresh (`Ctrl+Shift+R`) before visual acceptance. After refresh, verify the tab mark/favicon and product/deal imagery on the live POS. No test order is needed. Keep GitHub `main` untouched; Supabase logs and Log Ingestion remain absolutely prohibited.
+
+## CURRENT POS PRODUCTION — V3 product-schedule catalog compatibility fix (2026-12-05)
+
+PR [#45](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/45) has been squash-merged into `release/pos-rider-delivery-optimization-2026-11-28` as `b454aff5ad31ad64fe18f7ec23ccc44332520d63`. It fixes the V3 schema rejection of the published `productScheduleAssignments` collection that blocked the POS published-catalog refresh. The canonical V3 contract and matching POS / Order API copies now validate this collection strictly; regression tests cover row structure, references, duplicate scopes, timezone scope and POS adaptation.
+
+The POS CI passed (full POS tests, build, Wrangler dry-run): [run 47543882827](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47543882827). The production release workflow also passed all stages: [run 47544621392](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47544621392).
+
+**Live POS Worker v21**
+- Version ID: `9739548b-6490-47b1-9e4a-467e5bb3e263`
+- Deployment ID: `68cf1184-5c3a-4851-b4e3-6ed99168d20a`
+- Traffic: **100% to v21**
+- POS URL: https://flamechickpos.itsfahadahmed1234.workers.dev
+- Compatibility date `2026-11-27`, usage model `standard`, and existing `ASSETS` / `QZ_SIGNING_PRIVATE_KEY` bindings remain unchanged. QZ secret value was not read or altered.
+- GitHub `main` remains unchanged at `1036954de8dc9e1ed696069187bd350ffda4968a`.
+
+No database migrations or writes, Storage changes, order/payment/rider changes, Vercel releases, or paid upgrades were performed. Supabase log queries and all other log facilities were not used.
+
+Detailed record: `docs/handoffs/2026-12-05-pos-product-schedule-catalog-fix.md`. The user's already-open browser tab predates v21; hard-refresh the live POS (`Ctrl+Shift+R`) and verify that publication #47 refreshes and its 20 published product images load. Five products have no published image and will retain the existing placeholder. No test order is required.
+
