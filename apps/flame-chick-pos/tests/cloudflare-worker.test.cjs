@@ -95,7 +95,11 @@ test('browser build includes the brand favicon and shared image resolver integra
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/assets\/flame-chick-receipt-mark\.svg">/);
   assert.match(html, /<img class="brand-logo" src="assets\/flame-chick-brand\.svg" alt="Flame Chick">/);
+  assert.match(html, /id="navNewOrder" type="button"><img class="pos-tab-mark" src="\/assets\/flame-chick-receipt-mark\.svg"/);
+  assert.match(html, /\.top-nav \.nav-btn \.pos-tab-mark/);
   assert.match(html, /<script src="\.\/media-url\.js"><\/script>/);
+  assert.match(html, /function refreshCachedMenuInBackground\(\)/);
+  assert.match(html, /void refreshCachedMenuInBackground\(\)/);
   assert.match(html, /function posPublicImageUrl\(path\)/);
   assert.match(html, /const src=posPublicImageUrl\(imagePath\)/);
   assert.match(html, /const url=posPublicImageUrl\(product\.imageCurrentPath\)/);
