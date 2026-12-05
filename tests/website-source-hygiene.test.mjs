@@ -529,8 +529,8 @@ test("included deal components are separated into theme-aligned badges", () => {
 test("product popup heading reflects actual choices instead of always claiming customization", () => {
   assert.match(html, /aria-labelledby="product-dialog-title"/);
   assert.match(html, /id="product-dialog-title" class="fc-home-kicker">Product details/);
-  assert.match(order, /dialogTitle\.textContent = variant \\? 'Product details' : 'Choose an option'/);
-  assert.match(order, /dialogTitle\.textContent = groups\.length \\? 'Customize product' : 'Product details'/);
+  assert.match(order, /dialogTitle\.textContent = variant \? 'Product details' : 'Choose an option'/);
+  assert.match(order, /dialogTitle\.textContent = groups\.length \? 'Customize product' : 'Product details'/);
   assert.match(order, /var descriptionText = String\(product\.description \|\| ''\)\.trim\(\)/);
   assert.doesNotMatch(order, /Choose your preferred option and customize your order/);
 });
