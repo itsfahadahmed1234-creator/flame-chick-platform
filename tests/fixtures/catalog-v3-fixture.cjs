@@ -60,7 +60,7 @@ function createSnapshot() {
     subcategories: [],
     products: [
       {
-        productId: id.product, categoryId: id.menuCategory, subcategoryId: null,
+        productId: id.product, productKind: 'BURGER', categoryId: id.menuCategory, subcategoryId: null,
         legacyId: null, nameEn: 'Classic Burger', nameUr: null,
         descriptionEn: null, descriptionUr: null, imageFolderKey: null, imageGroupId: null,
         imagePublished: false, imageExtension: null, imageCurrentPath: null,
@@ -68,7 +68,7 @@ function createSnapshot() {
         sortOrder: 1, available: true
       },
       {
-        productId: id.drinkProduct, categoryId: id.drinkCategory, subcategoryId: null,
+        productId: id.drinkProduct, productKind: 'DRINK', categoryId: id.drinkCategory, subcategoryId: null,
         legacyId: null, nameEn: 'Cola', nameUr: null,
         descriptionEn: null, descriptionUr: null, imageFolderKey: null, imageGroupId: null,
         imagePublished: false, imageExtension: null, imageCurrentPath: null,
