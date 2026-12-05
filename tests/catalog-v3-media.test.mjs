@@ -62,6 +62,7 @@ function mockClient(options={}){
       return fakeResponse({size:options.reportSize??stored.size,mimetype:options.reportMime??stored.mimeType});
     }
     if(request.method==='DELETE'&&url.endsWith('/storage/v1/object/flame-chick-media')){
+      if(options.rejectDelete)return fakeResponse({message:'delete temporarily unavailable'},options.rejectDelete);
       const body=JSON.parse(request.body);
       body.prefixes.forEach(path=>objects.delete(path));
       return fakeResponse([]);
@@ -82,11 +83,11 @@ function mockClient(options={}){
     getAccessToken:tokenProvider,
     refreshSession:async()=>{refreshCount++;},
     requestResponse,
-    createUuid:()=>UUID,
+    createUuid:()=>options.uuidSequence?options.uuidSequence.shift():UUID,
     fetchImpl,
     timeoutMs:12000
   });
-  return {client,objects,calls,tokens,getPostCount:()=>postCount,getRefreshCount:()=>refreshCount};
+  return {client,objects,calls,tokens,options,getPostCount:()=>postCount,getRefreshCount:()=>refreshCount};
 }
 
 test('managed paths are restricted to supported media folders and filenames',()=>{
@@ -150,18 +151,18 @@ test('ambiguous upload response reconciles by checking the exact object before f
   assert.equal(mock.getPostCount(),1);
 });
 
-test('an upload that cannot be found after an ambiguous response is not attached or deleted',async()=>{
+test('an upload missing after an ambiguous response is not attached and its unique path is cleaned',async()=>{
   const mock=mockClient({noObjectAfterUpload:true});
   await assert.rejects(()=>mock.client.upload('deals',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x05])),error=>{
     assert.equal(error.name,'MediaUploadUncertainError');
     assert.equal(error.uncertain,true);
     assert.match(error.path,/^deals\//);
+    assert.equal(error.cleanupComplete,true);
     return true;
   });
   assert.equal(mock.objects.size,0);
-  assert.equal(mock.calls.some(call=>call.method==='DELETE'),false);
+  assert.equal(mock.calls.some(call=>call.method==='DELETE'),true);
 });
-
 test('a Storage object with mismatched metadata is removed through Storage API',async()=>{
   const mock=mockClient({reportMime:'image/png'});
   await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x06])),error=>{
@@ -172,15 +173,46 @@ test('a Storage object with mismatched metadata is removed through Storage API',
   assert.equal(mock.calls.some(call=>call.method==='DELETE'),true);
 });
 
-test('a definite upload rejection does not create a catalog link or delete an existing object',async()=>{
+test('a definite upload rejection cleans only its reserved path and leaves catalog images untouched',async()=>{
   const mock=mockClient({rejectUpload:413});
   await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x07])),error=>{
     assert.equal(error.name,'MediaStorageError');
     assert.equal(error.status,413);
+    assert.equal(error.cleanupComplete,true);
     return true;
   });
   assert.equal(mock.objects.size,0);
-  assert.equal(mock.calls.some(call=>call.method==='DELETE'),false);
+  assert.equal(mock.calls.some(call=>call.method==='DELETE'),true);
+});
+test('a failed attempt releases the product so a fresh image uses a new Storage path',async()=>{
+  const nextUuid='33333333-3333-4333-8333-333333333333';
+  const mock=mockClient({rejectUpload:413,uuidSequence:[UUID,nextUuid]});
+  const originalPath='products/'+ENTITY_ID+'/'+UUID+'.jpg';
+  await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x09])));
+  assert.equal(mock.objects.has(originalPath),false);
+  mock.options.rejectUpload=0;
+  const replacement=await mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x0a]));
+  assert.equal(replacement.path,'products/'+ENTITY_ID+'/'+nextUuid+'.jpg');
+  assert.notEqual(replacement.path,originalPath);
+  assert.equal(mock.objects.size,1);
+});
+
+test('failed cleanup has a validated independent queue, not an active image reservation',async()=>{
+  const mock=mockClient({rejectUpload:413,rejectDelete:503});
+  const path='products/'+ENTITY_ID+'/'+UUID+'.jpg';
+  await assert.rejects(()=>mock.client.upload('products',ENTITY_ID,imageFile([0xff,0xd8,0xff,0x0b])),error=>{
+    assert.equal(error.cleanupComplete,false);
+    assert.equal(error.cleanupPath,path);
+    assert.ok(error.cleanupError);
+    return true;
+  });
+  const local=memoryStorage(),session=memoryStorage();
+  const store=media.createRecoveryStore(session,'pending-media',USER_ID,local);
+  store.scheduleCleanup(path,1234);
+  assert.deepEqual(store.readCleanup(),[{path,retry_at:1234}]);
+  store.clearCleanup(path);
+  assert.deepEqual(store.readCleanup(),[]);
+  assert.equal(store.readAll().length,0);
 });
 
 test('expired session refreshes once and retries the authenticated Storage request',async()=>{
@@ -286,6 +318,20 @@ test('media recovery store reads a legacy single-object record and upgrades it w
     payload:{...first.payload,id:secondId,image_current_path:secondPath,image_extension:'png'},created_at:301});
   assert.ok(Array.isArray(JSON.parse(storage.getItem('pending-media'))));
   assert.equal(store.readAll().length,2);
+});
+
+test('failed-image cleanup tasks are user-scoped and independent from active catalog recovery',()=>{
+  const session=memoryStorage(),local=memoryStorage();
+  const store=media.createRecoveryStore(session,'pending-media',USER_ID,local);
+  const path='products/'+ENTITY_ID+'/'+UUID+'.jpg';
+  store.scheduleCleanup(path,9000);
+  assert.deepEqual(store.readCleanup(),[{path,retry_at:9000}]);
+  const other=media.createRecoveryStore(session,'pending-media',OTHER_USER_ID,local);
+  assert.deepEqual(other.readCleanup(),[]);
+  assert.throws(()=>store.scheduleCleanup('../unsafe',9000),/invalid failed-image cleanup path/i);
+  store.clearCleanup(path);
+  assert.deepEqual(store.readCleanup(),[]);
+  assert.equal(store.readAll().length,0);
 });
 
 test('media recovery store refuses to clear a different operation',()=>{
