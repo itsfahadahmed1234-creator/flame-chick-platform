@@ -450,3 +450,30 @@ test('product and deal artwork use published images and category-appropriate fal
 test("production customer Website does not ship a separate mock visual-review storefront", () => {
   assert.equal(existsSync(join(root, "visual-review/index.html")), false);
 });
+
+
+test("category navigation stays sticky, horizontally centered and follows the active menu section", () => {
+  assert.match(html, /\.cats\{position:sticky/);
+  assert.match(html, /\.cats-in\{[\s\S]*?overscroll-behavior-x:contain[\s\S]*?scroll-snap-type:x proximity/);
+  assert.match(order, /function centerCategoryTab\(button, behavior\)/);
+  assert.match(order, /desiredLeft = nav\.scrollLeft \+ buttonRect\.left - navRect\.left/);
+  assert.match(order, /function activateCategoryTab\(button, behavior\)/);
+  assert.match(order, /tab\.setAttribute\('aria-current', 'true'\)/);
+  assert.match(order, /function updateCategoryTabFromScroll\(\)/);
+  assert.match(order, /function setupCategoryNavigation\(\)/);
+  assert.match(order, /root\.addEventListener\('scroll', state\.categoryScrollHandler, \{ passive: true \}\)/);
+  assert.match(order, /state\.categorySections\.push\(dealsSection\)/);
+  assert.match(order, /state\.categoryScrollTargetId = section\.id/);
+  assert.match(order, /section\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
+  assert.match(order, /setupCategoryNavigation\(\)/);
+});
+
+test("untitled deal collections do not render an empty decorative heading or divider", () => {
+  const start = order.indexOf("function renderDeals(model)");
+  const end = order.indexOf("function openDealConfigurator", start);
+  assert.ok(start >= 0 && end > start);
+  const renderer = order.slice(start, end);
+  assert.match(renderer, /var collectionTitle = String\(collection\.title \|\| ''\)\.trim\(\)/);
+  assert.match(renderer, /if \(collectionTitle\) \{/);
+  assert.match(renderer, /heading\.append\(headingText, line\); section\.appendChild\(heading\)/);
+});
