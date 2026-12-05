@@ -2758,6 +2758,65 @@ body.fc-catalog-dialog-open .ana-sticky{
   font:800 11px/1.2 var(--f-ui);
 }
 
+/* Keep deal actions visible while long included-item lists scroll independently. */
+.fc-home-deal-dialog[open]{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  height:fit-content;
+  max-height:min(88vh,880px);
+  max-height:min(88dvh,880px);
+  overflow:hidden;
+}
+.fc-home-deal-dialog .fc-home-dialog-head{flex:0 0 auto}
+.fc-home-deal-dialog .fc-home-dialog-content{
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+  padding:0;
+  gap:0;
+}
+.fc-home-deal-dialog .fc-deal-config-scroll{
+  flex:1 1 auto;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding:16px;
+  display:grid;
+  align-content:start;
+  gap:12px;
+}
+.fc-home-deal-dialog .fc-deal-config-footer{
+  position:relative;
+  z-index:5;
+  flex:0 0 auto;
+  display:grid;
+  gap:8px;
+  padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));
+  border-top:1px solid var(--rule);
+  background:var(--cream);
+  box-shadow:0 -8px 18px rgba(24,0,10,.08);
+}
+.fc-home-deal-dialog .fc-deal-config-footer .fc-deal-price-summary,
+.fc-home-deal-dialog .fc-deal-config-footer .fc-deal-config-status{margin:0}
+.fc-home-deal-dialog .fc-deal-config-footer .fc-deal-config-continue{
+  position:static;
+  width:100%;
+  min-height:49px;
+  margin:0;
+}
+@media(max-width:520px){
+  .fc-home-deal-dialog[open]{max-height:min(86vh,880px);max-height:min(86dvh,880px)}
+  .fc-home-deal-dialog .fc-deal-config-scroll{padding:12px;gap:10px}
+  .fc-home-deal-dialog .fc-deal-config-footer{
+    padding:9px 12px calc(10px + env(safe-area-inset-bottom,0px));
+  }
+}
+
 </style>
 <script src="js/catalog-v3.js"></script>
 <script src="js/catalog-v3-client.js"></script>
