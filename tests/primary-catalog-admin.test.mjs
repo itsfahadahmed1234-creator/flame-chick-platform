@@ -393,21 +393,18 @@ test("primary catalog persists the image fingerprint before starting a resumable
   assert.ok(source.includes("writePendingMedia(pending)"));
 });
 
-test("one interrupted Storage upload does not block unrelated catalog edits or uploads", () => {
-  assert.match(source, /pendingMedia:\[\]/);
-  assert.match(source, /function pendingMediaList\(\)/);
-  assert.match(source, /function hasUnsafePendingMedia\(\).*linking.*committed_unverified/);
-  assert.match(source, /pendingRows\.some\(item=>item\.kind===kind&&item\.entity_id===id\)/);
-  assert.match(source, /pendingRows\.length>=10/);
-  assert.match(source, /const itemPending=pendingMediaFor\(kind,record\.id\)/);
-  assert.match(source, /if\(hasUnsafePendingMedia\(\)\)\{/);
-  assert.doesNotMatch(source, /if\(s\.pendingMedia\)/);
-  assert.match(source, /data-media-resume-upload data-path=/);
-  assert.match(source, /resumePendingUpload\(file,path\)/);
-  assert.match(source, /pendingMediaList\(\)\.map\(pending=>/);
-  assert.match(source, /if\(s\.error&&a!=='refresh'&&a!=='media-recover'\)/);
-  assert.match(source, /Every completed Save automatically publishes that exact catalog revision to the customer Website/);
-  assert.match(source, /pending\.payload=mediaPayload\(pending\.kind,latest,pending\.path/);
+test("failed Storage-only attempts are retired and do not reserve an image slot", () => {
+  assert.match(source, /pendingMedia:\\[\\]/);
+  assert.match(source, /function allPendingMediaList\\(\\)/);
+  assert.match(source, /function pendingMediaList\\(\\)\\{return allPendingMediaList\\(\\)\\.filter/);
+  assert.match(source, /STORAGE_ONLY_MEDIA_STAGES=\\['uploading','uploaded','cleanup_required'\\]/);
+  assert.match(source, /async function releaseFailedStorageOnlyAttempt\\(pending,error\\)/);
+  assert.match(source, /mediaRecoveryStore\\.scheduleCleanup\\(pending\\.path/);
+  assert.match(source, /async function processMediaCleanupQueue\\(\\)/);
+  assert.doesNotMatch(source, /data-media-resume-upload|resumePendingUpload/);
+  assert.doesNotMatch(source, /pendingRows\\.length>=10/);
+  assert.match(source, /Ordinary failed uploads are cleaned automatically and do not occupy an image slot/);
+  assert.match(source, /pending\\.payload=mediaPayload\\(pending\\.kind,latest,pending\\.path/);
   assert.doesNotMatch(source, /Product edits and image changes are not automatically live/);
 });
 test("product editor captures the draft revision and form saves reject stale revisions", () => {
