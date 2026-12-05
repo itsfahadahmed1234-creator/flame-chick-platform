@@ -1,4 +1,21 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
+## LATEST ADMIN IMAGE UPLOADER TASK — 2026-12-05 (IN REVIEW)
+
+User-approved behavior: a failed Storage-only image upload is a disposable attempt. It must not hold the product's image slot, require reconciliation/Continue, or force the user to reselect the same original file. Admin must be able to select a fresh image for the same product at once.
+
+- Existing Admin app work is on isolated branch `work/admin-disposable-failed-image-uploads-2026-12-05`, targeting only `cloudflare/admin-production`.
+- Storage client failures now attempt to delete only the failed attempt's newly allocated UUID path; current catalog image and backup paths are never targeted.
+- Admin releases failed Storage-only attempts from the visible recovery list and starts fresh uploads at new paths. Failed cleanup paths are held in a hidden user-scoped cleanup queue in localStorage when available (sessionStorage fallback), silently retried and resumed on next Menu open.
+- Legacy `uploading`, `uploaded`, and `cleanup_required` recovery records are silently retired/cleaned rather than asking Admin to reconcile them.
+- Only `linking` / `committed_unverified` remain visible because their catalog metadata command may already have reached the server. Never delete an object while its catalog reference outcome is uncertain.
+- Existing authenticated Storage requests, validation, backup/restore, revision/idempotency and Save-to-Website auto-publish behavior remain.
+- Detailed handoff: `docs/handoffs/2026-12-05-admin-disposable-failed-image-uploads.md`.
+- Status: implementation is in review; not merged or deployed. Run Admin Static Checks and review PR diff before merging to `cloudflare/admin-production`. No Production Storage object, catalog row, publication pointer, order, customer record, migration, Edge Function or Cloudflare production deployment changed during implementation.
+- Network/browser downtime can delay Storage deletion. The hidden cleanup queue resumes later; it never becomes a user-facing reconciliation requirement for ordinary failed uploads.
+
+The previous instruction to retry the original image file is superseded for Storage-only failures once this PR is released. Do not clear browser sessionStorage or manually delete Storage objects.
+
+
 
 **Latest controlling user direction (supersedes older preview-related handoffs):** The only customer Website target is the real production site **https://flamechick.pages.dev/**. The user does not want a separate Website, preview deployment, or private draft-preview page used as the intended Admin↔Website workflow. They want catalog changes made in the existing Admin Panel to become visible on that production customer Website.
 
