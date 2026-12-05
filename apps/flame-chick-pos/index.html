@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/assets/flame-chick-receipt-mark.svg">
 <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script>
 <script src="/qz-printing.js" defer></script>
 <title>Flame Chick POS — Local First · Cashier</title>
@@ -3338,6 +3339,8 @@ async function init(){
     syncPending();
     syncStatusUpdates();
     updateSystemPanel();
+    if(menu.length)void refreshCachedMenuInBackground();
+    else void ensureMenu().catch(error=>console.debug('Menu initialization will retry when online.',error?.message||error));
     if(flameChickStaffSession?.access_token){startFlameChickRealtime();loadInitialOnlineInbox();}
   });
   window.addEventListener('offline',()=>{
@@ -3526,11 +3529,29 @@ async function refreshMenu(force=false){
   $('notice').className='notice ok';
   render();showToast('Published V3 Flame Chick menu updated');
 }
+let backgroundCatalogRefreshPromise=null;
+function refreshCachedMenuInBackground(){
+  if(!navigator.onLine)return Promise.resolve(false);
+  if(backgroundCatalogRefreshPromise)return backgroundCatalogRefreshPromise;
+  backgroundCatalogRefreshPromise=refreshMenu(false).then(()=>true).catch(error=>{
+    console.debug('Published catalog refresh skipped; the last verified local menu remains available.',error?.message||error);
+    const notice=$('notice');
+    if(notice&&menu.length){
+      notice.textContent='Local menu ready · catalog update check unavailable';
+      notice.className='notice off';
+    }
+    return false;
+  }).finally(()=>{backgroundCatalogRefreshPromise=null;});
+  return backgroundCatalogRefreshPromise;
+}
 async function ensureMenu(){
   if(menu.length){
     $('notice').textContent='Local menu ready · '+menu.length+' items';
     $('notice').className='notice ok';
     render();
+    // Keep the local-first menu immediately usable, then check the published
+    // version in the background so newly published images and menu edits arrive.
+    void refreshCachedMenuInBackground();
     return;
   }
   if(navigator.onLine){
