@@ -633,6 +633,10 @@
     let mediaClient=null,mediaRecoveryStore=null,mediaUserId=null,getPendingMutation=null,createRequestId=null;
     const STORAGE_ONLY_MEDIA_STAGES=['uploading','uploaded','cleanup_required'];
     let mediaCleanupBusy=false,mediaCleanupTimer=null;
+    const volatileMediaCleanupPaths=new Map();
+    function retainVolatileCleanup(path){
+      if(typeof path==='string'&&path)volatileMediaCleanupPaths.set(path,Date.now()+30000);
+    }
     function allPendingMediaList(){return Array.isArray(s.pendingMedia)?s.pendingMedia:(s.pendingMedia?[s.pendingMedia]:[]);}
     function pendingMediaList(){return allPendingMediaList().filter(item=>item&&['linking','committed_unverified'].includes(item.stage));}
     function syncPendingMedia(){s.pendingMedia=mediaRecoveryStore?mediaRecoveryStore.readAll():[];return s.pendingMedia;}
@@ -652,7 +656,10 @@
       mediaCleanupBusy=true;
       let nextDelay=null;
       try{
-        const tasks=mediaRecoveryStore.readCleanup(),now=Date.now();
+        const persisted=mediaRecoveryStore.readCleanup();
+        const tasks=[...new Map([...persisted,...Array.from(volatileMediaCleanupPaths,(entry)=>({path:entry[0],retry_at:entry[1]}))]
+          .map(task=>[task.path,task])).values()];
+        const now=Date.now();
         for(const task of tasks){
           if(task.retry_at>now){
             const delay=task.retry_at-now;
@@ -662,9 +669,11 @@
           try{
             const stored=await mediaClient.info(task.path);
             if(stored)await mediaClient.remove(task.path);
-            mediaRecoveryStore.clearCleanup(task.path);
+            try{mediaRecoveryStore.clearCleanup(task.path);}catch{}
+            volatileMediaCleanupPaths.delete(task.path);
           }catch{
-            try{mediaRecoveryStore.scheduleCleanup(task.path,Date.now()+30000);}catch{}
+            try{mediaRecoveryStore.scheduleCleanup(task.path,Date.now()+30000);}
+            catch{retainVolatileCleanup(task.path);}
             nextDelay=nextDelay===null?30000:Math.min(nextDelay,30000);
           }
         }
@@ -693,16 +702,8 @@
         if(stored)await mediaClient.remove(pending.path);
         try{mediaRecoveryStore.clearCleanup(pending.path);}catch{}
       }catch{
-        // Keep an invisible marker only as a last-resort fallback when browser
-        // storage cannot persist the independent cleanup task.
-        try{
-          const rows=mediaRecoveryStore.readAll();
-          if(!rows.some(row=>row.path===pending.path)){
-            pending.stage='cleanup_required';
-            writePendingMedia(pending);
-          }
-        }catch{}
-        try{mediaRecoveryStore.scheduleCleanup(pending.path,Date.now()+30000);}catch{}
+        try{mediaRecoveryStore.scheduleCleanup(pending.path,Date.now()+30000);}
+        catch{retainVolatileCleanup(pending.path);}
         scheduleMediaCleanupRetry(30000);
       }
     }
