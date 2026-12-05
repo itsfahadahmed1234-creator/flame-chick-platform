@@ -29,7 +29,7 @@ The existing Admin app, authenticated Storage client, catalog command API, backu
 ## Resource and cleanup guarantees / limitations
 
 - The client only attempts cleanup on the unique path reserved for the failed attempt; it does not delete existing current/backup objects.
-- The hidden cleanup queue persists exact validated paths and retries without requiring Admin action.
+- The hidden cleanup queue persists exact validated paths in localStorage when available (sessionStorage fallback) and retries without requiring Admin action. If browser storage cannot persist a cleanup task, the page keeps an in-memory retry while open; if the browser is closed or offline, no browser-only design can guarantee cleanup until a later online session.
 - A browser/network outage or Supabase rejection can temporarily prevent deletion. A browser cannot guarantee deletion while it is offline or closed; the background queue resumes on the next Menu open. Therefore do not claim that every object is removed instantaneously when a network request itself is failing.
 - A metadata write whose result is uncertain is not an ordinary upload failure. Its object must not be deleted until the catalog reference outcome is verified.
 - No server-side janitor, new Edge Function, Supabase migration, bucket policy change or paid infrastructure was introduced.
