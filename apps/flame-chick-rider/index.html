@@ -160,6 +160,7 @@ body.rider-active .toast{bottom:calc(10px + env(safe-area-inset-bottom));font-si
       <div class="field"><label for="email">Work email</label><input id="email" type="email" autocomplete="username" required></div>
       <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
       <button id="loginBtn" class="btn primary" type="submit">Sign in</button>
+      <button id="retrySavedSessionBtn" class="btn" type="button" hidden>Retry saved sign-in</button>
       <button id="resetPasswordBtn" class="btn" type="button">Set / reset password</button>
       <div id="loginError" class="error" role="alert"></div>
     </form>
@@ -187,6 +188,7 @@ body.rider-active .toast{bottom:calc(10px + env(safe-area-inset-bottom));font-si
         <button class="btn utility-btn" id="refreshBtn" type="button">Refresh</button>
       </div>
     </div>
+    <p class="muted rider-background-note">Keep Rider open and connected to receive new offers. Background push notifications are not enabled yet.</p>
     <div class="summary hidden" aria-hidden="true"><div><small>Active jobs</small><strong id="activeCount">0</strong></div><div><small>Awaiting pickup</small><strong id="pickupCount">0</strong></div><div><small>On the way</small><strong id="onWayCount">0</strong></div></div>
     <section class="work-panel" aria-label="Rider work">
       <section id="offerSection" class="offer-section hidden"><div class="section-heading"><h2>New offers</h2><span id="offerCount" class="offer-count">0</span></div><div id="offerList" class="offer-list"></div></section>
@@ -257,9 +259,40 @@ async function promptRiderAppInstall(){
 function setConnection(ok,label){$('connection').innerHTML='<i class="dot '+(ok?'online':'')+'"></i>'+esc(label)}
 function saveSession(value){session=value;if(value)localStorage.setItem(SESSION_KEY,JSON.stringify(value));else localStorage.removeItem(SESSION_KEY)}
 function authHeaders(token=session?.access_token){return {'apikey':PUBLISHABLE_KEY,'Authorization':'Bearer '+String(token||''),'Content-Type':'application/json'}}
-async function parseResponse(r){const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.msg||data.message||data.error_description||data.error?.message||('Request failed ('+r.status+').'));return data}
+async function parseResponse(r){
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){
+    const error=new Error(data.msg||data.message||data.error_description||data.error?.message||('Request failed ('+r.status+').'));
+    error.status=r.status;
+    error.code=String(data.code||data.error_code||'');
+    throw error;
+  }
+  return data;
+}
 async function getUser(token){const r=await fetch(AUTH_URL+'/user',{headers:{'apikey':PUBLISHABLE_KEY,'Authorization':'Bearer '+token,'Accept':'application/json'},cache:'no-store'});return parseResponse(r)}
-async function refreshSessionIfNeeded(current){if(!current?.access_token)return null;const expires=Number(current.expires_at||0);if(expires*1000>Date.now()+60000){try{await getUser(current.access_token);return current}catch(e){}}if(!current.refresh_token)return null;const r=await fetch(AUTH_URL+'/token?grant_type=refresh_token',{method:'POST',headers:{'apikey':PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:current.refresh_token}),cache:'no-store'});const next=await parseResponse(r);if(!next.expires_at&&next.expires_in)next.expires_at=Math.floor(Date.now()/1000)+Number(next.expires_in);return next}
+function isInvalidSavedSessionError(error){
+  const status=Number(error?.status||0);
+  const detail=String(error?.code||'')+' '+String(error?.message||'');
+  return status===401 || /invalid_grant|refresh_token_not_found|invalid refresh token|refresh token.{0,24}(invalid|expired|not found)|session_not_found/i.test(detail);
+}
+async function refreshSessionIfNeeded(current){
+  if(!current?.access_token)return null;
+  const expires=Number(current.expires_at||0);
+  // A still-valid access token is usable. Do not make a network request just
+  // to test it; activateSession performs the real authenticated verification.
+  if(expires*1000>Date.now()+60000)return current;
+  if(!current.refresh_token)return null;
+  const r=await fetch(AUTH_URL+'/token?grant_type=refresh_token',{
+    method:'POST',
+    headers:{'apikey':PUBLISHABLE_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({refresh_token:current.refresh_token}),
+    cache:'no-store'
+  });
+  const next=await parseResponse(r);
+  if(!next.access_token)throw new Error('The saved sign-in could not be renewed. Please sign in again.');
+  if(!next.expires_at&&next.expires_in)next.expires_at=Math.floor(Date.now()/1000)+Number(next.expires_in);
+  return next;
+}
 async function getRiderProfile(userId,token){
   const response=await fetch(DELIVERY_API+'?view=profile',{
     method:'GET',
@@ -338,6 +371,23 @@ function startRiderSync(){
   stopRiderSync();
   if(!session?.access_token)return;
   riderSyncTimer=setInterval(()=>syncRiderState(false),300000);
+}
+let riderLastResumeSyncAt=0;
+function resumeRiderApp(){
+  if(!session?.access_token||!user?.id||!rider?.branch_id)return;
+  if(!navigator.onLine){setConnection(false,'Offline · will reconnect');return;}
+  const now=Date.now();
+  // pageshow, focus and visibilitychange commonly fire together on mobile.
+  if(now-riderLastResumeSyncAt<1500)return;
+  riderLastResumeSyncAt=now;
+  startRiderSync();
+  syncRiderState(false);
+  if(!riderRealtimeConnected){
+    startRiderRealtime().catch(error=>{
+      console.warn('Rider Realtime resume failed; automatic refresh fallback remains active.',error.message);
+      startRiderRealtimeFallback('Realtime unavailable · automatic refresh fallback');
+    });
+  }
 }
 function markRiderOfflineBestEffort(){
   if(!session?.access_token||!user?.id||!rider?.branch_id)return;
@@ -614,7 +664,7 @@ async function respondToOffer(offerId,action,button){
     await loadJobs(false);
   }
 }
-function showApp(){ document.body.classList.add('rider-active');$('loginView').classList.add('hidden');$('passwordView').classList.add('hidden');$('appView').classList.remove('hidden');$('signOutBtn').classList.remove('hidden'); }
+function showApp(){ document.body.classList.add('rider-active');$('loginView').classList.add('hidden');$('passwordView').classList.add('hidden');$('appView').classList.remove('hidden');$('signOutBtn').classList.remove('hidden');$('retrySavedSessionBtn').hidden=true; }
 function showLogin(message=''){ document.body.classList.remove('rider-active');$('appView').classList.add('hidden');$('passwordView').classList.add('hidden');$('loginView').classList.remove('hidden');$('signOutBtn').classList.add('hidden');$('loginError').textContent=message; }
 function showPasswordSetup(type,next){
   pendingAuthType=type||'invite';pendingAuthSession=next||null;
@@ -663,6 +713,7 @@ async function signOut(message=''){
     }catch(error){console.warn('Flame Chick rider Auth sign-out could not reach the server.',error.message);}
   }
   saveSession(null);user=null;rider=null;jobs=[];pendingAuthSession=null;
+  $('retrySavedSessionBtn').hidden=true;
   $('availabilityBtn').hidden=true;
   showLogin(message);setConnection(false,'Signed out');
 }
@@ -688,8 +739,35 @@ async function activateSession(next){
 $('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();$('loginError').textContent='';$('loginBtn').disabled=true;$('loginBtn').textContent='Signing in…';
   try{const r=await fetch(AUTH_URL+'/token?grant_type=password',{method:'POST',headers:{'apikey':PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value}),cache:'no-store'});const next=await parseResponse(r);if(!next.expires_at&&next.expires_in)next.expires_at=Math.floor(Date.now()/1000)+Number(next.expires_in);$('password').value='';await activateSession(next);}
-  catch(err){saveSession(null);showLogin(err.message||'Sign in failed.');}
+  catch(err){showLogin(err.message||'Sign in failed.');}
   finally{$('loginBtn').disabled=false;$('loginBtn').textContent='Sign in';}
+});
+$('retrySavedSessionBtn').addEventListener('click',async()=>{
+  const button=$('retrySavedSessionBtn');
+  button.disabled=true;button.textContent='Checking saved sign-in…';
+  try{
+    const raw=localStorage.getItem(SESSION_KEY);
+    if(!raw)throw new Error('No saved sign-in is available. Please sign in.');
+    const saved=JSON.parse(raw);
+    const next=await refreshSessionIfNeeded(saved);
+    if(!next){
+      saveSession(null);
+      button.hidden=true;
+      throw new Error('Your saved sign-in has expired. Please sign in again.');
+    }
+    await activateSession(next);
+  }catch(error){
+    if(isInvalidSavedSessionError(error)){
+      saveSession(null);
+      button.hidden=true;
+    }
+    showLogin(isInvalidSavedSessionError(error)
+      ?'Your saved sign-in has expired. Please sign in again.'
+      :'The connection is still unavailable. Your saved sign-in has been kept; reconnect and retry.');
+    setConnection(false,'Connection issue · saved sign-in retained');
+  }finally{
+    button.disabled=false;button.textContent='Retry saved sign-in';
+  }
 });
 $('resetPasswordBtn').addEventListener('click',async()=>{
   const email=$('email').value.trim();$('loginError').textContent='';
@@ -789,18 +867,68 @@ $('connection').addEventListener('click',()=>{});
   initRiderPwa();
   $('installAppBtn').addEventListener('click',promptRiderAppInstall);
   setConnection(navigator.onLine,'Connecting');
-  window.addEventListener('online',()=>{setConnection(true,riderRealtimeConnected?'Live updates':'Reconnecting live updates');if(session){startRiderSync();startRiderRealtime();syncRiderState(true);}});
+  window.addEventListener('online',()=>{
+    setConnection(true,riderRealtimeConnected?'Live updates':'Reconnecting live updates');
+    resumeRiderApp();
+  });
   window.addEventListener('offline',()=>setConnection(false,'Offline'));
   window.addEventListener('pagehide',()=>markRiderOfflineBestEffort());
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&session){syncRiderState(false);}});
+  // Mobile browsers can suspend timers and sockets while the app is hidden.
+  // Reconcile the saved availability and fetch current jobs/offers on return.
+  window.addEventListener('pageshow',()=>resumeRiderApp());
+  window.addEventListener('focus',()=>resumeRiderApp());
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')resumeRiderApp();
+  });
   const authCallback=readAuthCallback();
   if(authCallback?.error){showLogin('The email link could not be completed. '+authCallback.error+' Use Set / reset password to request a fresh link.');return;}
   if(authCallback?.session){
     try{await getUser(authCallback.session.access_token);showPasswordSetup(authCallback.type,authCallback.session);return;}
     catch(e){showLogin('This email link has expired or was already used. Use Set / reset password to request a fresh link.');return;}
   }
-  try{const raw=localStorage.getItem(SESSION_KEY);if(raw){const saved=JSON.parse(raw);const next=await refreshSessionIfNeeded(saved);if(next){await activateSession(next);return;}saveSession(null);}}
-  catch(e){saveSession(null);}
+  let savedSession=null;
+  try{
+    const raw=localStorage.getItem(SESSION_KEY);
+    if(raw)savedSession=JSON.parse(raw);
+  }catch(error){
+    // Corrupt local session data is not recoverable.
+    saveSession(null);
+  }
+  if(savedSession){
+    try{
+      const next=await refreshSessionIfNeeded(savedSession);
+      if(!next){
+        saveSession(null);
+      }else{
+        try{
+          await activateSession(next);
+          return;
+        }catch(error){
+          if(isInvalidSavedSessionError(error)){
+            saveSession(null);
+          }else{
+            // Network, API 5xx/429 and profile-service interruptions must not
+            // erase a still-valid saved Auth session.
+            saveSession(next);
+            $('retrySavedSessionBtn').hidden=false;
+            showLogin('Could not reconnect to Flame Chick. Your saved sign-in has been kept. Check your connection and retry.');
+            setConnection(false,'Connection issue · saved sign-in retained');
+            return;
+          }
+        }
+      }
+    }catch(error){
+      if(isInvalidSavedSessionError(error)){
+        saveSession(null);
+      }else{
+        saveSession(savedSession);
+        $('retrySavedSessionBtn').hidden=false;
+        showLogin('Could not verify your saved sign-in because the connection is unavailable. Your sign-in has been kept; reconnect and retry.');
+        setConnection(false,'Connection issue · saved sign-in retained');
+        return;
+      }
+    }
+  }
   showLogin();
 })();
 </script>
