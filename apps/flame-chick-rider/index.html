@@ -739,7 +739,16 @@ async function activateSession(next){
 $('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();$('loginError').textContent='';$('loginBtn').disabled=true;$('loginBtn').textContent='Signing in…';
   try{const r=await fetch(AUTH_URL+'/token?grant_type=password',{method:'POST',headers:{'apikey':PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value}),cache:'no-store'});const next=await parseResponse(r);if(!next.expires_at&&next.expires_in)next.expires_at=Math.floor(Date.now()/1000)+Number(next.expires_in);$('password').value='';await activateSession(next);}
-  catch(err){showLogin(err.message||'Sign in failed.');}
+  catch(err){
+    if(session?.access_token&&!isInvalidSavedSessionError(err)){
+      $('retrySavedSessionBtn').hidden=false;
+      setConnection(false,'Connection issue · saved sign-in retained');
+    }else if(isInvalidSavedSessionError(err)){
+      saveSession(null);
+      $('retrySavedSessionBtn').hidden=true;
+    }
+    showLogin(err.message||'Sign in failed.');
+  }
   finally{$('loginBtn').disabled=false;$('loginBtn').textContent='Sign in';}
 });
 $('retrySavedSessionBtn').addEventListener('click',async()=>{
