@@ -44,6 +44,17 @@
 
 
 ---
+
+## CURRENT NEXT TASK — 2026-12-06 — CUSTOMER ORDER TRACKING + LOCATION SNAPSHOT
+
+- **Next-chat entrypoint:** `docs/handoffs/2026-12-06-customer-order-tracking-and-location-snapshot-next-task.md`.
+- **Documentation-only checkpoint branch:** `handoff/customer-order-tracking-location-2026-12-06`. This branch contains the current handoff update; it is not a production app branch.
+- **Next task:** first perform a read-only audit of the existing Website order confirmation and Order API, status schema, and POS/Admin/Rider authorized read paths. Then propose a minimal secure customer order-status lookup using an individual high-entropy per-order credential (never reuse the three-minute checkout quote token) and an optional one-time browser Geolocation API snapshot for Delivery checkout.
+- **Security/reliability:** keep customer tracking read-only and return only minimal status/timestamps; never expose customer PII or precise location in the public tracking response; restrict staff location visibility to existing authorized POS/Admin paths and Rider only for assigned deliveries; never weaken RLS or expose service credentials. Manual address checkout must continue if location is denied/unavailable. No continuous GPS, polling or Realtime in v1.
+- **Production boundaries:** read current branch/deployment triggers before any push. Work only on isolated feature branches. No `main` or production-watched branch modifications, Production migrations/data/functions/secrets, deployments, real test orders/payments, or paid infrastructure without explicit approval. Reuse existing APIs where safe; preserve quote validation, pricing, idempotency, quotas, payment lifecycle, delivery and POS workflows.
+- **Absolute restriction:** zero Supabase log queries and zero Log Ingestion access. Do not use Logs Explorer, `query_logs`, log-query APIs, dashboards, CLI/connectors, log drains or any indirect path. Use source inspection and local/mocked tests only.
+- **Scope status:** planning only. This entry does not authorize implementation, Production changes or deployment.
+
 ---
 
 # CURRENT IMPLEMENTATION STATUS — 2026-11-22 (catalog validator fix applied and verified; pre-launch build)
