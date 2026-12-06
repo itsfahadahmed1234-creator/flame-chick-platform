@@ -5544,3 +5544,17 @@ No Production deployment, DB changes, migrations, Edge Function changes, alias s
 - Log-load source changes use the private staff-context projection, 15-second warm-isolate cache, and coalesced branch expiry sweep. Auth user validation still occurs for every request; the rider offer expiry deadline and Realtime fallback schedule are unchanged.
 - A control-flow error in the Order API context cache was caught during review and repaired in commit `43cf1b579801b8395aad7ab103e2a7780a3c4d18`. The cache now stores a constructed `StaffContext` before returning it.
 - These changes remain source-only. No migration has been applied, no Edge Function deployed, no Production order/payment created, and no Vercel Production deployment performed. Do not use the current Production backend to functionally test Preview until the migration and both Edge Functions are separately approved and deployed.
+
+
+## Rider session and mobile-resume reliability — 2026-12-06
+
+- Diagnosis: the old Rider startup/login activation paths erased the saved Auth session on any error, including temporary network/Auth/API/profile-read interruptions. This was a client recovery design flaw, not proof of invalid credentials or a global Supabase outage.
+- Mobile browsers can suspend Rider page timers and Realtime sockets in the background. The app previously did not fully restart heartbeat/sync and Realtime on every return-to-foreground path.
+- Web Push remains explicitly unconfigured in the production `flame-chick-delivery-api` (push config/subscribe routes return `PUSH_NOT_CONFIGURED`). New offers cannot be guaranteed while the Rider app is closed or suspended; keep the app open and connected until a separate, secure Web Push implementation is designed and validated.
+- Deployment boundary: Cloudflare Pages project `flamechickrider` serves `https://flamechickrider.pages.dev` from the isolated `cloudflare/rider-production` branch and watches only `apps/flame-chick-rider/*`. General POS release-branch commits do not promote Rider code and are skipped when Rider paths are unchanged.
+- Fix branch: `fix/rider-session-resume-reliability-2026-12-06`; PR #48 targets `cloudflare/rider-production`: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/48. The PR is open, mergeable, and not merged/deployed.
+- Changes: preserve unexpired sessions without unnecessary Auth round-trips; clear sessions only for confirmed invalid/expired credentials; retain sessions during transient failures; provide saved-session retry; reconcile jobs/presence and reconnect on pageshow/focus/visibility/online; show the current background-push limitation.
+- Tests: GitHub Actions `Rider Reliability Checks`, run `47654305528`, passed on head `8c454588c6b1e45a37cbbb2d413e68fc4fc840ed`. Existing invitation-acceptance checks and new session recovery/resume regression checks passed.
+- Handoff: `docs/handoffs/2026-12-06-rider-session-resume-reliability.md`.
+- Safety: no Supabase Logs/Log Explorer/log-query APIs used; no Supabase migrations, data writes, Edge Function deployments, order/payment/task mutations, secrets, Cloudflare production settings or production deployment changed. `main` and POS release branch remain untouched.
+- Next: review/merge PR #48 only after approval, then verify the Cloudflare Pages Rider production deployment. Web Push remains a separate feature; do not claim background offer reliability until implemented.
