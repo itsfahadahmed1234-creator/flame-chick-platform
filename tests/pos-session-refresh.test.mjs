@@ -193,6 +193,7 @@ test("a safely unexpired session is reused without consuming a refresh token", a
   const result = await harness.helpers.flameChickRefreshSessionIfNeeded(saved);
   assert.equal(result, saved);
   assert.equal(requests, 0);
+  assert.equal(harness.timers.size, 1, "Reusing a valid session must leave its next refresh scheduled");
 });
 
 test("simultaneous refresh callers share one refresh-token exchange", async () => {
@@ -254,7 +255,9 @@ test("definitively rejected refresh tokens are recognized, while temporary error
   const invalid = [
     { message: "Invalid Refresh Token: Refresh Token Not Found" },
     { error: "invalid_grant" },
-    { message: "refresh_token_expired" }
+    { message: "refresh_token_expired" },
+    { message: "refresh_token_not_found" },
+    { message: "refresh_token_already_used" }
   ];
   for (const body of invalid) assert.equal(harness.helpers.flameChickIsInvalidRefreshResponse(400, body), true);
   assert.equal(harness.helpers.flameChickIsInvalidRefreshResponse(503, { message: "Auth service unavailable" }), false);
