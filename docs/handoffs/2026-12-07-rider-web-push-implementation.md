@@ -8,7 +8,7 @@
 - PR base: cloudflare/rider-production.
 - PR is open and has not been merged. Rider Pages and Delivery API production releases are still pending.
 - Functional source has since been refined for multi-device partial-send retries. CI must be rechecked against the current PR head after these refinements.
-- GitHub Actions Rider Reliability Checks, run #34 (47782919852), passed on that functional source commit. It runs Deno 2.9.8 type-checking of the Delivery API and the Node.js 22 Rider invitation/session/Web Push regression tests.
+- Earlier baseline GitHub Actions Rider Reliability Checks run #34 (47782919852) passed. A new run (#62, 47794158622) is validating the later fan-out, expiry TTL, worker payload and final migration-test refinements; its result must be checked before merge.
 
 ## Architecture decision
 
@@ -40,7 +40,9 @@
 - Encrypts endpoint, P-256 public key and auth secret with AES-256-GCM before database persistence. Authenticated additional data binds each encrypted field to the restaurant, branch, Rider user and field name. Stores only a SHA-256 endpoint hash plus encrypted fields; no plaintext endpoint or subscription keys are written to the table.
 - Restricts endpoints to HTTPS and known browser push-provider domains.
 - Claims a bounded number of outbox rows, sends only if the associated offer is still offered, its task is still in the offering state, the order remains ready, the Rider profile is active, and the offer has not expired.
-- Uses row locks with SKIP LOCKED, bounded attempts, short in-request retries, and disables subscriptions that return HTTP 404/410 or fail authenticated decryption.
+- Uses row locks with SKIP LOCKED, bounded attempts, short in-request retries, and disables subscriptions that return HTTP 404/410 or fail authenticated decryption. If any active device has a temporary send failure, the outbox event is retried even when another device succeeded.
+- Caps provider TTL to the offer's remaining validity (at most 120 seconds) and skips offers that expire after claim but before send.
+- Service worker validates the opaque offer UUID, uses fixed notification text, and always opens the Rider app scope rather than trusting a URL from a push payload.
 - Runs in the original Delivery API request's background lifetime via EdgeRuntime.waitUntil().
 
 ### Database migration (applied and verified)
@@ -48,16 +50,17 @@
 Versioned source files:
 - `supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql`
 - `supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql`
+- `supabase/migrations/20261207094736_flame_chick_rider_web_push_no_outbox_cleanup.sql`
 
-Production migration history records both versions. The second version corrects the UUID validator in the outbox claim RPC. The obsolete pre-versioned file was removed from the feature branch so future migration syncs do not try to reapply it.
+Production migration history records all three versions. The second version corrects the UUID validator in the outbox claim RPC. The obsolete pre-versioned file was removed from the feature branch so future migration syncs do not try to reapply it.
 
 - Grants only service_role the insert/update privileges needed for encrypted subscription upserts.
 - Adds service-role-only SECURITY DEFINER RPCs for bounded outbox claiming and completion/retry.
 - Public/anon/authenticated execution is revoked; only service_role can call the RPCs.
-- Claims only current, unexpired, actionable offers. Historical/pending outbox records for expired or resolved offers are retired rather than shown to Riders.
-- Before any push sending, a read-only eligibility audit found 15 pending historical delivery-offer events and zero currently actionable offers. Their rows were left unchanged. The claim routine only selects offers that remain offered, unexpired, connected to an offering task and ready order, and assigned to an active rider; it retires stale events when the dispatcher next runs.
+- The final claim routine selects only current, unexpired, actionable offers. It updates only selected, eligible outbox rows into processing state. Ineligible historical rows are neither selected nor rewritten.
+- Before any push sending, a read-only eligibility audit found 15 pending historical delivery-offer events and zero currently actionable offers. All 15 rows remain pending and unchanged. The final claim routine filters on offered status, future expiry, offering task, ready order and active Rider.
 - Verification confirmed RLS and FORCE RLS remain enabled on the subscription table and outbox; service_role has subscription SELECT/INSERT/UPDATE; anon/authenticated cannot execute either outbox RPC; service_role can execute both. The outbox rows have not been claimed or changed.
-- The applied migration creates only the secure claim/finish RPCs and grants service-role subscription writes. No subscription rows were added.
+- The applied migrations create the secure claim/finish RPCs, correct the UUID validator, remove the earlier stale-row cleanup clause, and grant service-role subscription writes. No subscription rows were added.
 
 ## Required secrets before activation
 
