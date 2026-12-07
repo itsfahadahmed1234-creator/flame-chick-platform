@@ -152,6 +152,6 @@ test("Rider delivery sync uses the supported authenticated rider view", () => {
   const end = html.indexOf("function stopRiderPresence", start);
   assert.ok(start >= 0 && end > start, "Rider delivery sync handler must exist");
   const sync = html.slice(start, end);
-  assert.match(sync, /deliveryRequest\\('GET',\\{view:'rider'\\}\\)/);
+  assert.match(sync, /deliveryRequest\('GET',\{view:'rider'\}\)/);
   assert.doesNotMatch(sync, /action:'sync'/);
 });
