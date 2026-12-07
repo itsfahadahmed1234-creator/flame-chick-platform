@@ -98,3 +98,24 @@ The owner confirmed the three required Supabase Edge Function secrets are config
 3. Test foreground/background notification delivery, click-through, expiry, disable and sign-out on real Android Chrome and supported iOS/iPadOS Home Screen installations using a controlled, explicitly approved delivery offer.
 
 The production Delivery API groundwork is deployed, but Rider Web Push is not considered fully released until the UI is deployed and real Rider/device tests pass.
+
+
+## FINAL PRODUCTION RELEASE STATUS — 2026-12-07
+
+This is the latest canonical status and supersedes earlier statements in this handoff that PR #48 was still open, the Rider UI deployment was pending, or the production deployment had not happened.
+
+- **PR #48 merged:** `e55595567b8f0905472f16c61bf6a95e2f35873b` merged the feature branch `fix/rider-session-resume-reliability-2026-12-06` into `cloudflare/rider-production` on 2026-12-07. The merge was gated on current PR head `7d7a591d76805903543f5354e9b5c060f48f9b48`, successful Rider Reliability Checks run `47796594293`, mergeability, and zero submitted reviews/review threads.
+- **Cloudflare Pages production deployment succeeded:** existing project `flamechickrider`, production hostname `https://flamechickrider.pages.dev`, production branch `cloudflare/rider-production`. Deployment ID `fffd4fe0-05b3-42ea-972e-d6bfdaa8c58e` (short ID `fffd4fe0`) deployed merge commit `e55595567b8f0905472f16c61bf6a95e2f35873b`. Cloudflare reports `environment=production`, `status=success`; queued, initialize, clone, build and deploy stages all succeeded. The deployment URL is `https://fffd4fe0.flamechickrider.pages.dev`. Project configuration remains root `apps/flame-chick-rider`, path include `apps/flame-chick-rider/*`, preview deployments disabled and production deployment enabled.
+- **Supabase Delivery API:** existing `flame-chick-delivery-api` is ACTIVE at version 10. The three push secrets were configured by the owner; their values were not read or exposed. Live source was verified for secret lookups, Rider push-config/subscribe/unsubscribe endpoints, outbox dispatcher, and pinned `jsr:@daaku/webpush@0.2.0`.
+- **CI:** Rider Reliability Checks run `47796594293` succeeded on the final pre-merge PR head, including Deno 2.9.8 Delivery API type-check and the Node.js 22 Rider regression suite.
+- **Runtime/browser validation is still outstanding:** the connected Rider browser tab inspected during release was last opened before the production deployment was created, so its contents do not establish that the newly released UI has been refreshed and loaded. Reload `https://flamechickrider.pages.dev` on a Rider device before checking the new Delivery notifications control. An authenticated active-Rider `view=push-config` check, notification opt-in, and subscription persistence have not yet been verified.
+- **Real-device push validation remains outstanding:** test foreground/background delivery, notification click-through, offer expiry, disable and sign-out on Android Chrome and supported iOS/iPadOS Home Screen installations. Use a controlled offer only after the owner explicitly approves the operational action. Do not create or assign a live order/task as part of routine technical verification.
+- **Data and safety:** no browser push subscriptions were created in this deployment workflow; the 15 audited historical pending outbox rows remain pending and unchanged, with no outbox claim performed. No order, payment, rider task or assignment was created or mutated. GitHub `main` and POS branches were untouched. No Supabase Logs Explorer, log query API or log-ingestion surface was used.
+- **Unrelated failed build notice:** an earlier Cloudflare GitHub comment referred to the separate `flame-chick-platform` Worker and showed `Failed / Not deployed`. That is not the `flamechickrider` Pages project; the Rider Pages production deployment listed above succeeded. Do not modify or deploy the unrelated Worker as part of this Rider release.
+
+### Next safe validation sequence
+
+1. Refresh the Rider site at `https://flamechickrider.pages.dev` and verify the notification enable/disable UI is present.
+2. Sign in as an active Rider, confirm authenticated `view=push-config` returns only the public VAPID key, opt in via the explicit control, and verify the subscription is stored.
+3. Verify notification delivery and click-through on supported physical devices using an explicitly approved controlled offer; verify expiry and disable/sign-out behavior. The normal Rider in-app/Realtime flow remains the source of truth.
+
