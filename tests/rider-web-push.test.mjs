@@ -6,6 +6,8 @@ const riderHtml = readFileSync("apps/flame-chick-rider/index.html", "utf8");
 const serviceWorker = readFileSync("apps/flame-chick-rider/sw.js", "utf8");
 const deliveryApi = readFileSync("supabase/functions/flame-chick-delivery-api/index.ts", "utf8");
 const posHtml = readFileSync("apps/flame-chick-pos/index.html", "utf8");
+const deliveryCommandsMigration = readFileSync("supabase/migrations/20261124033422_flame_chick_delivery_commands_v1.sql", "utf8");
+const offerExpiryMigration = readFileSync("supabase/migrations/20261207112844_flame_chick_rider_offer_expiry_60_seconds_alignment.sql", "utf8");
 const migration = [
   readFileSync("supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql", "utf8"),
   readFileSync("supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql", "utf8"),
@@ -166,4 +168,21 @@ test("Delivery API sync refreshes Rider presence and returns the rider snapshot 
 
 test("POS rider picker freshness allows the normal five-minute heartbeat cadence", () => {
   assert.ok(posHtml.includes("const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=480000"));
+});
+
+
+test("Rider offer expiry remains exactly 60 seconds and matches the live deadline constraint", () => {
+  const start = deliveryCommandsMigration.indexOf("CREATE OR REPLACE FUNCTION public.flame_chick_manage_delivery");
+  const end = deliveryCommandsMigration.indexOf("$function$;", start);
+  assert.ok(start >= 0 && end > start, "Canonical delivery command function must exist");
+  const canonicalFunction = deliveryCommandsMigration.slice(start, end);
+  assert.equal([...canonicalFunction.matchAll(/v_now\+interval '60 seconds'/g)].length, 2);
+
+  assert.match(offerExpiryMigration, /pg_catalog\.pg_get_functiondef/);
+  assert.match(offerExpiryMigration, /old_offer_ttl constant text := \$old\$v_now\+interval '3 minutes'\$old\$/);
+  assert.match(offerExpiryMigration, /new_offer_ttl constant text := \$new\$v_now\+interval '60 seconds'\$new\$/);
+  assert.match(offerExpiryMigration, /IF old_occurrences = 2 AND new_occurrences = 0 THEN/);
+  assert.match(offerExpiryMigration, /ELSIF old_occurrences = 0 AND new_occurrences = 2 THEN/);
+  assert.match(offerExpiryMigration, /Unexpected Rider offer TTL definition/);
+  assert.doesNotMatch(offerExpiryMigration, /ALTER TABLE public\.delivery_task_offers/);
 });
