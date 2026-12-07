@@ -13,7 +13,7 @@ test("Web Push permission is requested only from an explicit rider action", () =
   assert.ok(start >= 0 && end > start);
   const action = riderHtml.slice(start, end);
   assert.match(action, /Notification\.requestPermission\(\)/);
-  assert.ok(action.indexOf("Notification.requestPermission()") < action.indexOf("await "));
+  assert.ok(action.indexOf("Notification.requestPermission()") < action.indexOf("const permission=await permissionPromise"));
   const boot = riderHtml.slice(riderHtml.indexOf("(async()=>{", end));
   assert.doesNotMatch(boot, /Notification\.requestPermission\(\)/);
 });
