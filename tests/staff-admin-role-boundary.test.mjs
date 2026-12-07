@@ -24,7 +24,8 @@ test("database derives the actor from auth.uid and ignores client-provided role 
   assert.match(commandMigration, /ur\.role_key IN \('admin','owner'\) AND ur\.branch_id IS NULL/);
   assert.match(commandMigration, /IF v_action<>'accept_invitation' AND v_actor_role IS NULL THEN\s+RAISE EXCEPTION 'STAFF_ADMIN_FORBIDDEN'/);
   assert.match(functionSource, /Authorization:"Bearer "\+t/);
-  assert.doesNotMatch(functionSource, /p_actor_user_id|actor_role|role_key:\s*token/);
+  assert.doesNotMatch(functionSource, /p_actor_user_id|role_key:\s*token/);
+  assert.match(functionSource, /const context=await userRpc\(t,"list",\{\}\)/);
 });
 
 test("Admin and Owner are restaurant-wide; Manager, Cashier and Rider remain branch-scoped", () => {
