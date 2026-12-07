@@ -139,11 +139,11 @@ test("Service worker receives minimal offer payloads and opens the Rider portal 
 
 test("Delivery API preserves safe RPC domain messages and hides raw transport errors", () => {
   const start = deliveryApi.indexOf("async function callDeliveryRpc(");
-  const end = deliveryApi.indexOf("\\n\\nasync function callServiceRpc(", start);
+  const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
   assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
   const rpc = deliveryApi.slice(start, end);
-  assert.match(rpc, /const messageCode = message\\.match/);
-  assert.match(rpc, /isObject\\(data\\) && data\\.ok === false \\? message : ""/);
-  assert.match(rpc, /message: safeMessage \\|\\| "The delivery action could not be completed\\."/);
-  assert.doesNotMatch(rpc, /message\\.split\\(":".*slice\\(1\\)/);
+  assert.match(rpc, /const messageCode = message\.match/);
+  assert.match(rpc, /isObject\(data\) && data\.ok === false \? message : ""/);
+  assert.match(rpc, /message: safeMessage \|\| "The delivery action could not be completed\."/);
+  assert.doesNotMatch(rpc, /message\.split\(":".*slice\(1\)/);
 });
