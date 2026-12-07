@@ -48,6 +48,13 @@ body{padding-bottom:env(safe-area-inset-bottom)}
  .offer-actions .btn{padding:11px 8px;min-width:0;font-size:13px}
 }
 
+.rider-push-settings{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.rider-push-copy{display:grid;gap:2px;min-width:0}
+.rider-push-copy strong{font-size:12px}
+.rider-push-copy span{font-size:11px;color:var(--muted);line-height:1.3}
+#riderPushToggleBtn{flex:0 0 auto;min-height:34px;padding:7px 10px;font-size:11px}
+#riderPushToggleBtn:disabled{opacity:.65}
+@media(max-width:380px){.rider-push-settings{align-items:flex-start;gap:8px;padding:9px}.rider-push-copy span{max-width:210px}#riderPushToggleBtn{padding:7px 8px;font-size:10px}}
 /* Compact Rider workspace: job details and next action share one screen. */
 body.rider-active{min-height:100dvh;overflow-x:hidden}
 body.rider-active .top{height:56px;min-height:56px;padding-left:12px;padding-right:12px}
@@ -188,7 +195,13 @@ body.rider-active .toast{bottom:calc(10px + env(safe-area-inset-bottom));font-si
         <button class="btn utility-btn" id="refreshBtn" type="button">Refresh</button>
       </div>
     </div>
-    <p class="muted rider-background-note">Keep Rider open and connected to receive new offers. Background push notifications are not enabled yet.</p>
+    <section class="rider-push-settings" aria-label="Delivery notifications">
+      <div class="rider-push-copy">
+        <strong>Delivery notifications</strong>
+        <span id="riderPushStatus" role="status">Checking browser notification support…</span>
+      </div>
+      <button class="btn utility-btn" id="riderPushToggleBtn" type="button" disabled>Checking…</button>
+    </section>
     <div class="summary hidden" aria-hidden="true"><div><small>Active jobs</small><strong id="activeCount">0</strong></div><div><small>Awaiting pickup</small><strong id="pickupCount">0</strong></div><div><small>On the way</small><strong id="onWayCount">0</strong></div></div>
     <section class="work-panel" aria-label="Rider work">
       <section id="offerSection" class="offer-section hidden"><div class="section-heading"><h2>New offers</h2><span id="offerCount" class="offer-count">0</span></div><div id="offerList" class="offer-list"></div></section>
@@ -312,6 +325,117 @@ async function deliveryRequest(method,query,body,options={}){
   if(r.status===401){signOut('Your session expired. Please sign in again.');throw new Error('Your session expired. Please sign in again.');}
   if(!r.ok||data.ok===false)throw new Error(data.error?.message||'Delivery request failed.');
   return data;
+}
+
+let riderPushConfig=null,riderPushBusy=false;
+function riderPushSupported(){
+  return Boolean(window.isSecureContext && 'serviceWorker' in navigator &&
+    'PushManager' in window && 'Notification' in window);
+}
+function riderPushApplicationKey(value){
+  const normalized=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
+  const padded=normalized+'='.repeat((4-normalized.length%4)%4);
+  const raw=atob(padded);
+  return Uint8Array.from(raw,character=>character.charCodeAt(0));
+}
+function renderRiderPushControl(message){
+  const status=$('riderPushStatus');
+  const button=$('riderPushToggleBtn');
+  if(!status||!button)return;
+  if(!riderPushSupported()){
+    status.textContent='This browser does not support background notifications. Keep Rider open to receive offers.';
+    button.hidden=true;
+    return;
+  }
+  button.hidden=false;
+  if(Notification.permission==='denied'){
+    status.textContent=message||'Notifications are blocked by your browser. Enable them in site settings.';
+    button.disabled=true;
+    button.textContent='Blocked';
+    return;
+  }
+  if(message){
+    status.textContent=message;
+    button.disabled=riderPushBusy;
+    button.textContent=riderPushConfig?.subscription_active?'Disable notifications':'Enable notifications';
+    return;
+  }
+  status.textContent=riderPushConfig?.subscription_active
+    ?'This device is registered for new delivery offer alerts.'
+    :'Get an alert when a new delivery offer arrives, even when Rider is closed.';
+  button.disabled=riderPushBusy||!riderPushConfig;
+  button.textContent=riderPushConfig?.subscription_active?'Disable notifications':'Enable notifications';
+}
+async function loadRiderPushSettings(){
+  if(!riderPushSupported()){
+    renderRiderPushControl();
+    return;
+  }
+  try{
+    const config=await deliveryRequest('GET',{view:'push-config'});
+    if(typeof config.vapid_public_key!=='string'||!config.vapid_public_key){
+      throw new Error('Rider notification configuration is incomplete.');
+    }
+    riderPushConfig=config;
+    const registration=await navigator.serviceWorker.ready;
+    const subscription=await registration.pushManager.getSubscription();
+    if(subscription&&!config.subscription_active){
+      await deliveryRequest('POST',null,{action:'push_subscribe',subscription:subscription.toJSON()});
+      riderPushConfig={...riderPushConfig,subscription_active:true};
+    }else if(!subscription&&config.subscription_active){
+      // The browser may have revoked this installation's subscription.
+      // The next authenticated subscribe action will replace it; do not guess
+      // an endpoint or alter another device's registration here.
+    }
+    renderRiderPushControl();
+  }catch(error){
+    riderPushConfig=null;
+    renderRiderPushControl('Notifications are not configured yet. Keep Rider open and connected for new offers.');
+    console.warn('Flame Chick Rider push configuration is unavailable.',error.message);
+  }
+}
+async function toggleRiderPush(){
+  if(riderPushBusy||!riderPushSupported())return;
+  riderPushBusy=true;
+  renderRiderPushControl('Updating notification settings…');
+  try{
+    const registration=await navigator.serviceWorker.ready;
+    const current=await registration.pushManager.getSubscription();
+    if(current){
+      await deliveryRequest('POST',null,{action:'push_unsubscribe',endpoint:current.endpoint});
+      await current.unsubscribe();
+      riderPushConfig={...riderPushConfig,subscription_active:false};
+      toast('Delivery notifications disabled on this device.');
+    }else{
+      // Permission is requested directly from the rider's button tap.
+      const permission=Notification.permission==='granted'
+        ?'granted'
+        :await Notification.requestPermission();
+      if(permission!=='granted'){
+        if(permission==='denied')renderRiderPushControl('Notifications are blocked by your browser. Enable them in site settings.');
+        else renderRiderPushControl('Notification permission was not granted.');
+        return;
+      }
+      const subscription=await registration.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:riderPushApplicationKey(riderPushConfig?.vapid_public_key)
+      });
+      try{
+        await deliveryRequest('POST',null,{action:'push_subscribe',subscription:subscription.toJSON()});
+      }catch(error){
+        await subscription.unsubscribe().catch(()=>false);
+        throw error;
+      }
+      riderPushConfig={...riderPushConfig,subscription_active:true};
+      toast('This device will receive new delivery offer notifications.');
+    }
+  }catch(error){
+    toast(error.message||'Notification settings could not be updated.');
+    renderRiderPushControl(error.message||'Notification settings could not be updated.');
+  }finally{
+    riderPushBusy=false;
+    renderRiderPushControl();
+  }
 }
 function renderRiderAvailability(){
   if(!rider)return;
@@ -699,6 +823,24 @@ async function getActiveAccountRoles(userId,token){
 }
 async function signOut(message=''){
   const token=session?.access_token;
+  if(token&&riderPushSupported()){
+    try{
+      const registration=await navigator.serviceWorker.getRegistration();
+      const subscription=await registration?.pushManager?.getSubscription();
+      if(subscription){
+        await fetch(DELIVERY_API,{
+          method:'POST',
+          headers:authHeaders(token),
+          body:JSON.stringify({action:'push_unsubscribe',endpoint:subscription.endpoint}),
+          cache:'no-store',
+          keepalive:true
+        }).catch(()=>null);
+        await subscription.unsubscribe().catch(()=>false);
+      }
+    }catch(error){
+      console.warn('Rider notification subscription cleanup could not complete.',error.message);
+    }
+  }
   markRiderOfflineBestEffort();
   stopRiderSync();
   stopRiderRealtime();
@@ -727,6 +869,7 @@ async function activateSession(next){
   $('riderName').textContent=rider.display_name||rider.rider_code||'Flame Chick Rider';
   renderRiderAvailability();
   showApp();
+  loadRiderPushSettings();
   // Realtime is an enhancement; the authenticated sync supplies the initial snapshot.
   startRiderRealtime().catch(error=>{
     console.warn("Flame Chick rider Realtime could not start; manual refresh remains available.",error);
@@ -865,6 +1008,7 @@ $('availabilityBtn').addEventListener('click',async()=>{
   }finally{renderRiderAvailability();}
 });
 $('refreshBtn').addEventListener('click',()=>syncRiderState(true));
+$('riderPushToggleBtn').addEventListener('click',toggleRiderPush);
 $('offerList').addEventListener('click',e=>{
   const button=e.target.closest('[data-offer-action]');
   const card=button?.closest('[data-offer-id]');
