@@ -336,6 +336,7 @@ function isAllowedPushEndpoint(value: unknown): value is string {
     const host = url.hostname.toLowerCase();
     const allowedHost =
       host === "fcm.googleapis.com" ||
+      host === "updates.push.services.mozilla.com" ||
       host === "push.services.mozilla.com" ||
       host.endsWith(".push.services.mozilla.com") ||
       host === "wns.windows.com" ||
