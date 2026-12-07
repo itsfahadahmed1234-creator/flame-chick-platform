@@ -8,6 +8,7 @@ const deliveryApi = readFileSync("supabase/functions/flame-chick-delivery-api/in
 const migration = [
   readFileSync("supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql", "utf8"),
   readFileSync("supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql", "utf8"),
+  readFileSync("supabase/migrations/20261207094736_flame_chick_rider_web_push_no_outbox_cleanup.sql", "utf8"),
 ].join("\n");
 
 test("Web Push permission is requested only from an explicit rider action", () => {
