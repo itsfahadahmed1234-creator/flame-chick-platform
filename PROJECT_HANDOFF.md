@@ -5742,3 +5742,14 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - After refreshing Rider and POS, retry assignment on one existing Ready delivery only when the operator is ready to send that real offer. Confirm the Rider receives the offer and can accept it within the 60-second offer window. Do not create a new test order.
 - If the assignment still fails, capture the exact safe message from POS and continue with read-only source/metadata checks; do not access Supabase Logs or Log Ingestion.
 - GitHub `main`, Website, Admin, existing QZ signer secrets and unrelated Cloudflare resources remain untouched.
+
+## POS STAFF SESSION REFRESH RELIABILITY — 2026-12-07 (SOURCE-ONLY)
+
+- Reported issue: POS staff can be required to sign in again after leaving the same Chrome tab open in the background and returning later.
+- Confirmed source gap: the prior POS auth code only refreshed when restoring after a page load; it did not refresh in a running tab or when returning from a background tab. Order/Delivery API 401 responses caused immediate sign-out.
+- Source correction is isolated on `fix/pos-session-refresh-2026-12-07`, based on `cloudflare/rider-production`. It adds pre-expiry refresh, tab-resume and online checks, single-flight refresh-token rotation, token persistence, Realtime `setAuth` updates, transient-error preservation, protected request preflight, and one retry only after the existing APIs' explicit pre-write `STAFF_AUTH_REQUIRED` response.
+- Existing `sessionStorage` behavior and Owner/Admin/Manager/Cashier allowlist are preserved.
+- Regression run **47853383463** passed: 13 tests, 0 failures. CI workflow: `.github/workflows/pos-session-reliability-checks.yml`.
+- Detailed handoff: [docs/handoffs/2026-12-07-pos-session-refresh-reliability.md](docs/handoffs/2026-12-07-pos-session-refresh-reliability.md).
+- Release boundary: not merged or deployed. Existing known-good live POS Worker version 22 is unchanged. Do not merge/deploy until review and controlled browser validation. No Supabase settings, database data, Edge Functions, or secrets changed; no production business actions were performed.
+- Safety: no Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
