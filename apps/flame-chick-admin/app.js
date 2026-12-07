@@ -256,7 +256,7 @@ function renderStaff(){
   inv.querySelectorAll("[data-invite-confirm-email]").forEach(button=>button.onclick=async()=>{
    const invitation=S.staffInvitations.find(x=>x.id===button.dataset.inviteConfirmEmail);
    if(!invitation)return;
-   const accepted=window.confirm("This marks the existing Auth account for this pending invitation as email-confirmed. No email will be sent.\\n\\n"+(invitation.display_name||"Team member")+" · "+invitation.email+"\\n\\nContinue only after personally verifying that the intended person controls this exact email address.");
+   const accepted=window.confirm("This marks the existing Auth account for this pending invitation as email-confirmed. No email will be sent.\n\n"+(invitation.display_name||"Team member")+" · "+invitation.email+"\n\nContinue only after personally verifying that the intended person controls this exact email address.");
    if(!accepted)return;
    button.disabled=true;
    try{
