@@ -384,11 +384,12 @@ async function getRiderPushSettings(): Promise<RiderPushSettings | null> {
   return settings;
 }
 
-async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array): Promise<string> {
+async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array, associatedData: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const additionalData = new TextEncoder().encode(associatedData);
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
+    { name: "AES-GCM", iv, additionalData },
     key,
     new TextEncoder().encode(value),
   ));
@@ -398,13 +399,14 @@ async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array): 
   return encodeBytea(packed);
 }
 
-async function decryptRiderPushValue(value: unknown, encryptionKey: Uint8Array): Promise<string> {
+async function decryptRiderPushValue(value: unknown, encryptionKey: Uint8Array, associatedData: string): Promise<string> {
   const packed = decodeBytea(value);
   if (packed.length < 28) throw new Error("PUSH_CIPHERTEXT_INVALID");
   const iv = packed.slice(0, 12);
   const ciphertext = packed.slice(12);
+  const additionalData = new TextEncoder().encode(associatedData);
   const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["decrypt"]);
-  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData }, key, ciphertext);
   return new TextDecoder().decode(plaintext);
 }
 
@@ -444,10 +446,11 @@ async function saveRiderPushSubscription(
   userAgent: string,
 ) {
   const endpointHash = await hashRiderPushEndpoint(subscription.endpoint);
+  const context = restaurantId + ":" + branchId + ":" + userId;
   const [endpointCiphertext, p256dhCiphertext, authCiphertext] = await Promise.all([
-    encryptRiderPushValue(subscription.endpoint, encryptionKey),
-    encryptRiderPushValue(subscription.keys.p256dh, encryptionKey),
-    encryptRiderPushValue(subscription.keys.auth, encryptionKey),
+    encryptRiderPushValue(subscription.endpoint, encryptionKey, context + ":endpoint"),
+    encryptRiderPushValue(subscription.keys.p256dh, encryptionKey, context + ":p256dh"),
+    encryptRiderPushValue(subscription.keys.auth, encryptionKey, context + ":auth"),
   ]);
   const path = "rider_push_subscriptions?on_conflict=rider_user_id,endpoint_hash";
   return await writeAsService(path, "POST", {
@@ -529,7 +532,7 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
     }
 
     const query = new URLSearchParams();
-    query.set("select", "id,endpoint_ciphertext,p256dh_ciphertext,auth_ciphertext");
+    query.set("select", "id,restaurant_id,branch_id,rider_user_id,endpoint_ciphertext,p256dh_ciphertext,auth_ciphertext");
     query.set("restaurant_id", "eq." + row.restaurant_id);
     query.set("branch_id", "eq." + row.branch_id);
     query.set("rider_user_id", "eq." + row.recipient_user_id);
@@ -552,9 +555,15 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
       if (!isObject(rawSubscription) || typeof rawSubscription.id !== "string") continue;
       const subscriptionId = rawSubscription.id;
       try {
-        const endpoint = await decryptRiderPushValue(rawSubscription.endpoint_ciphertext, settings.encryptionKey);
-        const p256dh = await decryptRiderPushValue(rawSubscription.p256dh_ciphertext, settings.encryptionKey);
-        const auth = await decryptRiderPushValue(rawSubscription.auth_ciphertext, settings.encryptionKey);
+        if (rawSubscription.restaurant_id !== row.restaurant_id ||
+            rawSubscription.branch_id !== row.branch_id ||
+            rawSubscription.rider_user_id !== row.recipient_user_id) {
+          throw new Error("PUSH_SUBSCRIPTION_SCOPE_INVALID");
+        }
+        const context = row.restaurant_id + ":" + row.branch_id + ":" + row.recipient_user_id;
+        const endpoint = await decryptRiderPushValue(rawSubscription.endpoint_ciphertext, settings.encryptionKey, context + ":endpoint");
+        const p256dh = await decryptRiderPushValue(rawSubscription.p256dh_ciphertext, settings.encryptionKey, context + ":p256dh");
+        const auth = await decryptRiderPushValue(rawSubscription.auth_ciphertext, settings.encryptionKey, context + ":auth");
         if (!isAllowedPushEndpoint(endpoint)) throw new Error("PUSH_ENDPOINT_INVALID");
         await sendWebPush(
           { endpoint, keys: { p256dh, auth } },
@@ -577,6 +586,7 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
           statusCode === 404 || statusCode === 410 ||
           errorMessage === "PUSH_CIPHERTEXT_INVALID" ||
           errorMessage === "PUSH_ENDPOINT_INVALID" ||
+          errorMessage === "PUSH_SUBSCRIPTION_SCOPE_INVALID" ||
           errorName === "OperationError"; 
         if (permanent) {
           await markRiderPushSubscription(subscriptionId, { is_active: false });
