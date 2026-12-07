@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const riderHtml = readFileSync("apps/flame-chick-rider/index.html", "utf8");
 const serviceWorker = readFileSync("apps/flame-chick-rider/sw.js", "utf8");
 const deliveryApi = readFileSync("supabase/functions/flame-chick-delivery-api/index.ts", "utf8");
+const posHtml = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const migration = [
   readFileSync("supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql", "utf8"),
   readFileSync("supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql", "utf8"),
@@ -160,4 +161,9 @@ test("Delivery API sync refreshes Rider presence and returns the rider snapshot 
   assert.match(route, /data:tasksResult\.data/);
   assert.match(route, /offers:offersResult\.data/);
   assert.match(route, /last_seen_at:presence\.last_seen_at/);
+});
+
+
+test("POS rider picker freshness allows the normal five-minute heartbeat cadence", () => {
+  assert.match(posHtml, /const fresh=Number\\.isFinite\\(seen\\)&&\\(now-seen\\)>=-15000&&\\(now-seen\\)<=480000/);
 });
