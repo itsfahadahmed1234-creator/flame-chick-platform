@@ -156,7 +156,7 @@ async function callDeliveryRpc(payload: Record<string, unknown>) {
     const outer = isObject(data) && isObject(data.error) ? data.error : data;
     const err = isObject(outer) ? outer : {};
     const message = String(err.message ?? err.details ?? "");
-    const messageCode = message.match(/^([A-Z0-9_]{3,64}):\\s*(.*)$/);
+    const messageCode = message.match(/^([A-Z0-9_]{3,64}):\s*(.*)$/);
     const code = String(err.code ?? messageCode?.[1] ?? "");
     const safeMessage = messageCode
       ? messageCode[2].trim()
