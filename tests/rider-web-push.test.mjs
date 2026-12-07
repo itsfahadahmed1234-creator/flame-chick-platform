@@ -95,6 +95,8 @@ test("Only actionable, unexpired offers are claimed and delivered through the ex
   assert.match(deliveryApi, /ttl:\s*120/);
   assert.match(deliveryApi, /statusCode === 404 \|\| statusCode === 410/);
   assert.match(deliveryApi, /retryDepth < 2/);
+  assert.match(deliveryApi, /temporaryFailure && row\.attempts < 5/);
+  assert.match(deliveryApi, /Fan-out is complete only when every active device/);
   assert.doesNotMatch(deliveryApi, /flame-chick-notification-api/);
 });
 
@@ -111,6 +113,8 @@ test("Outbox RPCs are server-only and skip expired or resolved offers", () => {
   assert.match(migration, /task\.status='offering'/);
   assert.match(migration, /customer_order\.status='ready'/);
   assert.match(migration, /p_status IS NULL/);
+  assert.match(migration, /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[1-8\]\[0-9a-f\]\{3\}-\[89ab\]\[0-9a-f\]\{3\}-\[0-9a-f\]\{12\}/);
+  assert.match(migration, /20261207093144/);
 });
 
 test("Service worker receives minimal offer payloads and opens the Rider portal on click", () => {
