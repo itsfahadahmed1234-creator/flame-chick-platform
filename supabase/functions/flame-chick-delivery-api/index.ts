@@ -603,12 +603,17 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
       }
     }
 
-    if (sent) {
+    // Fan-out is complete only when every active device either accepted the
+    // push or was permanently invalidated. A successful device must not mask
+    // a temporary failure on another device registered to the same Rider.
+    if (temporaryFailure && row.attempts < 5) {
+      const retryAt = new Date(Date.now() + 3_000).toISOString();
+      await finishRiderPushOutbox(row.id, "retry", "PUSH_SEND_FAILED", retryAt);
+      retryScheduled = true;
+    } else if (sent) {
       await finishRiderPushOutbox(row.id, "delivered");
     } else if (temporaryFailure) {
-      const retryAt = new Date(Date.now() + 3_000).toISOString();
-      await finishRiderPushOutbox(row.id, row.attempts >= 5 ? "dead_letter" : "retry", "PUSH_SEND_FAILED", retryAt);
-      if (row.attempts < 5) retryScheduled = true;
+      await finishRiderPushOutbox(row.id, "dead_letter", "PUSH_SEND_FAILED");
     } else {
       await finishRiderPushOutbox(row.id, "delivered", "NO_VALID_SUBSCRIPTION");
     }
