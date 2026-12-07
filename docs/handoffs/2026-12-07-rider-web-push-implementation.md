@@ -80,19 +80,21 @@ Never place any of these values in browser code, a migration, a handoff, or the 
 - If permission is denied or the browser does not support Push API, Rider continues to work in the foreground with the existing in-app/Realtime flow.
 - Web Push is a notification hint, not the source of truth; offer acceptance still uses the authenticated Delivery API and server-side expiry/assignment validation.
 
-## Release boundary and required sequence
+## Release boundary and current production status — updated 2026-12-07
 
-Database security groundwork is now installed, but push delivery is not active. In particular:
-- No Edge Function deployed or configuration/secrets changed.
-- No Cloudflare Pages settings or production deployment changed. Cloudflare's GitHub integration did attempt an automatic preview for the separate flame-chick-platform Worker; it reported Failed / Not deployed for commit 7681c0b8c8709bfdd0a5bef6a8a7c5d875aa84ce. No production deployment resulted.
-- No main or POS release branch changes.
-- No Supabase Logs Explorer or log-query APIs used.
+The owner confirmed the three required Supabase Edge Function secrets are configured. Secret values were never read, retrieved or exposed.
 
-Remaining release sequence:
-1. Configure the three Edge Function secrets through Supabase secret management without exposing their values in chat or Git. The available connected Supabase tools do not include a secret-write operation, and this environment has no authenticated Supabase CLI session; this is the current deployment blocker.
-2. Deploy the updated existing `flame-chick-delivery-api` only after the secrets are configured. The live function remains version 6.
-3. Verify `view=push-config` returns the public VAPID key for an authenticated active Rider without exposing the private key.
-4. Merge PR #48 into `cloudflare/rider-production` to publish the Rider UI through the existing Cloudflare Pages project.
-5. Test on real Android Chrome and supported iOS/iPadOS Home Screen Rider installations using a controlled, approved offer. Verify opt-in, background receipt, click-through, server-side expiry and disable/sign-out behavior.
+- The existing `flame-chick-delivery-api` is deployed and ACTIVE at production version 10 (previously version 9). The live bundle was verified to contain the three server-only secret lookups, Rider-only push configuration/subscribe/unsubscribe endpoints, the outbox dispatcher and pinned Web Push dependency. No secret values were inspected or printed.
+- The latest PR head before this documentation update (`78380b6f9cfe276e099f1c2c64eada86ead94633`) passed Rider Reliability Checks run `47794821291`: Deno 2.9.8 Delivery API type-check and Node.js 22 Rider tests both succeeded.
+- PR #48 remains open and mergeable into `cloudflare/rider-production`. Rider UI has not been merged or deployed to Cloudflare Pages; this remains a separate production release gate requiring explicit approval.
+- Authenticated Rider `view=push-config` has not yet been smoke-tested with a real Rider session. It should return only the public VAPID key. Browser subscription persistence and real-device delivery/click-through are not yet verified.
+- No subscription rows were added, no outbox claim was executed, and all 15 previously audited historical pending rows remain unchanged. No order/payment/task/assignment data was created or mutated.
+- No Cloudflare Pages deployment, GitHub `main` or POS branch change, Supabase Logs Explorer, log-query API, or log-ingestion surface was used.
 
-The database RPC/security groundwork is present, but production push notifications remain unavailable until the secrets are configured, the existing Delivery API is deployed, the Rider PR is merged, and real-device behavior is verified. No outbox claim was run and the 15 pending historical rows remain unchanged.
+### Remaining release sequence
+
+1. After explicit approval, merge PR #48 into `cloudflare/rider-production` to publish the updated Rider UI through the existing `flamechickrider` Pages project.
+2. Sign in with an active Rider account, verify authenticated `view=push-config` returns only the public VAPID key, enable notifications, and confirm subscription persistence.
+3. Test foreground/background notification delivery, click-through, expiry, disable and sign-out on real Android Chrome and supported iOS/iPadOS Home Screen installations using a controlled, explicitly approved delivery offer.
+
+The production Delivery API groundwork is deployed, but Rider Web Push is not considered fully released until the UI is deployed and real Rider/device tests pass.
