@@ -1800,7 +1800,7 @@ async function openRiderAssignment(orderId){
   const now=Date.now();
   const available=dispatchRiders.filter(r=>{
     const seen=Date.parse(r.last_seen_at||'');
-    const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=240000;
+    const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=480000;
     return r.is_active===true&&r.accepting_jobs===true&&r.availability_status==='available'&&fresh;
   });
   $('assignRiderBody').innerHTML=available.length?available.map(r=>`<button type="button" class="dispatch-rider-option" data-rider-user="${esc(r.user_id)}"><span><strong>${esc(r.display_name||r.rider_code||'Flame Chick Rider')}</strong><small>${esc(r.phone||r.rider_code||'Online now')}</small></span><span class="pill synced">Online · Available</span></button>`).join(''):'<div class="dispatch-no-riders"><strong>No riders are currently online and available</strong><p>Ask the rider to open the Flame Chick Rider Portal and keep it online. Riders on an active delivery remain busy, and profiles without a recent heartbeat are not offered.</p></div>';

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const riderHtml = readFileSync("apps/flame-chick-rider/index.html", "utf8");
 const serviceWorker = readFileSync("apps/flame-chick-rider/sw.js", "utf8");
 const deliveryApi = readFileSync("supabase/functions/flame-chick-delivery-api/index.ts", "utf8");
+const posHtml = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const migration = [
   readFileSync("supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql", "utf8"),
   readFileSync("supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql", "utf8"),
@@ -133,4 +134,36 @@ test("Service worker receives minimal offer payloads and opens the Rider portal 
   assert.match(serviceWorker, /const target = APP_SCOPE/);
   assert.equal(serviceWorker.includes("payload.url"), false);
   assert.match(serviceWorker, /if \(!offerId\) return/);
+});
+
+
+
+test("Delivery API preserves safe RPC domain messages and hides raw transport errors", () => {
+  const start = deliveryApi.indexOf("async function callDeliveryRpc(");
+  const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
+  assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
+  const rpc = deliveryApi.slice(start, end);
+  assert.match(rpc, /const messageCode = message\.match/);
+  assert.match(rpc, /isObject\(data\) && data\.ok === false \? message : ""/);
+  assert.match(rpc, /message: safeMessage \|\| "The delivery action could not be completed\."/);
+  assert.doesNotMatch(rpc, /message\.split\(":".*slice\(1\)/);
+});
+
+
+test("Delivery API sync refreshes Rider presence and returns the rider snapshot in one action", () => {
+  const start = deliveryApi.indexOf('if (action === "sync")');
+  const end = deliveryApi.indexOf('if (action === "presence")', start);
+  assert.ok(start >= 0 && end > start, "Authenticated Rider sync action must exist");
+  const route = deliveryApi.slice(start, end);
+  assert.match(route, /isActiveRider\(user\.id, token, apiKey\)/);
+  assert.match(route, /setRiderPresence\(user\.id, riderScope\.branchId, online, false\)/);
+  assert.match(route, /view:"rider"/);
+  assert.match(route, /data:tasksResult\.data/);
+  assert.match(route, /offers:offersResult\.data/);
+  assert.match(route, /last_seen_at:presence\.last_seen_at/);
+});
+
+
+test("POS rider picker freshness allows the normal five-minute heartbeat cadence", () => {
+  assert.ok(posHtml.includes("const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=480000"));
 });
