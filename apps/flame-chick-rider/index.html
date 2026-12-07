@@ -327,7 +327,7 @@ async function deliveryRequest(method,query,body,options={}){
   return data;
 }
 
-let riderPushConfig=null,riderPushBusy=false;
+let riderPushConfig=null,riderPushBusy=false,riderPushLocalEnabled=false;
 function riderPushSupported(){
   return Boolean(window.isSecureContext && 'serviceWorker' in navigator &&
     'PushManager' in window && 'Notification' in window);
@@ -357,14 +357,14 @@ function renderRiderPushControl(message){
   if(message){
     status.textContent=message;
     button.disabled=riderPushBusy;
-    button.textContent=riderPushConfig?.subscription_active?'Disable notifications':'Enable notifications';
+    button.textContent=riderPushLocalEnabled?'Disable notifications':'Enable notifications';
     return;
   }
-  status.textContent=riderPushConfig?.subscription_active
+  status.textContent=riderPushLocalEnabled
     ?'This device is registered for new delivery offer alerts.'
     :'Get an alert when a new delivery offer arrives, even when Rider is closed.';
   button.disabled=riderPushBusy||!riderPushConfig;
-  button.textContent=riderPushConfig?.subscription_active?'Disable notifications':'Enable notifications';
+  button.textContent=riderPushLocalEnabled?'Disable notifications':'Enable notifications';
 }
 async function loadRiderPushSettings(){
   if(!riderPushSupported()){
@@ -379,13 +379,11 @@ async function loadRiderPushSettings(){
     riderPushConfig=config;
     const registration=await navigator.serviceWorker.ready;
     const subscription=await registration.pushManager.getSubscription();
-    if(subscription&&!config.subscription_active){
+    riderPushLocalEnabled=Boolean(subscription);
+    if(subscription){
+      // Reconcile this browser's subscription after login. Upsert is idempotent
+      // and stores only encrypted endpoint/key material on the server.
       await deliveryRequest('POST',null,{action:'push_subscribe',subscription:subscription.toJSON()});
-      riderPushConfig={...riderPushConfig,subscription_active:true};
-    }else if(!subscription&&config.subscription_active){
-      // The browser may have revoked this installation's subscription.
-      // The next authenticated subscribe action will replace it; do not guess
-      // an endpoint or alter another device's registration here.
     }
     renderRiderPushControl();
   }catch(error){
@@ -404,7 +402,7 @@ async function toggleRiderPush(){
     if(current){
       await deliveryRequest('POST',null,{action:'push_unsubscribe',endpoint:current.endpoint});
       await current.unsubscribe();
-      riderPushConfig={...riderPushConfig,subscription_active:false};
+      riderPushLocalEnabled=false;
       toast('Delivery notifications disabled on this device.');
     }else{
       // Permission is requested directly from the rider's button tap.
@@ -426,7 +424,7 @@ async function toggleRiderPush(){
         await subscription.unsubscribe().catch(()=>false);
         throw error;
       }
-      riderPushConfig={...riderPushConfig,subscription_active:true};
+      riderPushLocalEnabled=true;
       toast('This device will receive new delivery offer notifications.');
     }
   }catch(error){
@@ -828,7 +826,7 @@ async function signOut(message=''){
       const registration=await navigator.serviceWorker.getRegistration();
       const subscription=await registration?.pushManager?.getSubscription();
       if(subscription){
-        await fetch(DELIVERY_API,{
+        void fetch(DELIVERY_API,{
           method:'POST',
           headers:authHeaders(token),
           body:JSON.stringify({action:'push_unsubscribe',endpoint:subscription.endpoint}),
@@ -836,6 +834,7 @@ async function signOut(message=''){
           keepalive:true
         }).catch(()=>null);
         await subscription.unsubscribe().catch(()=>false);
+        riderPushLocalEnabled=false;
       }
     }catch(error){
       console.warn('Rider notification subscription cleanup could not complete.',error.message);
