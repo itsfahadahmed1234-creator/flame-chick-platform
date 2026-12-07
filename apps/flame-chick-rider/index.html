@@ -491,7 +491,7 @@ async function syncRiderState(showLoading=false){
   riderSyncSending=true;
   if(showLoading)$('jobList').innerHTML='<div class="empty"><strong>Refreshing…</strong></div>';
   try{
-    const data=await deliveryRequest('POST',null,{action:'sync',online:riderWantsOnline});
+    const data=await deliveryRequest('GET',{view:'rider'});
     if(!applyRiderSnapshot(data))throw new Error('The rider sync response was incomplete.');
   }catch(error){
     console.warn('Flame Chick rider sync failed.',error.message);
