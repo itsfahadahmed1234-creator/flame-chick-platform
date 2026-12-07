@@ -114,10 +114,25 @@ test("Rider reconciles the session, presence and jobs when the mobile page resum
   assert.match(html, /startRiderSync\(\);\s*syncRiderState\(false\)/);
 });
 
-test("Rider clearly explains that background push delivery is not available", () => {
-  assert.match(html, /Keep Rider open and connected to receive new offers/);
-  assert.match(html, /Background push notifications are not enabled yet/);
+test("Rider exposes an explicit browser Web Push control without prompting on startup", () => {
+  assert.match(html, /id="riderPushToggleBtn"/);
+  assert.match(html, /id="riderPushStatus"/);
+  assert.match(html, /function loadRiderPushSettings\(\)/);
+  assert.match(html, /function toggleRiderPush\(\)/);
+  const start = html.indexOf("async function toggleRiderPush()");
+  const end = html.indexOf("$('refreshBtn').addEventListener", start);
+  assert.ok(start >= 0 && end > start, "The notification action must be user initiated");
+  const action = html.slice(start, end);
+  assert.match(action, /Notification\.requestPermission\(\)/);
+  assert.ok(action.indexOf("Notification.requestPermission()") < action.indexOf("await "),
+    "Permission must be requested before awaiting work so it remains inside the user gesture");
+  assert.match(action, /pushManager\.subscribe/);
+  assert.match(action, /push_subscribe/);
+  assert.match(action, /push_unsubscribe/);
+  assert.match(html, /riderPushNeedsHomeScreen/);
 });
+
+
 
 test("Rider page's inline browser scripts parse", () => {
   const scripts = html.split("<script").slice(1);
