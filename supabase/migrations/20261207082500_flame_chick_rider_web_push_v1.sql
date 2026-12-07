@@ -154,7 +154,7 @@ AS $function$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_id IS NULL OR p_status NOT IN ('delivered','retry','dead_letter') THEN
+  IF p_id IS NULL OR p_status IS NULL OR p_status NOT IN ('delivered','retry','dead_letter') THEN
     RETURN false;
   END IF;
 
