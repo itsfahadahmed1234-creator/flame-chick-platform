@@ -141,7 +141,7 @@ test("Delivery API preserves safe domain error messages returned by the assignme
   const start = deliveryApi.indexOf("async function callDeliveryRpc(");
   const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
   assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
-  const source = deliveryApi.slice(start, end);
+  const source = deliveryApi.slice(start, end).replaceAll(" as const", "");
   const payload = {
     ok: false,
     error: {
@@ -170,7 +170,7 @@ test("Delivery API does not expose raw database transport errors to POS", async 
   const start = deliveryApi.indexOf("async function callDeliveryRpc(");
   const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
   assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
-  const source = deliveryApi.slice(start, end);
+  const source = deliveryApi.slice(start, end).replaceAll(" as const", "");
   const callDeliveryRpc = vm.runInNewContext(source + "\ncallDeliveryRpc;", {
     SUPABASE_URL: "https://example.invalid",
     SERVICE_KEY: "service-role-test-placeholder",
