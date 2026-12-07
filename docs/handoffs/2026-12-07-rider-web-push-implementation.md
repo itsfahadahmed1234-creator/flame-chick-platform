@@ -7,8 +7,8 @@
 - Pull request #48: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/48
 - PR base: cloudflare/rider-production.
 - PR is open and has not been merged or deployed.
-- Latest verified source commit at this handoff: 2c78d898609695915f8f574227ec95d7634d95c4.
-- GitHub Actions Rider Reliability Checks, run #31 (47782490777), passed. It runs Deno 2.9.8 type-checking of the Delivery API and the Node.js 22 Rider invitation/session/Web Push regression tests.
+- Latest functional source commit validated by CI: 27868a024ef6f09a6ee23c1ecf65382285c6ac2d. The subsequent commits updated only handoff documentation.
+- GitHub Actions Rider Reliability Checks, run #34 (47782919852), passed on that functional source commit. It runs Deno 2.9.8 type-checking of the Delivery API and the Node.js 22 Rider invitation/session/Web Push regression tests.
 
 ## Architecture decision
 
@@ -78,7 +78,7 @@ Nothing has been activated in production. In particular:
 
 - No Supabase migration applied or data written.
 - No Edge Function deployed or configuration/secrets changed.
-- No Cloudflare Pages settings or production deployment changed.
+- No Cloudflare Pages settings or production deployment changed. Cloudflare's GitHub integration did attempt an automatic preview for the separate flame-chick-platform Worker; it reported Failed / Not deployed for commit 7681c0b8c8709bfdd0a5bef6a8a7c5d875aa84ce. No production deployment resulted.
 - No main or POS release branch changes.
 - No Supabase Logs Explorer or log-query APIs used.
 
