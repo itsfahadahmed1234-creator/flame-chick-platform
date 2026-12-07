@@ -8,6 +8,9 @@ on:
       - "apps/flame-chick-rider/**"
       - "tests/rider-invitation-acceptance.test.mjs"
       - "tests/rider-session-recovery.test.mjs"
+      - "tests/rider-web-push.test.mjs"
+      - "supabase/functions/flame-chick-delivery-api/**"
+      - "supabase/migrations/*rider_web_push*"
       - ".github/workflows/rider-reliability-checks.yml"
   push:
     branches:
@@ -16,6 +19,9 @@ on:
       - "apps/flame-chick-rider/**"
       - "tests/rider-invitation-acceptance.test.mjs"
       - "tests/rider-session-recovery.test.mjs"
+      - "tests/rider-web-push.test.mjs"
+      - "supabase/functions/flame-chick-delivery-api/**"
+      - "supabase/migrations/*rider_web_push*"
       - ".github/workflows/rider-reliability-checks.yml"
 
 permissions:
@@ -39,4 +45,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run Rider session and invitation regression tests
-        run: node --test tests/rider-invitation-acceptance.test.mjs tests/rider-session-recovery.test.mjs
+        run: node --test tests/rider-invitation-acceptance.test.mjs tests/rider-session-recovery.test.mjs tests/rider-web-push.test.mjs
