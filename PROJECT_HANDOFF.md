@@ -5595,3 +5595,17 @@ No Production deployment, DB changes, migrations, Edge Function changes, alias s
 - Live `flame-chick-delivery-api` remains version 6. No Edge Function deployment, secret change, Rider Cloudflare Pages deployment, PR merge, or real-device test has occurred. PR #48 remains unmerged. GitHub `main` and the POS release branch remain untouched.
 - No Supabase Logs Explorer, log-query APIs, log ingestion, or related data were accessed. No production order, payment, assignment, or Rider task was created or mutated.
 - Full implementation and activation sequence: `docs/handoffs/2026-12-07-rider-web-push-implementation.md`.
+
+
+## RIDER WEB PUSH — UPDATED PRODUCTION CHECKPOINT (2026-12-07)
+
+This section supersedes the earlier pre-secret/pre-deployment status recorded above.
+
+- The owner confirmed all three Rider Web Push secrets were configured directly in the Supabase Dashboard. Secret values were not read, retrieved, copied, or exposed.
+- The existing production `flame-chick-delivery-api` was deployed on 2026-12-07 and is **ACTIVE at version 10** (previously version 9). Live bundle verification confirmed the server-side lookups for all three push secrets, Rider-only push-config/subscribe/unsubscribe routes, the outbox dispatcher, and pinned `jsr:@daaku/webpush@0.2.0`. No secret values were inspected. Existing `verify_jwt=false` remains unchanged; the function performs its own request authentication.
+- Latest PR head before this documentation checkpoint: `78380b6f9cfe276e099f1c2c64eada86ead94633`. Rider Reliability Checks run `47794821291` completed successfully, including the Deno 2.9.8 Delivery API type-check and the Node.js 22 Rider regression suite.
+- PR #48 remains open and mergeable against `cloudflare/rider-production`. Rider UI has not yet been merged or released to Cloudflare Pages. Do not merge/deploy the UI until the production release gate is explicitly approved.
+- The authenticated Rider `view=push-config` route has not yet been tested with a real Rider session; the expected response is the public VAPID key only. Browser subscription registration and real Android/iOS background delivery/click-through remain untested.
+- No push subscriptions were added. The 15 previously identified historical outbox rows remain pending and unchanged; no outbox claim was run. No order, payment, delivery task, assignment, or Rider operational data was mutated.
+- No Cloudflare Pages deployment, GitHub `main` change, POS release change, Supabase Logs Explorer, log-query API, or log-ingestion surface was used.
+- Next steps: after explicit approval, merge PR #48 to publish the Rider UI; then use an active Rider account to verify `view=push-config`, opt in, confirm subscription persistence, and run controlled Android Chrome and supported iOS Home Screen device tests using an explicitly approved offer.
