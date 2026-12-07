@@ -1535,7 +1535,7 @@ async function flameChickFetchStaffRole(userId,accessToken){
 function flameChickIsInvalidRefreshResponse(status,data){
   const details=[data?.code,data?.error,data?.error_code,data?.message,data?.msg,data?.error_description].filter(Boolean).join(' ').toLowerCase();
   return (status===400||status===401)&&(
-    /invalid_grant|invalid refresh token|refresh[\s_-]*token.*(not found|invalid|expired|revoked|already used)|session.*(not found|expired|revoked)/i.test(details)
+    /invalid_grant|invalid refresh token|refresh[\s_-]*token.*(not[\s_-]*found|invalid|expired|revoked|already[\s_-]*used)|session.*(not found|expired|revoked)/i.test(details)
   );
 }
 function flameChickScheduleSessionRefresh(session,delayOverride){
@@ -1571,7 +1571,7 @@ function flameChickHandleSessionRefreshFailure(error){
 async function flameChickRefreshSessionIfNeeded(session,{force=false}={}){
   if(!session?.access_token)return null;
   const expiresAt=Number(session.expires_at||0);
-  if(!force&&expiresAt&&expiresAt*1000>Date.now()+FLAME_CHICK_SESSION_REFRESH_EARLY_MS)return session;
+  if(!force&&expiresAt&&expiresAt*1000>Date.now()+FLAME_CHICK_SESSION_REFRESH_EARLY_MS){flameChickScheduleSessionRefresh(session);return session;}
   if(!session.refresh_token){
     const error=new Error('The POS staff session has no refresh token.');
     error.invalidSession=true;
