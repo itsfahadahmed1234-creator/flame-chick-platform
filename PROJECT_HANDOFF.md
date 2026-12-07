@@ -5720,3 +5720,25 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - Adds a regression test to `tests/rider-web-push.test.mjs` confirming the canonical 60-second intent and guarded two-expression replacement.
 - CI / PR / Production migration status: pending. Do not mark resolved until the migration is reviewed, the Rider Reliability Checks pass, the migration is applied to Production, and the resulting live function is confirmed to contain exactly two 60-second expiry expressions and retain its 10-minute heartbeat check.
 - No Supabase Logs Explorer, log-query API or log-ingestion surface was used. No orders, payments, offers, assignments, tasks, Rider profiles or notification outbox rows were mutated in diagnosis.
+
+
+## RIDER OFFER EXPIRY CONSTRAINT CORRECTION — PRODUCTION APPLIED — 2026-12-07
+
+### Root cause and source change
+- PR #50, "Fix Rider offer expiry constraint mismatch", merged into `cloudflare/rider-production` as merge commit `a884b995b8843c7058054e67a329d018b7bbf18b`.
+- Targeted Rider Reliability Checks run `47810661607` passed on PR head `69867a8749719a49c21f3007f516ee4be40f03d3`.
+- The Production constraint `delivery_task_offers_deadline_check` requires `expires_at = offered_at + interval '1 minute'`, but the live `public.flame_chick_manage_delivery(jsonb)` function contained two `v_now + interval '3 minutes'` expressions. This caused assignment offer insertion to fail and the transaction to roll back.
+- The merged guarded migration `20261207112844_flame_chick_rider_offer_expiry_60_seconds_alignment.sql` changes only those two expressions to 60 seconds. It leaves the constraint, the ten-minute Rider heartbeat rule, grants, tables and data unchanged.
+
+### Production application and verification
+- Applied successfully to Supabase Production project `adkrxfnawdiljhjaavnj` on 2026-12-07 using the Supabase migration tool. Supabase assigned remote migration version `20261207124421` (the version differs from the source filename timestamp).
+- Independent read-only verification after application: three-minute expression count **0**; 60-second expression count **2**; ten-minute heartbeat check **present**; deadline constraint still exactly one minute.
+- Remote migration history now records `20261207124421_flame_chick_rider_offer_expiry_60_seconds_alignment`.
+- The correction changes only the assignment RPC definition; it did not create/assign an offer, update a task/order/payment, change Rider profiles, or claim notification outbox rows.
+- No Delivery API redeploy, POS Worker deployment, Rider Pages deployment, secrets change, or unrelated app changes were needed for this SQL function correction.
+
+### Remaining live operational validation
+- The database function/constraint mismatch is corrected and verified. A real assignment has intentionally **not** been submitted by this workflow because it would create a production offer/assignment and notify a Rider.
+- After refreshing Rider and POS, retry assignment on one existing Ready delivery only when the operator is ready to send that real offer. Confirm the Rider receives the offer and can accept it within the 60-second offer window. Do not create a new test order.
+- If the assignment still fails, capture the exact safe message from POS and continue with read-only source/metadata checks; do not access Supabase Logs or Log Ingestion.
+- GitHub `main`, Website, Admin, existing QZ signer secrets and unrelated Cloudflare resources remain untouched.
