@@ -330,9 +330,12 @@ function isAllowedPushEndpoint(value: unknown): value is string {
     const host = url.hostname.toLowerCase();
     const allowedHost =
       host === "fcm.googleapis.com" ||
-      host === "updates.push.services.mozilla.com" ||
       host === "push.services.mozilla.com" ||
+      host.endsWith(".push.services.mozilla.com") ||
       host === "wns.windows.com" ||
+      host.endsWith(".wns.windows.com") ||
+      host === "notify.windows.com" ||
+      host.endsWith(".notify.windows.com") ||
       host === "web.push.apple.com" ||
       host.endsWith(".push.apple.com");
     return url.protocol === "https:" && (url.port === "" || url.port === "443") &&
@@ -502,12 +505,13 @@ async function finishRiderPushOutbox(
   });
 }
 
-async function drainRiderPushOutbox(): Promise<void> {
+async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
   const settings = await getRiderPushSettings();
   if (!settings) return;
   const claimed = await callServiceRpc("flame_chick_claim_rider_push_outbox", { p_limit: 8 });
   if (!claimed.ok || !Array.isArray(claimed.data)) return;
 
+  let retryScheduled = false;
   for (const rawRow of claimed.data) {
     if (!isObject(rawRow) || typeof rawRow.id !== "string" ||
         typeof rawRow.recipient_user_id !== "string" || typeof rawRow.branch_id !== "string" ||
@@ -527,8 +531,9 @@ async function drainRiderPushOutbox(): Promise<void> {
     query.set("is_active", "eq.true");
     const subscriptions = await readAsService("rider_push_subscriptions?" + query.toString());
     if (!subscriptions.ok || !Array.isArray(subscriptions.data)) {
-      const retryAt = new Date(Date.now() + 30_000).toISOString();
+      const retryAt = new Date(Date.now() + 3_000).toISOString();
       await finishRiderPushOutbox(row.id, row.attempts >= 5 ? "dead_letter" : "retry", "SUBSCRIPTION_READ_FAILED", retryAt);
+      if (row.attempts < 5) retryScheduled = true;
       continue;
     }
     if (subscriptions.data.length === 0) {
@@ -562,7 +567,7 @@ async function drainRiderPushOutbox(): Promise<void> {
       } catch (error) {
         const statusCode = Number((error as { statusCode?: number })?.statusCode ?? 0);
         const permanent = (error as { permanent?: boolean })?.permanent === true || statusCode === 404 || statusCode === 410;
-        if (permanent) {
+        if (permanent || (error instanceof Error && error.message === "PUSH_CIPHERTEXT_INVALID")) {
           await markRiderPushSubscription(subscriptionId, { is_active: false });
         } else {
           temporaryFailure = true;
@@ -573,12 +578,19 @@ async function drainRiderPushOutbox(): Promise<void> {
     if (sent) {
       await finishRiderPushOutbox(row.id, "delivered");
     } else if (temporaryFailure) {
-      const delaySeconds = Math.min(180, 15 * (2 ** Math.max(0, row.attempts - 1)));
-      const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
+      const retryAt = new Date(Date.now() + 3_000).toISOString();
       await finishRiderPushOutbox(row.id, row.attempts >= 5 ? "dead_letter" : "retry", "PUSH_SEND_FAILED", retryAt);
+      if (row.attempts < 5) retryScheduled = true;
     } else {
       await finishRiderPushOutbox(row.id, "delivered", "NO_VALID_SUBSCRIPTION");
     }
+  }
+
+  // Retry transient provider/database failures within the same Edge Function
+  // invocation. This avoids a second invocation for normal short outages.
+  if (retryScheduled && retryDepth < 2) {
+    await new Promise(resolve => setTimeout(resolve, 3_200));
+    await drainRiderPushOutbox(retryDepth + 1);
   }
 }
 
