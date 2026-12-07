@@ -147,3 +147,17 @@ test("Delivery API preserves safe RPC domain messages and hides raw transport er
   assert.match(rpc, /message: safeMessage \|\| "The delivery action could not be completed\."/);
   assert.doesNotMatch(rpc, /message\.split\(":".*slice\(1\)/);
 });
+
+
+test("Delivery API sync refreshes Rider presence and returns the rider snapshot in one action", () => {
+  const start = deliveryApi.indexOf('if (action === "sync")');
+  const end = deliveryApi.indexOf('if (action === "presence")', start);
+  assert.ok(start >= 0 && end > start, "Authenticated Rider sync action must exist");
+  const route = deliveryApi.slice(start, end);
+  assert.match(route, /isActiveRider\(user\.id, token, apiKey\)/);
+  assert.match(route, /setRiderPresence\(user\.id, riderScope\.branchId, online, false\)/);
+  assert.match(route, /view:"rider"/);
+  assert.match(route, /data:tasksResult\.data/);
+  assert.match(route, /offers:offersResult\.data/);
+  assert.match(route, /last_seen_at:presence\.last_seen_at/);
+});
