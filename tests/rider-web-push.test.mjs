@@ -5,7 +5,10 @@ import { readFileSync } from "node:fs";
 const riderHtml = readFileSync("apps/flame-chick-rider/index.html", "utf8");
 const serviceWorker = readFileSync("apps/flame-chick-rider/sw.js", "utf8");
 const deliveryApi = readFileSync("supabase/functions/flame-chick-delivery-api/index.ts", "utf8");
-const migration = readFileSync("supabase/migrations/20261207082500_flame_chick_rider_web_push_v1.sql", "utf8");
+const migration = [
+  readFileSync("supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql", "utf8"),
+  readFileSync("supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql", "utf8"),
+].join("\n");
 
 test("Web Push permission is requested only from an explicit rider action", () => {
   const start = riderHtml.indexOf("async function toggleRiderPush()");
