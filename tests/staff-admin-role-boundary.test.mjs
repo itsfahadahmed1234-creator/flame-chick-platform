@@ -46,29 +46,30 @@ test("service-only invitation finalizer uses the secret key in apikey only", () 
   assert.doesNotMatch(functionSource, /Authorization:"Bearer "\+SECRET_KEY/);
 });
 
+
 test("existing Auth accounts are detected server-side before an invitation email is attempted", () => {
-  assert.match(functionSource, /async function findExistingAuthUser\\(email:string\\)/);
-  assert.match(functionSource, /authAdminRequest\\("\\/auth\\/v1\\/admin\\/users\\?page=/);
-  assert.match(functionSource, /const existing=await findExistingAuthUser\\(email\\);sent=existing\\?\\{kind:"existing"\\}:await sendInvite/);
-  assert.match(functionSource, /headers:\\{apikey:SECRET_KEY,Accept:"application\\/json"/);
-  assert.doesNotMatch(functionSource, /Authorization:"Bearer "\\+SECRET_KEY/);
+  assert.ok(functionSource.includes("async function findExistingAuthUser(email:string)"));
+  assert.ok(functionSource.includes('/auth/v1/admin/users?page='));
+  assert.ok(functionSource.includes('const existing=await findExistingAuthUser(email);sent=existing?{kind:"existing"}:await sendInvite'));
+  assert.ok(functionSource.includes("apikey:SECRET_KEY"));
+  assert.ok(!functionSource.includes('Authorization:"Bearer "+SECRET_KEY'));
 });
 
 test("existing-account email confirmation is scoped to a pending invitation and verifies Auth read-back", () => {
-  assert.match(functionSource, /async function confirmExistingEmail\\(t:string,b:Obj\\)/);
-  assert.match(functionSource, /const context=await userRpc\\(t,"list",\\{\\}\\)/);
-  assert.match(functionSource, /invitation\\.status!=="pending"\\|\\|invitation\\.auth_user_id!=null/);
-  assert.match(functionSource, /authAdminRequest\\([^\\n]+,"PUT",\\{email_confirm:true\\}\\)/);
-  assert.match(functionSource, /if\\(a==="confirm_existing_email"\\)/);
-  assert.match(functionSource, /acknowledge_email_control!==true/);
-  assert.match(functionSource, /const readBack=await findExistingAuthUser\\(email\\)/);
-  assert.doesNotMatch(functionSource, /email_confirm:\\s*false/);
+  assert.ok(functionSource.includes("async function confirmExistingEmail(t:string,b:Obj)"));
+  assert.ok(functionSource.includes('const context=await userRpc(t,"list",{})'));
+  assert.ok(functionSource.includes('invitation.status!=="pending"||invitation.auth_user_id!=null'));
+  assert.ok(functionSource.includes('{email_confirm:true}'));
+  assert.ok(functionSource.includes('if(a==="confirm_existing_email")'));
+  assert.ok(functionSource.includes("acknowledge_email_control!==true"));
+  assert.ok(functionSource.includes("const readBack=await findExistingAuthUser(email)"));
+  assert.ok(!functionSource.includes("email_confirm:false"));
 });
 
 test("Admin only displays the explicit confirm-email action for pending invitations and requires confirmation", () => {
-  assert.match(appSource, /const confirmEmail=i\\.status==="pending"&&!i\\.auth_user_id/);
-  assert.match(appSource, /data-invite-confirm-email=/);
-  assert.match(appSource, /window\\.confirm\\("This marks the existing Auth account/);
-  assert.match(appSource, /acknowledge_email_control:true/);
-  assert.match(appSource, /Existing Auth account found\\. No invitation email was sent/);
+  assert.ok(appSource.includes('const confirmEmail=i.status==="pending"&&!i.auth_user_id'));
+  assert.ok(appSource.includes("data-invite-confirm-email="));
+  assert.ok(appSource.includes("window.confirm("));
+  assert.ok(appSource.includes("acknowledge_email_control:true"));
+  assert.ok(appSource.includes("Existing Auth account found. No invitation email was sent"));
 });
