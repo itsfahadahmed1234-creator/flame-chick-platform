@@ -93,7 +93,9 @@ test("Only actionable, unexpired offers are claimed and delivered through the ex
   assert.match(deliveryApi, /flame_chick_finish_rider_push_outbox/);
   assert.match(deliveryApi, /EdgeRuntime\?\.waitUntil|runtime\.waitUntil\(task\)/);
   assert.match(deliveryApi, /offer_id: offerId/);
-  assert.match(deliveryApi, /ttl:\s*120/);
+  assert.match(deliveryApi, /ttl: pushTtlSeconds/);
+  assert.match(deliveryApi, /remainingTtlSeconds/);
+  assert.match(deliveryApi, /OFFER_EXPIRED_BEFORE_SEND/);
   assert.match(deliveryApi, /statusCode === 404 \|\| statusCode === 410/);
   assert.match(deliveryApi, /retryDepth < 2/);
   assert.match(deliveryApi, /temporaryFailure && row\.attempts < 5/);
@@ -117,7 +119,7 @@ test("Outbox RPCs are server-only and skip expired or resolved offers", () => {
   assert.match(migration, /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[1-8\]\[0-9a-f\]\{3\}-\[89ab\]\[0-9a-f\]\{3\}-\[0-9a-f\]\{12\}/);
   assert.match(migration, /20261207093144/);
   const finalMigration = readFileSync("supabase/migrations/20261207094736_flame_chick_rider_web_push_no_outbox_cleanup.sql", "utf8");
-  assert.doesNotMatch(finalMigration, /UPDATE app_private\\.notification_outbox/);
+  assert.equal(finalMigration.includes("UPDATE app_private.notification_outbox"), false);
   assert.match(finalMigration, /flame_chick_claim_rider_push_outbox/);
 });
 
@@ -127,4 +129,7 @@ test("Service worker receives minimal offer payloads and opens the Rider portal 
   assert.match(serviceWorker, /addEventListener\('notificationclick'/);
   assert.match(serviceWorker, /clients\.openWindow\(target\)/);
   assert.match(serviceWorker, /offer_id/);
+  assert.match(serviceWorker, /const target = APP_SCOPE/);
+  assert.equal(serviceWorker.includes("payload.url"), false);
+  assert.match(serviceWorker, /if \(!offerId\) return/);
 });
