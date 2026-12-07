@@ -165,5 +165,5 @@ test("Delivery API sync refreshes Rider presence and returns the rider snapshot 
 
 
 test("POS rider picker freshness allows the normal five-minute heartbeat cadence", () => {
-  assert.match(posHtml, /const fresh=Number\\.isFinite\\(seen\\)&&\\(now-seen\\)>=-15000&&\\(now-seen\\)<=480000/);
+  assert.ok(posHtml.includes("const fresh=Number.isFinite(seen)&&(now-seen)>=-15000&&(now-seen)<=480000"));
 });
