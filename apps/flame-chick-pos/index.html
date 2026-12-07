@@ -1738,8 +1738,8 @@ async function flameChickStaffApiFetch(url,method,body){
       if(error?.invalidSession)throw new Error('Your staff session has expired. Please sign in again.');
       throw new Error('Your POS login has been kept, but the session could not be renewed. Reconnect and retry.');
     }
-    if(method!=='GET')
-      throw new Error('Your POS session was renewed. This action was not repeated; please retry it once.');
+    // Both existing staff APIs authenticate and return STAFF_AUTH_REQUIRED before
+    // reaching any write branch, so this exact request is safe to retry once.
     r=await send();
     data=await read(r);
   }
