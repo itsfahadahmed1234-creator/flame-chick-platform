@@ -119,3 +119,35 @@ This is the latest canonical status and supersedes earlier statements in this ha
 2. Sign in as an active Rider, confirm authenticated `view=push-config` returns only the public VAPID key, opt in via the explicit control, and verify the subscription is stored.
 3. Verify notification delivery and click-through on supported physical devices using an explicitly approved controlled offer; verify expiry and disable/sign-out behavior. The normal Rider in-app/Realtime flow remains the source of truth.
 
+
+
+## DELIVERY ASSIGNMENT / RIDER SYNC INCIDENT — 2026-12-07
+
+### Reported symptoms
+- Rider portal displayed `Could not sync deliveries` followed by the Delivery API supported-action list.
+- POS assignment surfaced only the generic `delivery could not be completed` failure.
+
+### Read-only root-cause findings
+- Production Delivery API version 10 did not implement the Rider portal's existing authenticated POST action `sync`. The Rider page already sent `{action:'sync',online:riderWantsOnline}`; the server fell through to the generic mutation allowlist and returned the supported-action list. The correct fix is to implement the existing sync contract on the current Delivery API, not to add a separate notification function or require a second request. The new handler verifies the active Rider, refreshes presence without changing the saved accepting-jobs preference, and returns that Rider's active jobs and unexpired offers in the same response.
+- POS assignment already sends the supported `assign` action. The database RPC returns domain rejections as separate `error.code` and `error.message` fields, but the Edge Function error adapter assumed every message contained a `CODE: message` prefix. That adapter discarded the safe domain message and replaced it with a generic error. The patch preserves the domain message and maps the known branch-role rejection to 403, while continuing to suppress raw PostgREST/Postgres transport errors.
+- POS's rider picker considered a heartbeat fresh for only 4 minutes, while the Rider portal's existing background sync cadence is 5 minutes and the server's authoritative assignment validation accepts recent presence for up to 10 minutes. This could hide an otherwise eligible Rider in the POS picker between normal sync cycles. The patch increases the picker display tolerance to 8 minutes, still stricter than the server's 10-minute eligibility limit; server-side role, availability, task and order checks remain authoritative.
+
+### Read-only database snapshot (2026-12-07)
+- Three tasks passed the dispatch-pending/offering plus Ready-delivery-order checks in the sampled branch.
+- Two Rider profiles were active and marked available; one had a heartbeat within the server's 10-minute window and one was stale. The stricter four-minute POS picker window showed zero profiles at the time of the later sample. One Rider passed the full database role/presence/no-current-assignment eligibility checks.
+- The snapshot is time-sensitive and does not identify which exact Rider or task the POS user selected. It is not proof of the cause of a particular attempted assignment; the patched API will now return the safe domain rejection so a subsequent staff retry can distinguish state, role, or availability issues.
+- No assignment attempt, order mutation, task mutation, Rider write, payment write, or outbox claim was run during this diagnosis.
+
+### Patch status / release boundary
+- Draft PR #49: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/49
+- Branch: `fix/rider-delivery-sync-and-assignment-errors-2026-12-07`, base: `cloudflare/rider-production`.
+- Files changed: `apps/flame-chick-pos/index.html`, `supabase/functions/flame-chick-delivery-api/index.ts`, `tests/rider-session-recovery.test.mjs`, and `tests/rider-web-push.test.mjs`. The already-deployed Rider page's POST `sync` request remains intact; the API now implements that request.
+- Latest code/test head `519b7c3d8234b2e89ef4fdc0aa965f9141502e90` passed Rider Reliability Checks run `47800413449`: Deno 2.9.8 Delivery API type-check succeeded and the Node.js 22 Rider/Web Push regression suite succeeded (25 tests passed).
+- The PR is deliberately still a draft and is not merged. No production Edge Function deploy, POS Worker deploy, Rider Pages deploy, migration, secret change, or production data write has occurred for this incident.
+- Before release, confirm deployment targets: the existing Supabase `flame-chick-delivery-api` requires a controlled deployment of the updated Edge Function; the POS freshness filter is source-only until the appropriate production POS Worker release is performed. Do not deploy or merge without explicit approval.
+- After approved deployment, refresh Rider, confirm the sync error is gone and presence remains fresh; refresh POS, confirm the eligible Rider appears; then have staff retry the existing Ready delivery once and capture the safe domain rejection if it still fails. Do not create a new order/task solely for this test.
+
+### Safety
+- No Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
+- No orders, payments, assignments, delivery tasks, Rider profiles, or outbox rows were modified.
+- GitHub `main`, existing Rider production deployment, and current live Edge Function version 10 were not changed.
