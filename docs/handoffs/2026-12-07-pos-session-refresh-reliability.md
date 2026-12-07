@@ -21,15 +21,15 @@ The POS now:
 2. Reconciles session state after a background tab resumes via `pageshow`, `focus`, `visibilitychange`, and browser `online` events.
 3. Uses one in-flight refresh promise so concurrent requests cannot race the rotating refresh token.
 4. Persists the new access token and refresh token together and refreshes Realtime authorization with the new access token.
-5. Preserves the saved login and retries later on network/temporary Auth service failures; it clears the session only for a response positively classified as an invalid/revoked refresh token (or a missing refresh token).
+5. Preserves the saved login and retries later on network/temporary Auth service failures; it clears the session only for a response positively classified as an invalid/revoked refresh token (or a missing refresh token). The scheduled retry also repeats staff-context restoration when initial page-load verification was interrupted by a temporary outage.
 6. Checks the session before protected Order API and Delivery API calls. For a confirmed `STAFF_AUTH_REQUIRED` response, it refreshes and retries the same request exactly once; both existing APIs authenticate before entering their staff write handlers.
 7. Keeps `sessionStorage` and the existing Owner/Admin/Manager/Cashier role allowlist unchanged. It does not move POS auth into `localStorage`.
 
 ## Automated verification
 - GitHub Actions workflow: **POS Session Reliability Checks**
 - Run: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47853383463
-- Node.js 22 suite: **13 tests passed, 0 failed**.
-- Coverage: proactive refresh and token rotation, no redundant refresh for a valid token, single-flight concurrency, temporary Auth/network failures, invalid-refresh classification, resume after visibility, lifecycle event hooks, safe single retry on the documented pre-write auth rejection, no retry for unclassified 401, tab-scoped storage, retained role allowlist, and inline JavaScript parse.
+- Node.js 22 suite: **14 tests passed, 0 failed**.
+- Coverage: proactive refresh and token rotation, refresh-timer rearming when a valid token is reused, no redundant refresh, single-flight concurrency, temporary Auth/network failures, invalid-refresh classification including underscore-separated codes, resume after visibility, scheduled recovery of incomplete startup verification, lifecycle event hooks, safe single retry on the documented pre-write auth rejection, no retry for unclassified 401, tab-scoped storage, retained role allowlist, and inline JavaScript parse.
 
 ## Release boundary / remaining validation
 - This branch has not been merged.
