@@ -5674,3 +5674,31 @@ This later sample supersedes the earlier count of one database-fresh Rider for c
 - Consequently there were zero Riders currently eligible for assignment at the time of this latest sample, even though their saved availability preferences were on. No profile was edited to refresh the heartbeat during this audit.
 - Temporary operational workaround on current production: an active Rider can use the existing availability control to go Offline and then Go available again. Those two explicit presence actions refresh `last_seen_at` and restore the rider's accepting-jobs preference to true. Use this only for a Rider intended to receive new deliveries; it is not a substitute for the code fix.
 - After the pending API sync fix is approved and deployed, the existing five-minute Rider sync request will also refresh heartbeat automatically. The POS picker uses an eight-minute display tolerance in the pending source change, while the server's ten-minute check remains authoritative.
+
+
+## RIDER SYNC / POS AVAILABILITY RELEASE — 2026-12-07 (POST-DEPLOYMENT)
+
+This section supersedes the previous PR #49 draft / not-deployed status above.
+
+### Release
+- PR #49, **Fix Rider delivery sync and surface assignment rejections**, was merged into `cloudflare/rider-production` as merge commit `a3468f17f2c8f7c7749c6d46203fe5d9e3aca416`. GitHub `main` was not modified.
+- Existing Supabase Edge Function `flame-chick-delivery-api` was deployed from that merged commit and is **ACTIVE version 11** (`verify_jwt=false`, unchanged because the function performs its own authentication).
+- Live version 11 includes authenticated POST `action:"sync"`: verifies active Rider scope, refreshes presence without overwriting the saved accepting-jobs preference, returns that Rider's current tasks and unexpired offers, and schedules the existing push-outbox dispatch.
+- Live version 11 also preserves safe delivery-assignment domain messages returned by the database RPC while suppressing raw PostgREST/Postgres transport errors.
+- Existing Cloudflare POS Worker `flamechickpos` was updated to **Worker version 23**, deployment `4d0aed80-3196-4b04-a782-74742b82e107`, 100% traffic. Version ID: `a0eaf8d9-3e96-4fd6-b7b4-1cc4c5c02f0f`. Annotation source commit: `a3468f17f2c8f7c7749c6d46203fe5d9e3aca416`.
+- Version 23 publishes the 10 allowlisted POS public files (HTML, required browser JS, two public SVGs, and public leaf QZ certificate; 569,224 bytes total). It uses the merged source's 8-minute POS Rider heartbeat display threshold, which is still stricter than the server's authoritative 10-minute assignment eligibility window.
+- POS Worker runtime configuration remains on compatibility date `2026-11-27`, standard usage model, assets route-first only for `/api/qz/sign`. The current Worker QZ signer module was retained unchanged; `ASSETS` is attached and existing `QZ_SIGNING_PRIVATE_KEY` secret binding is inherited as `secret_text`. The secret value was not read, altered, or re-entered.
+- Cloudflare account Workers subdomain `itsfahadahmed1234` and the `flamechickpos` Worker subdomain are enabled. Expected host: `https://flamechickpos.itsfahadahmed1234.workers.dev`. The existing Vercel POS host remains available as fallback.
+
+### Verification and remaining live check
+- GitHub Rider Reliability Checks run `47800413449` passed on the code/test commit: Deno 2.9.8 Delivery API type-check and all 25 Node.js 22 Rider/Web Push tests passed.
+- Post-deploy Supabase listing confirms Delivery API version 11 ACTIVE; reading the live deployed function confirms the `sync` handler and domain-message fix are present.
+- Cloudflare confirms POS Worker version 23 at 100%, its static-assets routing configuration, `ASSETS` binding, and inherited QZ secret binding.
+- The connected tools' outbound HTTP sandbox blocked direct requests to the `workers.dev` hostname, and the web viewer could not open it. Therefore no claim is made that a physical browser session or authenticated cashier/Rider session was end-to-end smoke-tested from this run. Complete the user-side browser checks after refresh: Rider portal should no longer show the unsupported-sync action error; POS should show a Rider after the portal has refreshed presence; then staff may retry one existing Ready task and read the safe rejection if eligibility/state still blocks it. Do not create a test order/task to verify.
+- Earlier read-only check found two active Riders configured available/accepting but both heartbeats older than 10 minutes, leaving zero DB-eligible Riders at that instant. Once the Rider portal is reloaded while signed in, the new five-minute sync call should refresh presence automatically. For an immediate refresh on an idle Rider, use the existing availability control to go Offline then Go available again; this toggles the saved preference back to accepting and refreshes presence.
+
+### Safety / scope
+- No schema/migration change, secret mutation, Rider Pages deployment, Website/Admin deployment, order/payment/task/assignment write, or notification outbox claim was performed as part of this release.
+- No Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
+- The existing QZ signing key and POS signer settings were preserved; no physical/kitchen printing was enabled.
+- Existing Website resources and `flame-chick-platform` Worker were untouched. Existing Vercel POS fallback remains; no Vercel deployment or alias cutover occurred.
