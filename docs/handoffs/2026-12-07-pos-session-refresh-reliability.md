@@ -10,6 +10,7 @@ Staff reported that a POS tab left open in Chrome (while another tab was used) c
 - The existing Realtime client had `autoRefreshToken:false`; after a token rotation the browser must explicitly call `realtime.setAuth(newAccessToken)`.
 
 ## Source-only correction
+- Draft PR #52: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/52
 - Branch: `fix/pos-session-refresh-2026-12-07`
 - Base: `cloudflare/rider-production`
 - POS page: `apps/flame-chick-pos/index.html`
