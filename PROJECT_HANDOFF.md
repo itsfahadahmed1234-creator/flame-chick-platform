@@ -5747,7 +5747,7 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 
 - Reported issue: POS staff can be required to sign in again after leaving the same Chrome tab open in the background and returning later.
 - Confirmed source gap: the prior POS auth code only refreshed when restoring after a page load; it did not refresh in a running tab or when returning from a background tab. Order/Delivery API 401 responses caused immediate sign-out.
-- Source correction is isolated on `fix/pos-session-refresh-2026-12-07`, based on `cloudflare/rider-production`. It adds pre-expiry refresh, tab-resume and online checks, single-flight refresh-token rotation, token persistence, Realtime `setAuth` updates, transient-error preservation, protected request preflight, and one retry only after the existing APIs' explicit pre-write `STAFF_AUTH_REQUIRED` response.
+- Source correction is isolated in draft PR #52 (https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/52), branch `fix/pos-session-refresh-2026-12-07`, based on `cloudflare/rider-production`. It adds pre-expiry refresh, tab-resume and online checks, single-flight refresh-token rotation, token persistence, Realtime `setAuth` updates, transient-error preservation, protected request preflight, and one retry only after the existing APIs' explicit pre-write `STAFF_AUTH_REQUIRED` response.
 - Existing `sessionStorage` behavior and Owner/Admin/Manager/Cashier allowlist are preserved.
 - Regression run **47864104095** passed: 14 tests, 0 failures. CI workflow: `.github/workflows/pos-session-reliability-checks.yml`.
 - Detailed handoff: [docs/handoffs/2026-12-07-pos-session-refresh-reliability.md](docs/handoffs/2026-12-07-pos-session-refresh-reliability.md).
