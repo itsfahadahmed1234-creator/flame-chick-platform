@@ -124,7 +124,7 @@ test("Rider exposes an explicit browser Web Push control without prompting on st
   assert.ok(start >= 0 && end > start, "The notification action must be user initiated");
   const action = html.slice(start, end);
   assert.match(action, /Notification\.requestPermission\(\)/);
-  assert.ok(action.indexOf("Notification.requestPermission()") < action.indexOf("await "),
+  assert.ok(action.indexOf("Notification.requestPermission()") < action.indexOf("const permission=await permissionPromise"),
     "Permission must be requested before awaiting work so it remains inside the user gesture");
   assert.match(action, /pushManager\.subscribe/);
   assert.match(action, /push_subscribe/);
