@@ -5702,3 +5702,21 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - No Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
 - The existing QZ signing key and POS signer settings were preserved; no physical/kitchen printing was enabled.
 - Existing Website resources and `flame-chick-platform` Worker were untouched. Existing Vercel POS fallback remains; no Vercel deployment or alias cutover occurred.
+
+
+## RIDER OFFER ASSIGNMENT FAILURE — ONE-MINUTE CONSTRAINT DRIFT — 2026-12-07
+
+### Confirmed root cause
+- The POS picker and live Rider portal both show the intended Rider as available. Read-only DB checks at the time of diagnosis showed one Rider fresh within the POS 8-minute and server 10-minute windows; the same profile's active Rider role check passed and it had no current assignment. Three delivery tasks were in `dispatch_pending` with their orders `ready`.
+- Production constraint `delivery_task_offers_deadline_check` enforces `expires_at = offered_at + interval '1 minute'`.
+- The live `public.flame_chick_manage_delivery(jsonb)` function instead used `v_now + interval '3 minutes'` in both the new offer INSERT and returned `expires_at` value. PostgreSQL rejects the new offer with a check-constraint violation; the transaction rolls back and the Delivery API safely returns the generic `The delivery action could not be completed.` message.
+- The checked-in canonical migration `20261124033422_flame_chick_delivery_commands_v1.sql` and the authoritative handoff both specify a 60-second offer. The Production migration history additionally contains `20261129165532_flame_chick_rider_heartbeat_offer_window_v1`, but the matching SQL file is absent from the current repository branch. The live function retains its intentional 10-minute Rider heartbeat check while its offer TTL drifted to 3 minutes. The corrective migration is deliberately limited to the two TTL expressions and preserves the existing 10-minute heartbeat validation.
+- The service-role execute grant, Rider active role, Rider availability, and database task eligibility were verified read-only. No assignment function was called, and no production task/offer/order/profile was changed during diagnosis.
+
+### Corrective patch — pending release
+- Branch: `fix/rider-offer-expiry-constraint-2026-12-07`.
+- Adds migration `20261207112844_flame_chick_rider_offer_expiry_60_seconds_alignment.sql`. It reads the current function definition, requires exactly two three-minute expiry expressions (or exactly two already-correct 60-second expressions on a fresh database), replaces only those two strings, and fails closed on any unexpected function shape.
+- The migration does not relax or replace `delivery_task_offers_deadline_check`, alter tables, or touch any existing delivery data.
+- Adds a regression test to `tests/rider-web-push.test.mjs` confirming the canonical 60-second intent and guarded two-expression replacement.
+- CI / PR / Production migration status: pending. Do not mark resolved until the migration is reviewed, the Rider Reliability Checks pass, the migration is applied to Production, and the resulting live function is confirmed to contain exactly two 60-second expiry expressions and retain its 10-minute heartbeat check.
+- No Supabase Logs Explorer, log-query API or log-ingestion surface was used. No orders, payments, offers, assignments, tasks, Rider profiles or notification outbox rows were mutated in diagnosis.
