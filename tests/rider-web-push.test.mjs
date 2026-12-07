@@ -115,6 +115,9 @@ test("Outbox RPCs are server-only and skip expired or resolved offers", () => {
   assert.match(migration, /p_status IS NULL/);
   assert.match(migration, /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[1-8\]\[0-9a-f\]\{3\}-\[89ab\]\[0-9a-f\]\{3\}-\[0-9a-f\]\{12\}/);
   assert.match(migration, /20261207093144/);
+  const finalMigration = readFileSync("supabase/migrations/20261207094736_flame_chick_rider_web_push_no_outbox_cleanup.sql", "utf8");
+  assert.doesNotMatch(finalMigration, /UPDATE app_private\\.notification_outbox/);
+  assert.match(finalMigration, /flame_chick_claim_rider_push_outbox/);
 });
 
 test("Service worker receives minimal offer payloads and opens the Rider portal on click", () => {
