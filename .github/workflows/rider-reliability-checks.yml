@@ -1,0 +1,54 @@
+name: Rider Reliability Checks
+
+on:
+  pull_request:
+    branches:
+      - cloudflare/rider-production
+    paths:
+      - "apps/flame-chick-rider/**"
+      - "tests/rider-invitation-acceptance.test.mjs"
+      - "tests/rider-session-recovery.test.mjs"
+      - "tests/rider-web-push.test.mjs"
+      - "supabase/functions/flame-chick-delivery-api/**"
+      - "supabase/migrations/*rider_web_push*"
+      - ".github/workflows/rider-reliability-checks.yml"
+  push:
+    branches:
+      - fix/rider-session-resume-reliability-2026-12-06
+    paths:
+      - "apps/flame-chick-rider/**"
+      - "tests/rider-invitation-acceptance.test.mjs"
+      - "tests/rider-session-recovery.test.mjs"
+      - "tests/rider-web-push.test.mjs"
+      - "supabase/functions/flame-chick-delivery-api/**"
+      - "supabase/migrations/*rider_web_push*"
+      - ".github/workflows/rider-reliability-checks.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rider-reliability-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rider-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Set up Deno 2.9.8
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.8"
+      - name: Type-check the existing Delivery API Web Push implementation
+        run: deno check supabase/functions/flame-chick-delivery-api/index.ts
+      - name: Run Rider session, invitation and Web Push regression tests
+        run: node --test tests/rider-invitation-acceptance.test.mjs tests/rider-session-recovery.test.mjs tests/rider-web-push.test.mjs

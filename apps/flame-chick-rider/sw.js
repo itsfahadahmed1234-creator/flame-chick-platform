@@ -25,18 +25,27 @@ self.addEventListener('push', event => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { body: event.data ? event.data.text() : '' };
+    payload = {};
   }
 
-  const title = String(payload.title || 'Flame Chick · New delivery offer');
+  // Accept only the opaque offer id emitted by the authenticated Delivery API.
+  // Never trust a notification payload to supply arbitrary title/body or a
+  // navigation URL; clicks always remain inside the Rider application.
+  const offerId = typeof payload.offer_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.offer_id)
+      ? payload.offer_id
+      : null;
+  if (!offerId) return;
+
+  const title = 'Flame Chick · New delivery offer';
   const options = {
-    body: String(payload.body || 'A new delivery is waiting. Open Flame Chick Rider to respond.'),
+    body: 'A new delivery is waiting. Open Flame Chick Rider to respond.',
     icon: new URL('./icon.svg', APP_SCOPE).href,
     badge: new URL('./icon.svg', APP_SCOPE).href,
-    tag: String(payload.tag || payload.offer_id || 'flame-chick-delivery-offer'),
+    tag: 'flame-chick-offer-' + offerId,
     renotify: false,
     requireInteraction: true,
-    data: { url: String(payload.url || APP_SCOPE), offer_id: payload.offer_id || null }
+    data: { url: APP_SCOPE, offer_id: offerId }
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -44,7 +53,7 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || APP_SCOPE, APP_SCOPE).href;
+  const target = APP_SCOPE;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
