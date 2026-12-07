@@ -44,5 +44,11 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - name: Run Rider session and invitation regression tests
+      - name: Set up Deno 2.9.8
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.8"
+      - name: Type-check the existing Delivery API Web Push implementation
+        run: deno check supabase/functions/flame-chick-delivery-api/index.ts
+      - name: Run Rider session, invitation and Web Push regression tests
         run: node --test tests/rider-invitation-acceptance.test.mjs tests/rider-session-recovery.test.mjs tests/rider-web-push.test.mjs
