@@ -1,3 +1,4 @@
+import { send as sendWebPush, vapidPublicKey } from "jsr:@daaku/webpush@0.2.0";
 // Flame Chick delivery dispatch API v1.
 // Separate function for Flame Chick rider dispatch and delivery lifecycle.
 // All writes go through service-role-only public.flame_chick_manage_delivery(jsonb).
@@ -281,22 +282,324 @@ async function isActiveRider(userId: string, token: string, apiKey: string) {
   if (!profiles.some((row) => isObject(row) && row.user_id === userId && row.branch_id === riderBranchId && row.is_active === true)) {
     return { ok:false as const, status:403, body:{ ok:false, error:{ code:"RIDER_PROFILE_REQUIRED", message:"Your active rider profile is missing for this branch." } } };
   }
-  return { ok:true as const, branchId:riderBranchId };
+  return { ok:true as const, branchId:riderBranchId, restaurantId:projection.restaurantId };
 }
+
+
+type RiderPushSettings = {
+  privateKey: JsonWebKey;
+  publicKey: string;
+  encryptionKey: Uint8Array;
+  subject: string;
+};
+
+type RiderPushQueueRow = {
+  id: string;
+  recipient_user_id: string;
+  branch_id: string;
+  restaurant_id: string;
+  payload_safe: Record<string, unknown>;
+  attempts: number;
+};
+
+let riderPushSettingsPromise: Promise<RiderPushSettings | null> | null = null;
+let riderPushDrainPromise: Promise<void> | null = null;
+
+function decodeBase64(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function encodeBytea(value: Uint8Array): string {
+  return "\\x" + Array.from(value, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function decodeBytea(value: unknown): Uint8Array {
+  if (typeof value !== "string" || !value.startsWith("\\x")) throw new Error("PUSH_CIPHERTEXT_INVALID");
+  const hex = value.slice(2);
+  if (!hex.length || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) throw new Error("PUSH_CIPHERTEXT_INVALID");
+  return Uint8Array.from(hex.match(/.{2}/g) ?? [], pair => Number.parseInt(pair, 16));
+}
+
+function isAllowedPushEndpoint(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const allowedHost =
+      host === "fcm.googleapis.com" ||
+      host === "updates.push.services.mozilla.com" ||
+      host === "push.services.mozilla.com" ||
+      host === "wns.windows.com" ||
+      host === "web.push.apple.com" ||
+      host.endsWith(".push.apple.com");
+    return url.protocol === "https:" && (url.port === "" || url.port === "443") &&
+      !url.username && !url.password && allowedHost;
+  } catch {
+    return false;
+  }
+}
+
+function validRiderPushSubscription(value: unknown): value is {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+} {
+  if (!isObject(value) || !isAllowedPushEndpoint(value.endpoint) || !isObject(value.keys)) return false;
+  return typeof value.keys.p256dh === "string" && value.keys.p256dh.length >= 32 &&
+    value.keys.p256dh.length <= 256 && /^[A-Za-z0-9_-]+$/.test(value.keys.p256dh) &&
+    typeof value.keys.auth === "string" && value.keys.auth.length >= 16 &&
+    value.keys.auth.length <= 256 && /^[A-Za-z0-9_-]+$/.test(value.keys.auth);
+}
+
+async function getRiderPushSettings(): Promise<RiderPushSettings | null> {
+  if (riderPushSettingsPromise) return riderPushSettingsPromise;
+  riderPushSettingsPromise = (async () => {
+    const privateRaw = Deno.env.get("FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY") ?? "";
+    const encryptionRaw = Deno.env.get("FLAME_CHICK_PUSH_ENCRYPTION_KEY") ?? "";
+    const subject = Deno.env.get("FLAME_CHICK_PUSH_VAPID_SUBJECT") ?? "";
+    if (!privateRaw || !encryptionRaw || !/^(https:\/\/|mailto:)/i.test(subject)) return null;
+    try {
+      const privateKey = JSON.parse(privateRaw) as JsonWebKey;
+      if (privateKey.kty !== "EC" || privateKey.crv !== "P-256" ||
+          typeof privateKey.d !== "string" || typeof privateKey.x !== "string" || typeof privateKey.y !== "string") return null;
+      const encryptionKey = decodeBase64(encryptionRaw);
+      if (encryptionKey.length !== 32) return null;
+      const publicKey = await vapidPublicKey(privateKey);
+      if (!/^[A-Za-z0-9_-]{80,100}$/.test(publicKey)) return null;
+      return { privateKey, publicKey, encryptionKey, subject };
+    } catch {
+      return null;
+    }
+  })();
+  return riderPushSettingsPromise;
+}
+
+async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode(value),
+  ));
+  const packed = new Uint8Array(iv.length + ciphertext.length);
+  packed.set(iv, 0);
+  packed.set(ciphertext, iv.length);
+  return encodeBytea(packed);
+}
+
+async function decryptRiderPushValue(value: unknown, encryptionKey: Uint8Array): Promise<string> {
+  const packed = decodeBytea(value);
+  if (packed.length < 28) throw new Error("PUSH_CIPHERTEXT_INVALID");
+  const iv = packed.slice(0, 12);
+  const ciphertext = packed.slice(12);
+  const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new TextDecoder().decode(plaintext);
+}
+
+async function hashRiderPushEndpoint(endpoint: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint)));
+  return encodeBytea(digest);
+}
+
+async function writeAsService(path: string, method: "POST" | "PATCH", value: Record<string, unknown>, prefer = "return=minimal") {
+  const res = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+    method,
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: "Bearer " + SERVICE_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Prefer: prefer,
+    },
+    body: JSON.stringify(value),
+    cache: "no-store",
+  });
+  const raw = await res.text();
+  let data: unknown = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
+  if (!res.ok) {
+    return { ok: false as const, status: res.status, data };
+  }
+  return { ok: true as const, data };
+}
+
+async function saveRiderPushSubscription(
+  userId: string,
+  branchId: string,
+  restaurantId: string,
+  subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+  encryptionKey: Uint8Array,
+  userAgent: string,
+) {
+  const endpointHash = await hashRiderPushEndpoint(subscription.endpoint);
+  const [endpointCiphertext, p256dhCiphertext, authCiphertext] = await Promise.all([
+    encryptRiderPushValue(subscription.endpoint, encryptionKey),
+    encryptRiderPushValue(subscription.keys.p256dh, encryptionKey),
+    encryptRiderPushValue(subscription.keys.auth, encryptionKey),
+  ]);
+  const path = "rider_push_subscriptions?on_conflict=rider_user_id,endpoint_hash";
+  return await writeAsService(path, "POST", {
+    restaurant_id: restaurantId,
+    branch_id: branchId,
+    rider_user_id: userId,
+    endpoint_hash: endpointHash,
+    endpoint_ciphertext: endpointCiphertext,
+    p256dh_ciphertext: p256dhCiphertext,
+    auth_ciphertext: authCiphertext,
+    user_agent: userAgent.slice(0, 500),
+    is_active: true,
+    last_seen_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }, "resolution=merge-duplicates,return=minimal");
+}
+
+async function deactivateRiderPushSubscription(
+  userId: string,
+  branchId: string,
+  restaurantId: string,
+  endpoint: string,
+) {
+  if (!isAllowedPushEndpoint(endpoint)) return { ok: false as const, status: 400 };
+  const endpointHash = await hashRiderPushEndpoint(endpoint);
+  const query = new URLSearchParams();
+  query.set("rider_user_id", "eq." + userId);
+  query.set("branch_id", "eq." + branchId);
+  query.set("restaurant_id", "eq." + restaurantId);
+  query.set("endpoint_hash", "eq." + endpointHash);
+  return await writeAsService("rider_push_subscriptions?" + query.toString(), "PATCH", {
+    is_active: false,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+async function markRiderPushSubscription(
+  subscriptionId: string,
+  changes: Record<string, unknown>,
+) {
+  const query = new URLSearchParams();
+  query.set("id", "eq." + subscriptionId);
+  return await writeAsService("rider_push_subscriptions?" + query.toString(), "PATCH", {
+    ...changes,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+async function finishRiderPushOutbox(
+  id: string,
+  status: "delivered" | "retry" | "dead_letter",
+  lastErrorCode: string | null = null,
+  nextAttemptAt: string | null = null,
+) {
+  return await callServiceRpc("flame_chick_finish_rider_push_outbox", {
+    p_id: id,
+    p_status: status,
+    p_next_attempt_at: nextAttemptAt,
+    p_last_error_code: lastErrorCode,
+  });
+}
+
+async function drainRiderPushOutbox(): Promise<void> {
+  const settings = await getRiderPushSettings();
+  if (!settings) return;
+  const claimed = await callServiceRpc("flame_chick_claim_rider_push_outbox", { p_limit: 8 });
+  if (!claimed.ok || !Array.isArray(claimed.data)) return;
+
+  for (const rawRow of claimed.data) {
+    if (!isObject(rawRow) || typeof rawRow.id !== "string" ||
+        typeof rawRow.recipient_user_id !== "string" || typeof rawRow.branch_id !== "string" ||
+        typeof rawRow.restaurant_id !== "string" || !isObject(rawRow.payload_safe)) continue;
+    const row = rawRow as unknown as RiderPushQueueRow;
+    const offerId = String(row.payload_safe.offer_id ?? "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(offerId)) {
+      await finishRiderPushOutbox(row.id, "dead_letter", "OFFER_ID_INVALID");
+      continue;
+    }
+
+    const query = new URLSearchParams();
+    query.set("select", "id,endpoint_ciphertext,p256dh_ciphertext,auth_ciphertext");
+    query.set("restaurant_id", "eq." + row.restaurant_id);
+    query.set("branch_id", "eq." + row.branch_id);
+    query.set("rider_user_id", "eq." + row.recipient_user_id);
+    query.set("is_active", "eq.true");
+    const subscriptions = await readAsService("rider_push_subscriptions?" + query.toString());
+    if (!subscriptions.ok || !Array.isArray(subscriptions.data)) {
+      const retryAt = new Date(Date.now() + 30_000).toISOString();
+      await finishRiderPushOutbox(row.id, row.attempts >= 5 ? "dead_letter" : "retry", "SUBSCRIPTION_READ_FAILED", retryAt);
+      continue;
+    }
+    if (subscriptions.data.length === 0) {
+      await finishRiderPushOutbox(row.id, "delivered", "NO_ACTIVE_SUBSCRIPTION");
+      continue;
+    }
+
+    let sent = false;
+    let temporaryFailure = false;
+    for (const rawSubscription of subscriptions.data) {
+      if (!isObject(rawSubscription) || typeof rawSubscription.id !== "string") continue;
+      const subscriptionId = rawSubscription.id;
+      try {
+        const endpoint = await decryptRiderPushValue(rawSubscription.endpoint_ciphertext, settings.encryptionKey);
+        const p256dh = await decryptRiderPushValue(rawSubscription.p256dh_ciphertext, settings.encryptionKey);
+        const auth = await decryptRiderPushValue(rawSubscription.auth_ciphertext, settings.encryptionKey);
+        if (!isAllowedPushEndpoint(endpoint)) throw new Error("PUSH_ENDPOINT_INVALID");
+        await sendWebPush(
+          { endpoint, keys: { p256dh, auth } },
+          JSON.stringify({ version: 1, offer_id: offerId }),
+          {
+            vapid: settings.privateKey,
+            subscriber: settings.subject,
+            ttl: 120,
+            urgency: "high",
+            topic: offerId.replaceAll("-", "").slice(0, 32),
+          },
+        );
+        sent = true;
+        await markRiderPushSubscription(subscriptionId, { last_seen_at: new Date().toISOString(), last_success_at: new Date().toISOString() });
+      } catch (error) {
+        const statusCode = Number((error as { statusCode?: number })?.statusCode ?? 0);
+        const permanent = (error as { permanent?: boolean })?.permanent === true || statusCode === 404 || statusCode === 410;
+        if (permanent) {
+          await markRiderPushSubscription(subscriptionId, { is_active: false });
+        } else {
+          temporaryFailure = true;
+        }
+      }
+    }
+
+    if (sent) {
+      await finishRiderPushOutbox(row.id, "delivered");
+    } else if (temporaryFailure) {
+      const delaySeconds = Math.min(180, 15 * (2 ** Math.max(0, row.attempts - 1)));
+      const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
+      await finishRiderPushOutbox(row.id, row.attempts >= 5 ? "dead_letter" : "retry", "PUSH_SEND_FAILED", retryAt);
+    } else {
+      await finishRiderPushOutbox(row.id, "delivered", "NO_VALID_SUBSCRIPTION");
+    }
+  }
+}
+
+function scheduleRiderPushDispatch(): void {
+  if (riderPushDrainPromise) return;
+  const task = drainRiderPushOutbox()
+    .catch(() => undefined)
+    .finally(() => { riderPushDrainPromise = null; });
+  riderPushDrainPromise = task;
+  const runtime = (globalThis as typeof globalThis & {
+    EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void };
+  }).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(task);
+  else void task;
+}
+
 
 export async function handleDeliveryApiRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: CORS_HEADERS });
   if (!SUPABASE_URL || !SERVICE_KEY || PUBLIC_KEYS.length === 0) {
     return response({ ok: false, error: { code: "CONFIG_MISSING", message: "The Flame Chick delivery API is not configured." } }, 503);
-  }
-
-  // Rider Web Push stays disabled until encrypted subscription persistence,
-  // server-only key management, and trusted hook/config RPCs are implemented.
-  if (req.method === "POST" && req.headers.has("x-flame-chick-push-hook")) {
-    return response({ ok:false, error:{
-      code:"PUSH_NOT_CONFIGURED",
-      message:"Rider push notifications are temporarily unavailable. Keep the Rider app open and refresh offers."
-    } },503);
   }
 
   const apiKey = req.headers.get("apikey") ?? "";
@@ -358,14 +661,32 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
       ]);
       if (!tasksResult.ok) return response(tasksResult.body, tasksResult.status);
       if (!offersResult.ok) return response(offersResult.body, offersResult.status);
+      scheduleRiderPushDispatch();
       return response({ ok:true, view:"rider", data:tasksResult.data, offers:offersResult.data });
     }
 
     if (view === "push-config") {
-      return response({ ok:false, error:{
-        code:"PUSH_NOT_CONFIGURED",
-        message:"Rider push notifications are temporarily unavailable. Keep the Rider app open and refresh offers."
-      } },503);
+      const riderScope = await isActiveRider(user.id, token, apiKey);
+      if (!riderScope.ok) return response(riderScope.body, riderScope.status);
+      const settings = await getRiderPushSettings();
+      if (!settings) {
+        return response({ ok:false, error:{ code:"PUSH_NOT_CONFIGURED", message:"Rider notifications are not configured yet. Keep Rider open and connected for new offers." } },503);
+      }
+      const subscriptionQuery = new URLSearchParams();
+      subscriptionQuery.set("select", "id");
+      subscriptionQuery.set("restaurant_id", "eq." + riderScope.restaurantId);
+      subscriptionQuery.set("branch_id", "eq." + riderScope.branchId);
+      subscriptionQuery.set("rider_user_id", "eq." + user.id);
+      subscriptionQuery.set("is_active", "eq.true");
+      const subscriptions = await readAsService("rider_push_subscriptions?" + subscriptionQuery.toString());
+      if (!subscriptions.ok || !Array.isArray(subscriptions.data)) {
+        return response({ ok:false, error:{ code:"PUSH_STATUS_UNAVAILABLE", message:"Rider notification status could not be checked." } },503);
+      }
+      return response({
+        ok:true,
+        vapid_public_key:settings.publicKey,
+        subscription_active:subscriptions.data.length>0,
+      });
     }
     if (view !== "dispatch") {
       return response({ ok: false, error: { code: "DELIVERY_VIEW_INVALID", message: "Choose dispatch or rider." } }, 400);
@@ -412,6 +733,7 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
     ]);
     if (!tasks.ok) return response(tasks.body, tasks.status);
     if (!riders.ok) return response(riders.body, riders.status);
+    scheduleRiderPushDispatch();
     return response({ ok: true, view: "dispatch", data: { tasks: tasks.data, riders: riders.data } });
   }
 
@@ -452,14 +774,42 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
     args.p_request_id = requestId;
     const result = await callServiceRpc(rpcName,args);
     if(!result.ok) return response({ ok:false, error:{ code:"DELIVERY_OFFER_ACTION_FAILED", message:result.message.split(":").slice(1).join(":").trim() || "This delivery offer is no longer available." } },result.status);
+    scheduleRiderPushDispatch();
     return response(result.data,200);
   }
 
   if (action === "push_subscribe" || action === "push_unsubscribe") {
-    return response({ ok:false, error:{
-      code:"PUSH_NOT_CONFIGURED",
-      message:"Rider push notifications are temporarily unavailable. Keep the Rider app open and refresh offers."
-    } },503);
+    const riderScope = await isActiveRider(user.id, token, apiKey);
+    if (!riderScope.ok) return response(riderScope.body, riderScope.status);
+    if (action === "push_unsubscribe") {
+      const endpoint = String(body.endpoint ?? (isObject(body.subscription) ? body.subscription.endpoint ?? "" : ""));
+      if (!isAllowedPushEndpoint(endpoint)) {
+        return response({ ok:false, error:{ code:"PUSH_ENDPOINT_INVALID", message:"The browser push subscription is invalid." } },400);
+      }
+      const result = await deactivateRiderPushSubscription(user.id, riderScope.branchId, riderScope.restaurantId, endpoint);
+      if (!result.ok) return response({ ok:false, error:{ code:"PUSH_UNSUBSCRIBE_FAILED", message:"Your notification subscription could not be updated. Please retry." } },503);
+      return response({ ok:true, enabled:false });
+    }
+    const settings = await getRiderPushSettings();
+    if (!settings) {
+      return response({ ok:false, error:{ code:"PUSH_NOT_CONFIGURED", message:"Rider notifications are not configured yet. Keep Rider open and connected for new offers." } },503);
+    }
+    if (!validRiderPushSubscription(body.subscription)) {
+      return response({ ok:false, error:{ code:"PUSH_SUBSCRIPTION_INVALID", message:"The browser did not provide a valid push subscription." } },400);
+    }
+    const result = await saveRiderPushSubscription(
+      user.id,
+      riderScope.branchId,
+      riderScope.restaurantId,
+      body.subscription,
+      settings.encryptionKey,
+      req.headers.get("user-agent") ?? "",
+    );
+    if (!result.ok) {
+      return response({ ok:false, error:{ code:"PUSH_SUBSCRIBE_FAILED", message:"Your notification subscription could not be saved. Please retry." } },503);
+    }
+    scheduleRiderPushDispatch();
+    return response({ ok:true, enabled:true });
   }
 
   const allowed = new Set(["assign", "picked_up", "delivered", "reject", "failed", "return_reported", "confirm_return"]);
@@ -478,6 +828,7 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
 
   const result = await callDeliveryRpc(payload);
   if (!result.ok) return response(result.body, result.status);
+  scheduleRiderPushDispatch();
   return response(result.data, 200);
 }
 
