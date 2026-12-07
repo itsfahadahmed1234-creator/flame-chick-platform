@@ -1553,8 +1553,10 @@ function flameChickScheduleSessionRefresh(session,delayOverride){
       flameChickScheduleSessionRefresh(current,FLAME_CHICK_SESSION_REFRESH_RETRY_MS);
       return;
     }
-    try{await flameChickRefreshSessionIfNeeded(current);}
-    catch(error){flameChickHandleSessionRefreshFailure(error);}
+    try{
+      if(!flameChickStaffProfile){await restoreFlameChickStaffSession();return;}
+      await flameChickRefreshSessionIfNeeded(current);
+    }catch(error){flameChickHandleSessionRefreshFailure(error);}
   },Math.min(Math.max(1000,nextDelay),2_147_000_000));
 }
 function flameChickHandleSessionRefreshFailure(error){
