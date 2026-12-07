@@ -75,6 +75,49 @@ async function systemRpc(action:string,payload:Obj):Promise<unknown>{
  const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_admin_system_command",{method:"POST",headers:{apikey:SECRET_KEY,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({p_action:action,p_payload:payload}),cache:"no-store"});
  const x=await body(r);if(!r.ok)throw rpcErr(x);return x;
 }
+async function authAdminRequest(path:string,method:"GET"|"PUT"="GET",payload?:Obj):Promise<unknown>{
+ if(!SECRET_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff account administration is not configured.");
+ const r=await fetch(SUPABASE_URL+path,{method,headers:{apikey:SECRET_KEY,Accept:"application/json",...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
+ const x=await body(r);
+ if(!r.ok)throw new ApiError("STAFF_AUTH_ADMIN_REQUEST_FAILED",502,"Supabase Auth could not safely verify the existing account. No email-confirmation change was made.");
+ return x;
+}
+async function findExistingAuthUser(email:string):Promise<Obj|null>{
+ const target=email.trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)||target.length>254)throw new ApiError("STAFF_EMAIL_INVALID",400,"The invitation email address is invalid.");
+ for(let page=1;page<=10;page++){
+  const raw=await authAdminRequest("/auth/v1/admin/users?page="+page+"&per_page=1000");
+  if(!obj(raw)||!Array.isArray(raw.users))throw new ApiError("STAFF_AUTH_ADMIN_RESPONSE_INVALID",502,"Supabase Auth returned an invalid user list. No email-confirmation change was made.");
+  const found=raw.users.find((candidate)=>obj(candidate)&&typeof candidate.email==="string"&&candidate.email.trim().toLowerCase()===target&&candidate.deleted_at==null&&candidate.is_anonymous!==true);
+  if(obj(found)&&typeof found.id==="string")return found;
+  if(raw.users.length<1000)return null;
+ }
+ throw new ApiError("STAFF_AUTH_USER_LOOKUP_LIMIT",503,"The existing Auth account could not be located within the safe lookup limit. No email-confirmation change was made.");
+}
+async function confirmExistingEmail(t:string,b:Obj):Promise<Obj>{
+ if(Object.keys(b).some(key=>!["action","invitation_id","acknowledge_email_control"].includes(key)))throw new ApiError("STAFF_EMAIL_CONFIRM_REQUEST_INVALID",400,"The email-confirmation request contains unsupported fields.");
+ const invitationId=String(b.invitation_id??"").trim();
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invitationId)||b.acknowledge_email_control!==true)throw new ApiError("STAFF_EMAIL_CONFIRM_REQUEST_INVALID",400,"Confirm the intended person's email control and select the exact pending invitation.");
+ const context=await userRpc(t,"list",{});
+ if(!obj(context)||!["admin","owner"].includes(String(context.actor_role))||!Array.isArray(context.invitations))throw new ApiError("STAFF_ADMIN_FORBIDDEN",403,"Only an active Flame Chick Admin or Owner can confirm an existing account email.");
+ const invitation=context.invitations.find((item)=>obj(item)&&item.id===invitationId);
+ if(!obj(invitation))throw new ApiError("STAFF_INVITATION_NOT_FOUND",404,"The pending staff invitation could not be found. Refresh Staff & Riders and try again.");
+ if(invitation.status!=="pending"||invitation.auth_user_id!=null)throw new ApiError("STAFF_INVITATION_NOT_ELIGIBLE",409,"Only a pending invitation without a linked Auth account can use this action.");
+ const email=String(invitation.email??"").trim().toLowerCase();
+ const existing=await findExistingAuthUser(email);
+ if(!existing||typeof existing.id!=="string")throw new ApiError("STAFF_AUTH_USER_NOT_FOUND",404,"No existing Auth account matches this invitation email. No email-confirmation change was made.");
+ const confirmed=typeof existing.email_confirmed_at==="string"&&existing.email_confirmed_at.length>0||typeof existing.confirmed_at==="string"&&existing.confirmed_at.length>0;
+ if(confirmed)return{ok:true,invitation_id:invitationId,email_confirmed:true,already_confirmed:true};
+ const updated=await authAdminRequest("/auth/v1/admin/users/"+encodeURIComponent(existing.id),"PUT",{email_confirm:true});
+ const updatedUser=obj(updated)&&obj(updated.user)?updated.user:updated;
+ let verified=obj(updatedUser)&&(typeof updatedUser.email_confirmed_at==="string"&&updatedUser.email_confirmed_at.length>0||typeof updatedUser.confirmed_at==="string"&&updatedUser.confirmed_at.length>0);
+ if(!verified){
+  const readBack=await findExistingAuthUser(email);
+  verified=!!readBack&&(typeof readBack.email_confirmed_at==="string"&&readBack.email_confirmed_at.length>0||typeof readBack.confirmed_at==="string"&&readBack.confirmed_at.length>0);
+ }
+ if(!verified)throw new ApiError("STAFF_EMAIL_CONFIRMATION_UNVERIFIED",502,"Supabase Auth did not confirm the email on read-back. Do not repeat the action; refresh Auth Users and check its status.");
+ return{ok:true,invitation_id:invitationId,email_confirmed:true,already_confirmed:false};
+}
 function duplicate(status:number,x:unknown):boolean{if(![400,409,422].includes(status))return false;const v=obj(x)?x:{};const s=[v.code,v.error,v.msg,v.message,v.error_description].filter(y=>typeof y==="string").join(" ").toLowerCase();return /already.?registered|already.?exists|user.?exists|email.?exists/.test(s);}
 async function sendInvite(email:string,name:string,phone:string|null,role:string):Promise<{kind:"sent";id:string}|{kind:"existing"}>{
  let redirect:string;
@@ -99,7 +142,7 @@ async function invite(t:string,b:Obj):Promise<Obj>{
  if(status==="sent"||status==="accepted")return{ok:true,invitation_id:id,status,idempotent:true};
  if(authId)return{ok:true,invitation_id:id,status:"sent",recovered:true,result:await systemRpc("complete_invitation",{invitation_id:id,auth_user_id:authId})};
  let sent:{kind:"sent";id:string}|{kind:"existing"};
- try{sent=await sendInvite(email,name,phone,role);}catch(e){try{await systemRpc("fail_invitation",{invitation_id:id,failure_code:"AUTH_PROVIDER_ERROR"});}catch{}throw e;}
+ try{const existing=await findExistingAuthUser(email);sent=existing?{kind:"existing"}:await sendInvite(email,name,phone,role);}catch(e){try{await systemRpc("fail_invitation",{invitation_id:id,failure_code:"AUTH_PROVIDER_ERROR"});}catch{}throw e;}
  if(sent.kind==="existing")return{ok:true,invitation_id:id,status:"pending",existing_account:true,message:"This email already has an account. Its owner must sign in with the confirmed email and accept the invitation."};
  try{return{ok:true,invitation_id:id,status:"sent",result:await systemRpc("complete_invitation",{invitation_id:id,auth_user_id:sent.id})};}
  catch{try{await systemRpc("fail_invitation",{invitation_id:id,auth_user_id:sent.id,failure_code:"AUTH_FINALIZATION_FAILED"});}catch{}throw new ApiError("STAFF_INVITATION_FINALIZATION_PENDING",503,"The Auth invitation exists but needs database recovery. Use Retry Finalize before sending again.");}
@@ -113,6 +156,7 @@ async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  if(rawBytes>16000)throw new ApiError("REQUEST_TOO_LARGE",413,"The staff request is too large.");
  if(a==="dashboard_summary")return await dashboardSummary(t,b);
  if(a==="invite")return await invite(t,b);
+ if(a==="confirm_existing_email")return await confirmExistingEmail(t,b);
  if(a==="accept_invitation")return{ok:true,result:await userRpc(t,a,{})};
  if(a==="retry_finalize"){
   const id=String(b.invitation_id??"");const pending=await userRpc(t,a,{invitation_id:id});
