@@ -155,13 +155,18 @@ async function callDeliveryRpc(payload: Record<string, unknown>) {
   if (!res.ok || (isObject(data) && data.ok === false)) {
     const outer = isObject(data) && isObject(data.error) ? data.error : data;
     const err = isObject(outer) ? outer : {};
-    const message = String(err.message ?? err.details ?? ("Delivery action failed (" + res.status + ")."));
-    const code = String(err.code ?? "");
+    const message = String(err.message ?? err.details ?? "");
+    const messageCode = message.match(/^([A-Z0-9_]{3,64}):\\s*(.*)$/);
+    const code = String(err.code ?? messageCode?.[1] ?? "");
+    const safeMessage = messageCode
+      ? messageCode[2].trim()
+      : (isObject(data) && data.ok === false ? message : "");
     const status = code === "P0002" || code.endsWith("_NOT_FOUND") ? 404 :
       code === "23505" || code === "OFFER_EXPIRED" || code.endsWith("_ALREADY_ASSIGNED") ||
       code.endsWith("_ALREADY_RESOLVED") || code.endsWith("_STATE_INVALID") ||
       code === "RIDER_NOT_AVAILABLE" || code === "DELIVERY_NOT_AWAITING_ASSIGNMENT" ? 409 :
-      code === "42501" || code.endsWith("_ROLE_REQUIRED") || code.endsWith("_ACCESS_DENIED") ? 403 :
+      code === "42501" || code.endsWith("_ROLE_REQUIRED") || code.endsWith("_ACCESS_DENIED") ||
+      code === "RIDER_NOT_ACTIVE_FOR_BRANCH" ? 403 :
       code === "22023" || code === "22P02" || code.endsWith("_INVALID") ||
       code.endsWith("_REQUIRED") || code.endsWith("_TOO_LONG") ? 400 : 500;
     return {
@@ -170,8 +175,12 @@ async function callDeliveryRpc(payload: Record<string, unknown>) {
       body: {
         ok: false,
         error: {
-          code: message.split(":")[0].match(/^[A-Z0-9_]{3,64}$/)?.[0] ?? "DELIVERY_API_ERROR",
-          message: message.split(":").slice(1).join(":").trim() || "The delivery action could not be completed.",
+          code: messageCode?.[1] ?? code.match(/^[A-Z0-9_]{3,64}$/)?.[0] ?? "DELIVERY_API_ERROR",
+          // Domain errors returned by flame_chick_manage_delivery store their
+          // code and safe user-facing message in separate JSON fields. Preserve
+          // that message instead of assuming every message begins with "CODE:".
+          // Do not surface raw PostgREST/Postgres failures to staff.
+          message: safeMessage || "The delivery action could not be completed.",
         },
       },
     };
