@@ -376,7 +376,12 @@ async function getRiderPushSettings(): Promise<RiderPushSettings | null> {
       return null;
     }
   })();
-  return riderPushSettingsPromise;
+  const settings = await riderPushSettingsPromise;
+  // Do not pin a missing/invalid configuration for the lifetime of a warm
+  // isolate; an operator can add the required secrets without waiting for
+  // every existing isolate to be recycled.
+  if (!settings) riderPushSettingsPromise = null;
+  return settings;
 }
 
 async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array): Promise<string> {
@@ -566,8 +571,14 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
         await markRiderPushSubscription(subscriptionId, { last_seen_at: new Date().toISOString(), last_success_at: new Date().toISOString() });
       } catch (error) {
         const statusCode = Number((error as { statusCode?: number })?.statusCode ?? 0);
-        const permanent = (error as { permanent?: boolean })?.permanent === true || statusCode === 404 || statusCode === 410;
-        if (permanent || (error instanceof Error && error.message === "PUSH_CIPHERTEXT_INVALID")) {
+        const errorName = String((error as { name?: string })?.name ?? "");
+        const errorMessage = error instanceof Error ? error.message : "";
+        const permanent = (error as { permanent?: boolean })?.permanent === true ||
+          statusCode === 404 || statusCode === 410 ||
+          errorMessage === "PUSH_CIPHERTEXT_INVALID" ||
+          errorMessage === "PUSH_ENDPOINT_INVALID" ||
+          errorName === "OperationError"; 
+        if (permanent) {
           await markRiderPushSubscription(subscriptionId, { is_active: false });
         } else {
           temporaryFailure = true;
