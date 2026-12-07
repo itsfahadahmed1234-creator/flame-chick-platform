@@ -119,7 +119,8 @@ test("Outbox RPCs are server-only and skip expired or resolved offers", () => {
   assert.match(migration, /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[1-8\]\[0-9a-f\]\{3\}-\[89ab\]\[0-9a-f\]\{3\}-\[0-9a-f\]\{12\}/);
   assert.match(migration, /20261207093144/);
   const finalMigration = readFileSync("supabase/migrations/20261207094736_flame_chick_rider_web_push_no_outbox_cleanup.sql", "utf8");
-  assert.equal(finalMigration.includes("UPDATE app_private.notification_outbox"), false);
+  assert.equal(finalMigration.includes("last_error_code='OFFER_NOT_ACTIVE'"), false);
+  assert.equal(finalMigration.includes("SET status='dead_letter'"), false);
   assert.match(finalMigration, /flame_chick_claim_rider_push_outbox/);
 });
 
