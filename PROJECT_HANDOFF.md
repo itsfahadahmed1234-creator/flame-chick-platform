@@ -5662,3 +5662,15 @@ This is the latest canonical status and supersedes earlier statements in this ha
 - No Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
 - No orders, payments, assignments, delivery tasks, Rider profiles, or outbox rows were modified.
 - GitHub `main`, existing Rider production deployment, and current live Edge Function version 10 were not changed.
+
+
+### Latest read-only heartbeat recheck — 2026-12-07
+
+This later sample supersedes the earlier count of one database-fresh Rider for current operational status:
+- Active Rider profiles: 2.
+- Profiles configured to accept jobs: 2.
+- Profiles marked available: 2.
+- Profiles with a heartbeat inside the database's 10-minute eligibility window: **0**; both latest heartbeats were older than 10 minutes.
+- Consequently there were zero Riders currently eligible for assignment at the time of this latest sample, even though their saved availability preferences were on. No profile was edited to refresh the heartbeat during this audit.
+- Temporary operational workaround on current production: an active Rider can use the existing availability control to go Offline and then Go available again. Those two explicit presence actions refresh `last_seen_at` and restore the rider's accepting-jobs preference to true. Use this only for a Rider intended to receive new deliveries; it is not a substitute for the code fix.
+- After the pending API sync fix is approved and deployed, the existing five-minute Rider sync request will also refresh heartbeat automatically. The POS picker uses an eight-minute display tolerance in the pending source change, while the server's ten-minute check remains authoritative.
