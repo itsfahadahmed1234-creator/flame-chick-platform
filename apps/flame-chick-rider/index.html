@@ -339,7 +339,10 @@ function riderPushApplicationKey(value){
   return Uint8Array.from(raw,character=>character.charCodeAt(0));
 }
 function riderPushNeedsHomeScreen(){
-  return /iphone|ipad|ipod/i.test(navigator.userAgent||'')&&!riderAppInstalled();
+  const userAgent=navigator.userAgent||'';
+  const appleMobile=/iphone|ipad|ipod/i.test(userAgent)||
+    (/macintosh/i.test(userAgent)&&Number(navigator.maxTouchPoints||0)>1);
+  return appleMobile&&!riderAppInstalled();
 }
 function renderRiderPushControl(message){
   const status=$('riderPushStatus');
