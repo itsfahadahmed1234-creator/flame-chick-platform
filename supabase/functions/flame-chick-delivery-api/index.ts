@@ -323,6 +323,12 @@ function decodeBytea(value: unknown): Uint8Array {
   return Uint8Array.from(hex.match(/.{2}/g) ?? [], pair => Number.parseInt(pair, 16));
 }
 
+function copyToArrayBuffer(value: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(value.byteLength);
+  new Uint8Array(buffer).set(value);
+  return buffer;
+}
+
 function isAllowedPushEndpoint(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 2048) return false;
   try {
@@ -385,7 +391,7 @@ async function getRiderPushSettings(): Promise<RiderPushSettings | null> {
 }
 
 async function encryptRiderPushValue(value: string, encryptionKey: Uint8Array, associatedData: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["encrypt"]);
+  const key = await crypto.subtle.importKey("raw", copyToArrayBuffer(encryptionKey), { name: "AES-GCM" }, false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const additionalData = new TextEncoder().encode(associatedData);
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
@@ -405,7 +411,7 @@ async function decryptRiderPushValue(value: unknown, encryptionKey: Uint8Array, 
   const iv = packed.slice(0, 12);
   const ciphertext = packed.slice(12);
   const additionalData = new TextEncoder().encode(associatedData);
-  const key = await crypto.subtle.importKey("raw", encryptionKey, { name: "AES-GCM" }, false, ["decrypt"]);
+  const key = await crypto.subtle.importKey("raw", copyToArrayBuffer(encryptionKey), { name: "AES-GCM" }, false, ["decrypt"]);
   const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData }, key, ciphertext);
   return new TextDecoder().decode(plaintext);
 }
