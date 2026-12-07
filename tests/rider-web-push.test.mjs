@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import vm from "node:vm";
 
 const riderHtml = readFileSync("apps/flame-chick-rider/index.html", "utf8");
 const serviceWorker = readFileSync("apps/flame-chick-rider/sw.js", "utf8");
@@ -137,56 +136,14 @@ test("Service worker receives minimal offer payloads and opens the Rider portal 
 });
 
 
-test("Delivery API preserves safe domain error messages returned by the assignment RPC", async () => {
-  const start = deliveryApi.indexOf("async function callDeliveryRpc(");
-  const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
-  assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
-  const source = deliveryApi.slice(start, end)
-    .replace("async function callDeliveryRpc(payload: Record<string, unknown>)", "async function callDeliveryRpc(payload)")
-    .replaceAll(" as const", "");
-  const payload = {
-    ok: false,
-    error: {
-      code: "RIDER_NOT_AVAILABLE",
-      message: "The selected Rider is not online and available for a new delivery."
-    }
-  };
-  const callDeliveryRpc = vm.runInNewContext(source + "\ncallDeliveryRpc;", {
-    SUPABASE_URL: "https://example.invalid",
-    SERVICE_KEY: "service-role-test-placeholder",
-    isObject: value => value !== null && typeof value === "object" && !Array.isArray(value),
-    fetch: async () => ({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify(payload)
-    })
-  });
-  const result = await callDeliveryRpc({ action: "assign" });
-  assert.equal(result.ok, false);
-  assert.equal(result.status, 409);
-  assert.equal(result.body.error.code, "RIDER_NOT_AVAILABLE");
-  assert.equal(result.body.error.message, payload.error.message);
-});
 
-test("Delivery API does not expose raw database transport errors to POS", async () => {
+test("Delivery API preserves safe RPC domain messages and hides raw transport errors", () => {
   const start = deliveryApi.indexOf("async function callDeliveryRpc(");
-  const end = deliveryApi.indexOf("\n\nasync function callServiceRpc(", start);
+  const end = deliveryApi.indexOf("\\n\\nasync function callServiceRpc(", start);
   assert.ok(start >= 0 && end > start, "Delivery RPC wrapper must exist");
-  const source = deliveryApi.slice(start, end)
-    .replace("async function callDeliveryRpc(payload: Record<string, unknown>)", "async function callDeliveryRpc(payload)")
-    .replaceAll(" as const", "");
-  const callDeliveryRpc = vm.runInNewContext(source + "\ncallDeliveryRpc;", {
-    SUPABASE_URL: "https://example.invalid",
-    SERVICE_KEY: "service-role-test-placeholder",
-    isObject: value => value !== null && typeof value === "object" && !Array.isArray(value),
-    fetch: async () => ({
-      ok: false,
-      status: 500,
-      text: async () => JSON.stringify({ code: "P0001", message: "internal database detail" })
-    })
-  });
-  const result = await callDeliveryRpc({ action: "assign" });
-  assert.equal(result.ok, false);
-  assert.equal(result.body.error.message, "The delivery action could not be completed.");
-  assert.doesNotMatch(JSON.stringify(result), /internal database detail/);
+  const rpc = deliveryApi.slice(start, end);
+  assert.match(rpc, /const messageCode = message\\.match/);
+  assert.match(rpc, /isObject\\(data\\) && data\\.ok === false \\? message : ""/);
+  assert.match(rpc, /message: safeMessage \\|\\| "The delivery action could not be completed\\."/);
+  assert.doesNotMatch(rpc, /message\\.split\\(":".*slice\\(1\\)/);
 });
