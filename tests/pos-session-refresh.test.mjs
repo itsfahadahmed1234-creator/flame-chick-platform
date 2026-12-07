@@ -297,6 +297,14 @@ test("session renewal is attempted when a suspended POS tab becomes visible agai
   assert.equal(harness.context.flameChickStaffSession.refresh_token, "resumed-refresh");
 });
 
+test("scheduled recovery re-verifies staff context when startup verification has not completed", () => {
+  const start = html.indexOf("function flameChickScheduleSessionRefresh");
+  const end = html.indexOf("function flameChickHandleSessionRefreshFailure", start);
+  assert.ok(start >= 0 && end > start, "POS session retry scheduler must exist");
+  const scheduler = html.slice(start, end);
+  assert.match(scheduler, /if\(!flameChickStaffProfile\)\{await restoreFlameChickStaffSession\(\);return;\}/);
+});
+
 test("POS registers page-show, focus, visibility and online recovery hooks", () => {
   const harness = loadHelpers(async () => response(200, {}), session(600));
   harness.helpers.bindFlameChickStaffSessionLifecycle();
