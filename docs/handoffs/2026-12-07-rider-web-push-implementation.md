@@ -6,8 +6,8 @@
 - All source changes are on fix/rider-session-resume-reliability-2026-12-06.
 - Pull request #48: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/48
 - PR base: cloudflare/rider-production.
-- PR is open and has not been merged or deployed.
-- Latest functional source commit validated by CI: 27868a024ef6f09a6ee23c1ecf65382285c6ac2d. The subsequent commits updated only handoff documentation.
+- PR is open and has not been merged. Rider Pages and Delivery API production releases are still pending.
+- Functional source has since been refined for multi-device partial-send retries. CI must be rechecked against the current PR head after these refinements.
 - GitHub Actions Rider Reliability Checks, run #34 (47782919852), passed on that functional source commit. It runs Deno 2.9.8 type-checking of the Delivery API and the Node.js 22 Rider invitation/session/Web Push regression tests.
 
 ## Architecture decision
@@ -43,17 +43,21 @@
 - Uses row locks with SKIP LOCKED, bounded attempts, short in-request retries, and disables subscriptions that return HTTP 404/410 or fail authenticated decryption.
 - Runs in the original Delivery API request's background lifetime via EdgeRuntime.waitUntil().
 
-### Database migration (not applied)
+### Database migration (applied and verified)
 
-New source file:
-supabase/migrations/20261207082500_flame_chick_rider_web_push_v1.sql
+Versioned source files:
+- `supabase/migrations/20261207093110_flame_chick_rider_web_push_v1.sql`
+- `supabase/migrations/20261207093144_flame_chick_rider_web_push_uuid_pattern_fix.sql`
+
+Production migration history records both versions. The second version corrects the UUID validator in the outbox claim RPC. The obsolete pre-versioned file was removed from the feature branch so future migration syncs do not try to reapply it.
 
 - Grants only service_role the insert/update privileges needed for encrypted subscription upserts.
 - Adds service-role-only SECURITY DEFINER RPCs for bounded outbox claiming and completion/retry.
 - Public/anon/authenticated execution is revoked; only service_role can call the RPCs.
 - Claims only current, unexpired, actionable offers. Historical/pending outbox records for expired or resolved offers are retired rather than shown to Riders.
-- The production database currently has 15 older pending delivery-offer outbox rows from earlier operations. The claim migration filters them against current offer/task/order/Rider state and will not send stale alerts.
-- This migration remains a reviewed source file only; it has not been applied.
+- Before any push sending, a read-only eligibility audit found 15 pending historical delivery-offer events and zero currently actionable offers. Their rows were left unchanged. The claim routine only selects offers that remain offered, unexpired, connected to an offering task and ready order, and assigned to an active rider; it retires stale events when the dispatcher next runs.
+- Verification confirmed RLS and FORCE RLS remain enabled on the subscription table and outbox; service_role has subscription SELECT/INSERT/UPDATE; anon/authenticated cannot execute either outbox RPC; service_role can execute both. The outbox rows have not been claimed or changed.
+- The applied migration creates only the secure claim/finish RPCs and grants service-role subscription writes. No subscription rows were added.
 
 ## Required secrets before activation
 
@@ -74,19 +78,17 @@ Never place any of these values in browser code, a migration, a handoff, or the 
 
 ## Release boundary and required sequence
 
-Nothing has been activated in production. In particular:
-
-- No Supabase migration applied or data written.
+Database security groundwork is now installed, but push delivery is not active. In particular:
 - No Edge Function deployed or configuration/secrets changed.
 - No Cloudflare Pages settings or production deployment changed. Cloudflare's GitHub integration did attempt an automatic preview for the separate flame-chick-platform Worker; it reported Failed / Not deployed for commit 7681c0b8c8709bfdd0a5bef6a8a7c5d875aa84ce. No production deployment resulted.
 - No main or POS release branch changes.
 - No Supabase Logs Explorer or log-query APIs used.
 
-After separate user approval, the release sequence should be:
-1. Review and apply the new database migration.
-2. Configure the three Edge Function secrets without exposing their values.
-3. Deploy the updated existing flame-chick-delivery-api function.
-4. Merge PR #48 into cloudflare/rider-production to publish the Rider UI through the existing Cloudflare Pages project.
+Remaining release sequence:
+1. Configure the three Edge Function secrets through Supabase secret management without exposing their values in chat or Git. The available connected Supabase tools do not include a secret-write operation, and this environment has no authenticated Supabase CLI session; this is the current deployment blocker.
+2. Deploy the updated existing `flame-chick-delivery-api` only after the secrets are configured. The live function remains version 6.
+3. Verify `view=push-config` returns the public VAPID key for an authenticated active Rider without exposing the private key.
+4. Merge PR #48 into `cloudflare/rider-production` to publish the Rider UI through the existing Cloudflare Pages project.
 5. Test on real Android Chrome and supported iOS/iPadOS Home Screen Rider installations using a controlled, approved offer. Verify opt-in, background receipt, click-through, server-side expiry and disable/sign-out behavior.
 
-Until those steps are explicitly approved and performed, production push notifications remain unavailable and the existing live Rider site remains unchanged.
+The database RPC/security groundwork is present, but production push notifications remain unavailable until the secrets are configured, the existing Delivery API is deployed, the Rider PR is merged, and real-device behavior is verified. No outbox claim was run and the 15 pending historical rows remain unchanged.
