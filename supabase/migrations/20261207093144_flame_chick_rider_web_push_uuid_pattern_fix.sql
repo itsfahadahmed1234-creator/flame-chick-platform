@@ -1,5 +1,6 @@
 -- Correct the strict UUID validator in Rider push outbox candidate selection.
 -- The initial Web Push migration is already applied as version 20261207093110.
+-- This correction is recorded as migration version 20261207093144.
 -- This follow-up replaces the claim function only; it does not touch outbox rows.
 
 CREATE OR REPLACE FUNCTION public.flame_chick_claim_rider_push_outbox(
