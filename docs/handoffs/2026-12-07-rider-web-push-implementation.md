@@ -59,6 +59,7 @@ Production migration history records all three versions. The second version corr
 - Public/anon/authenticated execution is revoked; only service_role can call the RPCs.
 - The final claim routine selects only current, unexpired, actionable offers. It updates only selected, eligible outbox rows into processing state. Ineligible historical rows are neither selected nor rewritten.
 - Before any push sending, a read-only eligibility audit found 15 pending historical delivery-offer events and zero currently actionable offers. All 15 rows remain pending and unchanged. The final claim routine filters on offered status, future expiry, offering task, ready order and active Rider.
+- Migration 20261207094736 replaces the earlier claim function with the final no-cleanup implementation. The older two definitions remain in migration history but no dispatcher ever called them before the final replacement.
 - Verification confirmed RLS and FORCE RLS remain enabled on the subscription table and outbox; service_role has subscription SELECT/INSERT/UPDATE; anon/authenticated cannot execute either outbox RPC; service_role can execute both. The outbox rows have not been claimed or changed.
 - The applied migrations create the secure claim/finish RPCs, correct the UUID validator, remove the earlier stale-row cleanup clause, and grant service-role subscription writes. No subscription rows were added.
 
