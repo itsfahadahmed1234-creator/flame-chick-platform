@@ -5558,3 +5558,18 @@ No Production deployment, DB changes, migrations, Edge Function changes, alias s
 - Handoff: `docs/handoffs/2026-12-06-rider-session-resume-reliability.md`.
 - Safety: no Supabase Logs/Log Explorer/log-query APIs used; no Supabase migrations, data writes, Edge Function deployments, order/payment/task mutations, secrets, Cloudflare production settings or production deployment changed. `main` and POS release branch remain untouched.
 - Next: review/merge PR #48 only after approval, then verify the Cloudflare Pages Rider production deployment. Web Push remains a separate feature; do not claim background offer reliability until implemented.
+
+
+## Rider Web Push implementation — source-only PR #48 update (2026-12-07)
+
+- User decision: retain the existing Rider website/PWA and implement browser Web Push only. No APK/native FCM work is included.
+- Implementation branch: fix/rider-session-resume-reliability-2026-12-06; PR #48 targets only cloudflare/rider-production: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/48. PR remains open and unmerged.
+- Architecture: reuse the existing flame-chick-delivery-api Edge Function; no separate notification Edge Function. Dispatch uses EdgeRuntime.waitUntil() in the original request invocation and reuses app_private.notification_outbox.
+- Rider UI: explicit Enable/Disable notifications control; permission requested from the button gesture; browser service worker / PushManager subscription; subscription reconciliation after sign-in; local + server unsubscribe on disable/sign-out. iPhone/iPad installs are guided to add Rider to the Home Screen before opting in.
+- Server: authenticated Rider-only push config/subscribe/unsubscribe routes; pinned @daaku/webpush@0.2.0; private VAPID JWK and AES-256-GCM encryption key remain Edge Function secrets. Subscription endpoint hash is SHA-256; endpoint and subscription keys are AES-GCM encrypted with authenticated context bound to restaurant, branch, rider and field. Payload includes only offer UUID/version, never customer/order PII.
+- Outbox: new migration supabase/migrations/20261207082500_flame_chick_rider_web_push_v1.sql adds service-role-only claim/finish RPCs and service-role subscription write grants. Claims verify active, unexpired offer/task/order/Rider state and use row locks with SKIP LOCKED. The 15 legacy pending outbox events observed during the audit are not blindly sent; stale/resolved offers are retired.
+- Retry: bounded short-delay retries occur inside the original Delivery API invocation; later Delivery API requests may drain retained retry events. No scheduled worker or extra Edge Function was added.
+- Validation: GitHub Actions Rider Reliability Checks run #31 (47782490777) passed, including Deno 2.9.8 type-check of the Delivery API and Node.js 22 tests for invitation/session, browser opt-in, encrypted persistence, Rider scoping, outbox safety and service-worker click handling.
+- Release prerequisites (not completed): apply the new migration; set FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY, FLAME_CHICK_PUSH_ENCRYPTION_KEY and FLAME_CHICK_PUSH_VAPID_SUBJECT as Supabase Edge Function secrets; deploy the existing Delivery API; then merge the Rider UI PR to Cloudflare Pages and real-device test.
+- Safety status: no migration applied, no DB data written, no Edge Function deployment or secret changes, no Cloudflare production changes/deployment, no main/POS branch modifications, and no Supabase log queries.
+- Full details and release sequence: docs/handoffs/2026-12-07-rider-web-push-implementation.md.
