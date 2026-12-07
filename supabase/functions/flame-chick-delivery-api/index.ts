@@ -801,6 +801,57 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
   if (!isObject(body)) return response({ ok: false, error: { code: "INVALID_REQUEST", message: "Request body must be a JSON object." } }, 400);
 
   const action = String(body.action ?? "").toLowerCase();
+  if (action === "sync") {
+    const riderScope = await isActiveRider(user.id, token, apiKey);
+    if (!riderScope.ok) return response(riderScope.body, riderScope.status);
+
+    // A sync request both refreshes Rider presence and returns the current
+    // delivery snapshot, preserving the original single-invocation heartbeat.
+    const online = body.online !== false;
+    const presence = await setRiderPresence(user.id, riderScope.branchId, online, false);
+    if (!presence.ok) {
+      return response({ ok:false, error:{ code:"RIDER_PRESENCE_UPDATE_FAILED", message:presence.message } }, presence.status);
+    }
+
+    const taskQuery = new URLSearchParams();
+    taskQuery.set("select",
+      "id,status,recipient_name_snapshot,recipient_phone_snapshot,address_snapshot,area_name_snapshot,delivery_fee_snapshot,delivery_instructions_snapshot,dispatch_started_at,assigned_at,picked_up_at,out_for_delivery_at,delivered_at,failed_at,failure_reason,return_reported_at,return_confirmed_at,orders!inner(id,order_number,status,fulfillment_type,total,payment_status,customer_name,customer_phone,delivery_address,delivery_instructions,order_items(id,line_number,quantity,product_name_snapshot,variant_label_snapshot,deal_title_snapshot,line_total,item_notes,order_item_modifiers(id,modifier_group_name_snapshot,modifier_name_snapshot,quantity,total_price_snapshot))),delivery_assignments!inner(id,rider_user_id,status,is_current,assigned_at,accepted_at,picked_up_at,delivered_at,created_at)");
+    taskQuery.set("branch_id", "eq." + riderScope.branchId);
+    taskQuery.set("delivery_assignments.rider_user_id", "eq." + user.id);
+    taskQuery.set("delivery_assignments.is_current", "eq.true");
+    taskQuery.set("delivery_assignments.status", "in.(accepted,out_for_delivery,failed)");
+    taskQuery.set("return_confirmed_at", "is.null");
+    taskQuery.set("status", "in.(accepted,out_for_delivery,failed)");
+    taskQuery.set("orders.fulfillment_type", "eq.delivery");
+    taskQuery.set("order", "created_at.asc");
+
+    const offersQuery = new URLSearchParams();
+    offersQuery.set("select", "id,delivery_task_id,offer_round,offered_at,expires_at,delivery_tasks!inner(id,status,area_name_snapshot,delivery_fee_snapshot,orders!inner(order_number,status))");
+    offersQuery.set("rider_user_id", "eq." + user.id);
+    offersQuery.set("status", "eq.offered");
+    offersQuery.set("expires_at", "gt." + new Date().toISOString());
+    offersQuery.set("delivery_tasks.status", "eq.offering");
+    offersQuery.set("delivery_tasks.orders.status", "eq.ready");
+
+    const [tasksResult, offersResult] = await Promise.all([
+      readAsService("delivery_tasks?" + taskQuery.toString()),
+      readAsService("delivery_task_offers?" + offersQuery.toString()),
+    ]);
+    if (!tasksResult.ok) return response(tasksResult.body, tasksResult.status);
+    if (!offersResult.ok) return response(offersResult.body, offersResult.status);
+
+    scheduleRiderPushDispatch();
+    return response({
+      ok:true,
+      view:"rider",
+      data:tasksResult.data,
+      offers:offersResult.data,
+      availability_status:presence.availability_status,
+      accepting_jobs:presence.accepting_jobs,
+      last_seen_at:presence.last_seen_at,
+    });
+  }
+
   if (action === "presence") {
     const riderScope = await isActiveRider(user.id, token, apiKey);
     if (!riderScope.ok) return response(riderScope.body, riderScope.status);
