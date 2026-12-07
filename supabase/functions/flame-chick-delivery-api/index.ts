@@ -672,20 +672,9 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
       if (!settings) {
         return response({ ok:false, error:{ code:"PUSH_NOT_CONFIGURED", message:"Rider notifications are not configured yet. Keep Rider open and connected for new offers." } },503);
       }
-      const subscriptionQuery = new URLSearchParams();
-      subscriptionQuery.set("select", "id");
-      subscriptionQuery.set("restaurant_id", "eq." + riderScope.restaurantId);
-      subscriptionQuery.set("branch_id", "eq." + riderScope.branchId);
-      subscriptionQuery.set("rider_user_id", "eq." + user.id);
-      subscriptionQuery.set("is_active", "eq.true");
-      const subscriptions = await readAsService("rider_push_subscriptions?" + subscriptionQuery.toString());
-      if (!subscriptions.ok || !Array.isArray(subscriptions.data)) {
-        return response({ ok:false, error:{ code:"PUSH_STATUS_UNAVAILABLE", message:"Rider notification status could not be checked." } },503);
-      }
       return response({
         ok:true,
         vapid_public_key:settings.publicKey,
-        subscription_active:subscriptions.data.length>0,
       });
     }
     if (view !== "dispatch") {
