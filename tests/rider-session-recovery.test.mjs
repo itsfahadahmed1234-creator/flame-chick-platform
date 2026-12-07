@@ -145,3 +145,13 @@ test("Rider page's inline browser scripts parse", () => {
     if (code) new vm.Script(code, { filename: "rider-inline-" + index + ".js" });
   }
 });
+
+
+test("Rider delivery sync uses the supported authenticated rider view", () => {
+  const start = html.indexOf("async function syncRiderState");
+  const end = html.indexOf("function stopRiderPresence", start);
+  assert.ok(start >= 0 && end > start, "Rider delivery sync handler must exist");
+  const sync = html.slice(start, end);
+  assert.match(sync, /deliveryRequest\\('GET',\\{view:'rider'\\}\\)/);
+  assert.doesNotMatch(sync, /action:'sync'/);
+});
