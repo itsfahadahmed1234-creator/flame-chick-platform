@@ -27,7 +27,7 @@ The POS now:
 
 ## Automated verification
 - GitHub Actions workflow: **POS Session Reliability Checks**
-- Run: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47853383463
+- Run: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47864104095
 - Node.js 22 suite: **14 tests passed, 0 failed**.
 - Coverage: proactive refresh and token rotation, refresh-timer rearming when a valid token is reused, no redundant refresh, single-flight concurrency, temporary Auth/network failures, invalid-refresh classification including underscore-separated codes, resume after visibility, scheduled recovery of incomplete startup verification, lifecycle event hooks, safe single retry on the documented pre-write auth rejection, no retry for unclassified 401, tab-scoped storage, retained role allowlist, and inline JavaScript parse.
 
