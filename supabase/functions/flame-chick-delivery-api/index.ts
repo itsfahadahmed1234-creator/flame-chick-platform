@@ -300,6 +300,7 @@ type RiderPushQueueRow = {
   restaurant_id: string;
   payload_safe: Record<string, unknown>;
   attempts: number;
+  offer_expires_at: string;
 };
 
 let riderPushSettingsPromise: Promise<RiderPushSettings | null> | null = null;
@@ -530,8 +531,15 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
   for (const rawRow of claimed.data) {
     if (!isObject(rawRow) || typeof rawRow.id !== "string" ||
         typeof rawRow.recipient_user_id !== "string" || typeof rawRow.branch_id !== "string" ||
-        typeof rawRow.restaurant_id !== "string" || !isObject(rawRow.payload_safe)) continue;
+        typeof rawRow.restaurant_id !== "string" || typeof rawRow.offer_expires_at !== "string" ||
+        !Number.isFinite(Date.parse(rawRow.offer_expires_at)) || !isObject(rawRow.payload_safe)) continue;
     const row = rawRow as unknown as RiderPushQueueRow;
+    const remainingTtlSeconds = Math.floor((Date.parse(row.offer_expires_at) - Date.now()) / 1000);
+    if (remainingTtlSeconds <= 0) {
+      await finishRiderPushOutbox(row.id, "dead_letter", "OFFER_EXPIRED_BEFORE_SEND");
+      continue;
+    }
+    const pushTtlSeconds = Math.max(1, Math.min(120, remainingTtlSeconds));
     const offerId = String(row.payload_safe.offer_id ?? "");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(offerId)) {
       await finishRiderPushOutbox(row.id, "dead_letter", "OFFER_ID_INVALID");
@@ -578,7 +586,7 @@ async function drainRiderPushOutbox(retryDepth = 0): Promise<void> {
           {
             vapid: settings.privateKey,
             subscriber: settings.subject,
-            ttl: 120,
+            ttl: pushTtlSeconds,
             urgency: "high",
             topic: offerId.replaceAll("-", "").slice(0, 32),
           },
