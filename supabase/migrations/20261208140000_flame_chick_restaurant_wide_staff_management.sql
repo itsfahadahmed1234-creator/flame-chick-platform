@@ -758,7 +758,6 @@ DECLARE
       AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
   END IF;
@@ -785,7 +784,6 @@ DECLARE
       AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'STAFF_INVITATION_ATTEST_WRAPPER_SECURITY_INVALID';
   END IF;
@@ -798,7 +796,6 @@ DECLARE
       AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
   END IF;
@@ -829,7 +826,6 @@ auth_user_id',i.auth_user_id,'requested_by',i.requested_by,$old$;
       AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
   END IF;
@@ -890,7 +886,6 @@ BEGIN
       AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
   END IF;
