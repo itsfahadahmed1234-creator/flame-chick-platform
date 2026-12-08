@@ -78,7 +78,7 @@ The POS adapter test verifies that all four authorised roles can construct an ou
 - POS offline-history regression [48042665283](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665283): **success**.
 - PR-triggered local database workflow [48042665240](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665240): **success** on the same application/test head. A further duplicate run [48042937290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042937290) was queued by subsequent documentation-only PR-head updates and was still starting the disposable local Supabase stack at the time of this update; no application/SQL test source changed after the two successful database runs.
 
-## Latest validation on final PR head before filename alignment
+## Historical validation snapshot before migration filename alignment
 
 - PR head before the migration filename synchronization: `ff9cfa658150cd58bb2d9db351cfae15fe7a3e6a`.
 - Disposable local Supabase database regression [48043158913](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158913): **success**; full migration history, revision 2 → 3, Served payment, exact replay, no duplicate payment and table release all passed.
@@ -86,7 +86,7 @@ The POS adapter test verifies that all four authorised roles can construct an ou
 - POS arrival/layout [48043158873](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158873): **success**.
 - POS offline-history [48043158851](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158851): **success**.
 - Production Supabase migration ledger reports `20261208110756 flame_chick_pos_order_revision_insert_v1`; live function checks returned both revision-persistence assertions true and preserved the RPC security boundary.
-- The migration filename was then synchronized to the Production version; the SQL contents were not changed. CI must pass again on the resulting updated PR head before merge.
+- This is a historical validation snapshot from before filename alignment. See “Final validation and Production release” at the top of this handoff for the completed later checks and Production deployment.
 
 ## Production safety and exact next steps
 
