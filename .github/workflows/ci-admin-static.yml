@@ -5,6 +5,7 @@ on:
     branches:
       - work/production-source-audit
       - cloudflare/admin-production
+      - feature/restaurant-wide-staff-account-management-2026-12-08
       - work/admin-save-auto-publish-2026-12-04
       - work/admin-menu-simplification-2026-12-01
       - work/admin-draft-preview-api-scope
