@@ -81,3 +81,16 @@ https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/56
 **Production deployment completed:** PR #56 was merged into `release/pos-rider-delivery-optimization-2026-11-28` as `14ecd11f12fee976e0d9d10c63df7511375496d6`. The existing release workflow [run 48032833428](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48032833428) passed tests, allowlisted build, Wrangler dry-run and deployment. Cloudflare now reports POS Worker **version 26** (`7bdac825-dee6-48f3-92f0-9adfffcc392e`) at **100% traffic**, deployment `8d21dd0c-4dc3-4b81-8455-1c40828b9cec`. Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings are retained; no secret value was read.
 
 **Live acceptance remains pending:** after deployment, an authorised operational Dine-in payment must confirm completed/paid/zero-balance in Production, free the table and appear in History. Do not create artificial test orders/payments. Keep the table open if Production confirmation is missing. The original generic error may also conceal a separate Postgres RPC exception; do not inspect Supabase logs under the absolute no-log-access restriction.
+
+---
+
+## Superseding finding — database revision persistence and Flame Hour checkout (2026-12-08)
+
+The previous PR #56 handoff attributed the remaining generic Dine-in error to the POS sync queue and stated no database migration was needed for that queue correction. Subsequent read-only inspection of the live database function found an independent, earlier failure: the initial `orders` INSERT omitted `local_revision`, so PostgreSQL stored its default 1 even when the POS sent a later revision. A later sync after Served/settlement can then hit `POS_ORDER_NO_LONGER_EDITABLE` before payment replay. The earlier conclusion was incomplete and is superseded by PR #57.
+
+The Flame Hour card/role UI and trusted Order API pricing already supported the authorised outside-hours override. The POS sync adapter rejected the deal locally before the request reached the server. PR #57 corrects this adapter gate while keeping server-derived staff authorization, database schedule time and audit snapshot authoritative.
+
+See the complete continuation handoff:
+`docs/handoffs/2026-12-08-pos-dinein-revision-flame-hour-fix.md`
+
+PR #57 remains open. Its timestamped SQL migration is validated against disposable local Supabase but **has not been applied to Production**, and its POS code has **not been deployed**. Current production Worker remains v26. Production migration application and PR merge/deployment require separate approval.
