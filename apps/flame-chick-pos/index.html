@@ -5131,7 +5131,8 @@ async function syncPendingUnifiedPosOrderPass(){
           error.code='POS_CATALOG_STALE';error.status=409;throw error;
         }
         const payload=window.FlameChickPosSyncV3.buildSyncPayload(order,catalogSnapshot,flameChickStaffProfile.branch_id,{
-          contract:window.FlameChickCatalogV3,dealView:window.FlameChickCatalogV3DealView
+          contract:window.FlameChickCatalogV3,dealView:window.FlameChickCatalogV3DealView,
+          staffRole:flameChickStaffProfile.role
         });
         const latestBefore=await get(STORES.orders,candidate.id)||order;
         latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
