@@ -53,3 +53,64 @@ test('an unqueued failure rejects and releases the coordinator for future retrie
   await assert.rejects(coordinator.request(),/unexpected sync failure/);
   assert.equal(coordinator.isRunning(),false);
 });
+
+const ORDER_ID='99000000-0000-4000-8000-000000000001';
+const PAYMENT_ID='aa000000-0000-4000-8000-000000000001';
+const paymentRequest={request_id:PAYMENT_ID,amount:599,payment_method:'cash'};
+const unpaidAck={
+  local_order_id:ORDER_ID,local_revision:7,status:'served',
+  payment_status:'unpaid',balance_due:599
+};
+const paidAck={
+  local_order_id:ORDER_ID,local_revision:7,status:'completed',
+  payment_status:'paid',paid_amount:599,balance_due:0
+};
+
+test('an older unpaid order acknowledgement cannot clear a payment queued in flight',()=>{
+  const request={local_order_id:ORDER_ID,local_revision:7};
+  const latest={
+    localOrderId:'LOCAL-1',localRevision:7,
+    pendingPayment:{requestId:PAYMENT_ID,amount:599,method:'cash'}
+  };
+  assert.equal(canClearSyncQueue(request,latest,unpaidAck),false);
+  assert.equal(paymentIntentAcknowledged(request.payment,latest.pendingPayment,unpaidAck),false);
+});
+
+test('an exact full-paid Production acknowledgement clears the matching payment intent',()=>{
+  const request={local_order_id:ORDER_ID,local_revision:7,payment:paymentRequest};
+  const latest={
+    localOrderId:'LOCAL-1',localRevision:7,
+    pendingPayment:{requestId:PAYMENT_ID,amount:599,method:'cash'}
+  };
+  assert.equal(paymentIntentAcknowledged(request.payment,latest.pendingPayment,paidAck),true);
+  assert.equal(canClearSyncQueue(request,latest,paidAck),true);
+});
+
+test('a payment acknowledgement with a different request ID or amount cannot clear the queued intent',()=>{
+  const request={local_order_id:ORDER_ID,local_revision:7,payment:paymentRequest};
+  const latest={
+    localOrderId:'LOCAL-1',localRevision:7,
+    pendingPayment:{requestId:'bb000000-0000-4000-8000-000000000001',amount:599,method:'cash'}
+  };
+  assert.equal(canClearSyncQueue(request,latest,paidAck),false);
+  latest.pendingPayment={requestId:PAYMENT_ID,amount:600,method:'cash'};
+  assert.equal(canClearSyncQueue(request,latest,paidAck),false);
+});
+
+test('a matching payment intent stays queued unless Production confirms completed and zero balance',()=>{
+  const request={local_order_id:ORDER_ID,local_revision:7,payment:paymentRequest};
+  const latest={
+    localOrderId:'LOCAL-1',localRevision:7,
+    pendingPayment:{requestId:PAYMENT_ID,amount:599,method:'cash'}
+  };
+  assert.equal(canClearSyncQueue(request,latest,unpaidAck),false);
+  assert.equal(canClearSyncQueue(request,latest,{...paidAck,balance_due:1}),false);
+  assert.equal(canClearSyncQueue(request,latest,{...paidAck,status:'served'}),false);
+});
+
+test('ordinary order sync without a payment intent can clear on the exact order revision',()=>{
+  const request={local_order_id:ORDER_ID,local_revision:7};
+  const latest={localOrderId:'LOCAL-1',localRevision:7};
+  assert.equal(canClearSyncQueue(request,latest,unpaidAck),true);
+  assert.equal(canClearSyncQueue(request,{...latest,localRevision:8},unpaidAck),false);
+});
