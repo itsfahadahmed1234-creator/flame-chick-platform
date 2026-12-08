@@ -147,12 +147,13 @@ The Website/POS/Rider application files were not modified, and no deployment was
 
 The following source checks were run through GitHub Actions on the feature branch:
 
-- **Admin Static Checks:** passed on commit `2349a5e7c323ad6d3b56c744d63be3ebb7095acf`. This included the Node 22 syntax checks, the static test set (232 tests; 231 passed on the first attempt with one malformed test-file newline, then the typo was corrected and the subsequent workflow run passed), static asset/invitation wiring, and inline POS/Rider script parsing.
-- **Edge Function Static Checks:** passed on commit `92e847ed00ca4394212830db3dbb8af40931d848`. Deno checked all configured Edge Functions; the existing synthetic Website Order API checkout tests and RPC/catalog contract tests also passed.
+- **Admin Static Checks:** passed on final code/test checkpoint `c4001a4522c4146d542724a212f63782036404b3`, GitHub Actions run `48017581336`. Node 22 syntax checks passed; **237/237 tests passed**; Admin static asset/invitation wiring passed; POS and Rider inline browser scripts parsed successfully.
+- The first Admin CI attempt exposed one malformed test-file newline; that typo was corrected, the invitation acceptance `sent_at` invariant was restored in the draft migration, a regression assertion was added, and the subsequent full Admin workflow passed.
+- **Edge Function Static Checks:** passed on commit `92e847ed00ca4394212830db3dbb8af40931d848`, GitHub Actions run `48017093165`. Deno checked all configured Edge Functions; the existing synthetic Website Order API checkout tests and RPC/catalog contract tests also passed.
 - The SQL migration itself has not been applied or executed. Do not claim its runtime/transaction behavior has been proven by the static checks.
 - No live account-creation, setup-link consumption, password update, role promotion/demotion or stale-session acceptance test has been performed.
 
-A final small migration parity fix restored the existing `sent_at` acceptance invariant and a regression assertion was added after the Admin CI run. Rerun Admin Static Checks after that final test change; update this status to the exact final CI outcome before proceeding.
+The CI workflows run static tests/type checks only. They do not deploy applications, deploy Edge Functions, or apply database migrations. The final feature branch commit will move forward for documentation-only updates after this tested source checkpoint.
 
 ## 8. Current file-change boundary
 
