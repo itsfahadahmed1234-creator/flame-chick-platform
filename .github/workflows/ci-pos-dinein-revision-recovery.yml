@@ -49,8 +49,8 @@ jobs:
       - name: Check migration and SQL regression source
         run: |
           set -euo pipefail
-          test -s supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql
-          grep -q "local_revision,source,fulfillment_type,status" supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql
+          test -s supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
+          grep -q "local_revision,source,fulfillment_type,status" supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
           grep -q "POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
 
       - name: Start disposable local Supabase without log services
