@@ -245,13 +245,26 @@ function renderStaff(){
  if(inv){
   inv.innerHTML=S.staffInvitations.length?S.staffInvitations.map(i=>{
    const scope=["admin","owner"].includes(i.role_key)?"All branches":(i.branches||[]).map(b=>b.name).join(", ");
+   const confirmEmail=i.status==="pending"&&!i.auth_user_id?'<button class="action-link" data-invite-confirm-email="'+esc(i.id)+'">Confirm existing email</button>':"";
    const retry=i.status==="failed"&&i.auth_user_id?'<button class="action-link" data-invite-retry="'+esc(i.id)+'">Retry finalize</button>':"";
    const cancel=["pending","sent","failed"].includes(i.status)?'<button class="action-link danger-link" data-invite-cancel="'+esc(i.id)+'">Cancel</button>':"";
    const recoveryNote=i.status==="failed"?(i.auth_user_id
     ?'<small class="subtle-line">Auth account exists. Retry finalize will not send another email.</small>'
     :'<small class="subtle-line">No Auth account is linked. Finalize is unavailable; cancel this record before creating a replacement invitation.</small>'):"";
-   return '<tr><td><div class="order-code">'+esc(i.display_name||i.email)+'</div><div class="order-name">'+esc(i.email)+'</div></td><td>'+esc(staffRoleLabel(i.role_key))+'</td><td>'+esc(scope||"—")+'</td><td>'+esc(i.status)+recoveryNote+'<small class="subtle-line">Expires '+esc(new Date(i.expires_at).toLocaleDateString("en-PK"))+'</small></td><td class="right staff-actions">'+retry+cancel+'</td></tr>';
+   return '<tr><td><div class="order-code">'+esc(i.display_name||i.email)+'</div><div class="order-name">'+esc(i.email)+'</div></td><td>'+esc(staffRoleLabel(i.role_key))+'</td><td>'+esc(scope||"—")+'</td><td>'+esc(i.status)+recoveryNote+'<small class="subtle-line">Expires '+esc(new Date(i.expires_at).toLocaleDateString("en-PK"))+'</small></td><td class="right staff-actions">'+confirmEmail+retry+cancel+'</td></tr>';
   }).join(""):'<tr><td colspan="5" class="empty-cell">No pending invitations.</td></tr>';
+  inv.querySelectorAll("[data-invite-confirm-email]").forEach(button=>button.onclick=async()=>{
+   const invitation=S.staffInvitations.find(x=>x.id===button.dataset.inviteConfirmEmail);
+   if(!invitation)return;
+   const accepted=window.confirm("This marks the existing Auth account for this pending invitation as email-confirmed. No email will be sent.\n\n"+(invitation.display_name||"Team member")+" · "+invitation.email+"\n\nContinue only after personally verifying that the intended person controls this exact email address.");
+   if(!accepted)return;
+   button.disabled=true;
+   try{
+    await staffApi("POST",null,{action:"confirm_existing_email",invitation_id:invitation.id,acknowledge_email_control:true});
+    toast("Existing account email confirmed. Ask the person to sign in and accept the invitation.");
+    await loadStaff();
+   }catch(e){toast(e.message,true);button.disabled=false;}
+  });
   inv.querySelectorAll("[data-invite-cancel]").forEach(button=>button.onclick=async()=>{if(!confirm("Cancel this invitation?"))return;button.disabled=true;try{await staffApi("POST",null,{action:"cancel_invitation",invitation_id:button.dataset.inviteCancel});toast("Invitation cancelled.");await loadStaff();}catch(e){toast(e.message,true);button.disabled=false;}});
   inv.querySelectorAll("[data-invite-retry]").forEach(button=>button.onclick=async()=>{button.disabled=true;try{await staffApi("POST",null,{action:"retry_finalize",invitation_id:button.dataset.inviteRetry});toast("Invitation finalization recovered.");await loadStaff();}catch(e){toast(e.message,true);button.disabled=false;}});
  }
@@ -305,7 +318,7 @@ async function saveStaffForm(e){
  try{
   const result=await staffApi("POST",null,{action:"invite",display_name,email,phone:phone||null,role_key,branch_ids,reason,request_id:staffRequestId()});
   $("staffDialog").close();
-  toast(result.existing_account?"Invitation recorded. Ask the existing user to open the invitation acceptance page and sign in with the exact confirmed email.":"Invitation email sent. The user must accept it and set a password.");
+  toast(result.existing_account?"Existing Auth account found. No invitation email was sent. Review its pending row under Invitations.":"Invitation email sent. The user must accept it and set a password.");
   await loadStaff();
  }catch(error){$("staffFormError").textContent=error.message;toast(error.message,true);}
  finally{btn.disabled=false;btn.textContent="Send invitation";}
