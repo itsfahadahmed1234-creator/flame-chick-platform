@@ -5807,3 +5807,16 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - Two POS tabs were visible during the investigation: the pre-existing POS tab (which had legacy credential query parameters in its URL) and a clean POS tab opened after the version-24 deployment. Browser connector access is read-only and exposes page text, not the JavaScript bundle/source SHA or the Cloudflare version ID served at the time the earlier tab was loaded. Thus it is not sufficient evidence to infer the intended source version from page text alone.
 - Next required verification: identify the exact tab/source build the user regards as the intended current working version. Compare that build's Worker script and static asset manifest to Cloudflare version history and repository commits. Only then prepare a new asset update on top of that verified source. Do not use version 23/version 24 as a source baseline; do not assume version 22 is correct either.
 - Keep the existing QZ signer and its secret untouched. Do not read the secret, regenerate it, or reconstruct a signer module by guessing. Preserve the Website/Admin/Rider projects and Supabase data/functions. No Supabase Logs Explorer, log query, or log ingestion was accessed.
+
+
+## POS VERSION RESTORATION AFTER INCORRECT VERSION 24 — 2026-12-08
+
+- Following the user's correction, version 24 is confirmed as an incorrect reintroduction of the same Worker module as version 23 (both etag `02d9d025608797fe34307df4a9acf0069e9a1ce30de9bb8985def1bc9fbd39fd`). Do not use v23/v24 as the intended working source.
+- Restored recorded pre-existing post-rollback version 22 to 100% traffic on 2026-12-08.
+- Restore deployment ID: `f0a777e7-e12e-475d-bfc7-0f8d553475e0`; timestamp: `2026-12-08T07:50:39.216067Z`.
+- Active Worker version ID: `1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`; version number 22; etag `69de3a2bb067c6a0e92ce145d6f9488bcdd090b9b0340974fa2ec63895320f37`; traffic 100%.
+- Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings are present. No source, asset, script, secret, or QZ signer changes were made to version 22 while restoring traffic.
+- Version 24 remains in version history but is inactive. Its uploaded static asset manifest is not an approved/current production asset set. Do not deploy it again.
+- PR #52's session-refresh and credential-URL fix is merged into `cloudflare/rider-production` and has 16 passing tests, but **is not live on active version 22**. It must be rebased/reconstructed on the correctly identified working POS baseline and tested before a future staged release.
+- The user identified the previously open POS tab as the current working Worker reference. The original tab was opened after the December 7 rollback. The Browser connector is read-only; no live page reload or source hash extraction was available during this correction. A fresh user-side smoke test is still required after this restoration.
+- No Supabase settings/data/functions, staff accounts, orders, payments, assignments, delivery tasks, QZ secret, Website/Admin/Rider deployments, or GitHub `main` were changed. No Supabase Logs Explorer, log-query, or log-ingestion surface was accessed.
