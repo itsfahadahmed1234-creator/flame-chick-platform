@@ -83,6 +83,8 @@ test("private setup uses Auth generate_link and confirms existing email only aft
   assert.match(functionSource, /await attestInvitation\(t,invitationId\)[\s\S]*?await confirmAttestedExistingEmail\(/);
   assert.match(functionSource, /email_confirm:true/);
   assert.match(functionSource, /STAFF_EMAIL_ATTESTATION_UNVERIFIED/);
+  assert.match(functionSource, /failure_code:"AUTH_FINALIZATION_FAILED"/);
+  assert.doesNotMatch(functionSource, /EMAIL_ATTESTATION_FAILED/);
   assert.match(functionSource, /h\.set\("Cache-Control","no-store"\)/);
   assert.match(functionSource, /h\.set\("Pragma","no-cache"\)/);
   assert.doesNotMatch(functionSource, /\/auth\/v1\/invite\?/);
