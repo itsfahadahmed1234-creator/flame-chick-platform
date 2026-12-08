@@ -747,123 +747,17 @@ $accept_profile$;
 DO $staff_list_projection$
 DECLARE
   v_def text;
-  v_old text:=$old (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='public'
-      AND p.proname='flame_chick_staff_change_role'
-      AND p.prosecdef=false
-      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='app_private'
-      AND p.proname='flame_chick_staff_change_role_internal'
-      AND p.prosecdef
-      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_INTERNAL_SECURITY_INVALID';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='public' AND p.proname='flame_chick_staff_attest_invitation'
-      AND p.prosecdef=false AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_INVITATION_ATTEST_WRAPPER_SECURITY_INVALID';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='public' AND p.proname='flame_chick_staff_change_role'
-      AND p.prosecdef=false AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
-  END IF;
-  IF pg_catalog.strpos(
-       pg_catalog.pg_get_functiondef('app_private.flame_chick_staff_admin_command_internal(text,jsonb)'::regprocedure),
-       'identity_attested_at'
-     )=0 THEN
-    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_ATTESTATION_MISSING';
-  END IF;
-  IF pg_catalog.has_table_privilege('authenticated','app_private.staff_invitation_requests','SELECT')
-     OR pg_catalog.has_table_privilege('authenticated','public.user_roles','SELECT')
-     OR pg_catalog.has_table_privilege('authenticated','public.user_profiles','SELECT') THEN
-    RAISE EXCEPTION 'STAFF_PRIVATE_TABLE_ACCESS_WAS_EXPANDED';
-  END IF;
-END
-$verify$;
-
-COMMIT;
-auth_user_id',i.auth_user_id,'requested_by',i.requested_by,$old$;
-  v_new text:=$new (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='public'
-      AND p.proname='flame_chick_staff_change_role'
-      AND p.prosecdef=false
-      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-    WHERE n.nspname='app_private'
-      AND p.proname='flame_chick_staff_change_role_internal'
-      AND p.prosecdef
-      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
-      AND p.proconfig @> ARRAY['search_path=""']
-      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
-  ) THEN
-    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_INTERNAL_SECURITY_INVALID';
-  END IF;
-  IF pg_catalog.has_table_privilege('authenticated','app_private.staff_invitation_requests','SELECT')
-     OR pg_catalog.has_table_privilege('authenticated','public.user_roles','SELECT')
-     OR pg_catalog.has_table_privilege('authenticated','public.user_profiles','SELECT') THEN
-    RAISE EXCEPTION 'STAFF_PRIVATE_TABLE_ACCESS_WAS_EXPANDED';
-  END IF;
-END
-$verify$;
-
-COMMIT;
-auth_user_id',i.auth_user_id,'requested_by',i.requested_by,
+  v_old text:=$old$'auth_user_id',i.auth_user_id,'requested_by',i.requested_by,$old$;
+  v_new text:=$new$'auth_user_id',i.auth_user_id,'requested_by',i.requested_by,
           'identity_attested_by',i.identity_attested_by,
           'identity_attested_at',i.identity_attested_at,$new$;
 BEGIN
   v_def:=pg_catalog.pg_get_functiondef(
     'app_private.flame_chick_staff_admin_command_internal(text,jsonb)'::regprocedure
   );
-  IF pg_catalog.strpos(v_def,v_old)=0 THEN
-    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_NOT_FOUND';
-  END IF;
-  IF pg_catalog.strpos(pg_catalog.replace(v_def,v_old,''),v_old)>0 THEN
-    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_AMBIGUOUS';
+  IF pg_catalog.strpos(v_def,v_old)=0
+     OR pg_catalog.strpos(pg_catalog.replace(v_def,v_old,''),v_old)>0 THEN
+    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_MISSING_OR_AMBIGUOUS';
   END IF;
   IF pg_catalog.strpos(v_def,v_new)>0 THEN
     RAISE EXCEPTION 'STAFF_LIST_PROJECTION_ALREADY_PATCHED';
@@ -876,7 +770,40 @@ $staff_list_projection$;
 DO $verify$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public'
+      AND p.proname='flame_chick_staff_attest_invitation'
+      AND p.prosecdef=false
+      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'STAFF_INVITATION_ATTEST_WRAPPER_SECURITY_INVALID';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='app_private'
+      AND p.proname='flame_chick_staff_attest_invitation_internal'
+      AND p.prosecdef
+      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'STAFF_INVITATION_ATTEST_INTERNAL_SECURITY_INVALID';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public'
       AND p.proname='flame_chick_staff_change_role'
@@ -889,8 +816,10 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
   END IF;
+
   IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
+    SELECT 1
+    FROM pg_catalog.pg_proc p
     JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='app_private'
       AND p.proname='flame_chick_staff_change_role_internal'
@@ -903,9 +832,25 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_INTERNAL_SECURITY_INVALID';
   END IF;
+
+  IF pg_catalog.strpos(
+       pg_catalog.pg_get_functiondef(
+         'app_private.flame_chick_staff_admin_command_internal(text,jsonb)'::regprocedure
+       ),
+       'identity_attested_at'
+     )=0 THEN
+    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_ATTESTATION_MISSING';
+  END IF;
+
   IF pg_catalog.has_table_privilege('authenticated','app_private.staff_invitation_requests','SELECT')
+     OR pg_catalog.has_table_privilege('anon','app_private.staff_invitation_requests','SELECT')
+     OR pg_catalog.has_table_privilege('service_role','app_private.staff_invitation_requests','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.user_roles','SELECT')
-     OR pg_catalog.has_table_privilege('authenticated','public.user_profiles','SELECT') THEN
+     OR pg_catalog.has_table_privilege('anon','public.user_roles','SELECT')
+     OR pg_catalog.has_table_privilege('service_role','public.user_roles','SELECT')
+     OR pg_catalog.has_table_privilege('authenticated','public.user_profiles','SELECT')
+     OR pg_catalog.has_table_privilege('anon','public.user_profiles','SELECT')
+     OR pg_catalog.has_table_privilege('service_role','public.user_profiles','SELECT') THEN
     RAISE EXCEPTION 'STAFF_PRIVATE_TABLE_ACCESS_WAS_EXPANDED';
   END IF;
 END
