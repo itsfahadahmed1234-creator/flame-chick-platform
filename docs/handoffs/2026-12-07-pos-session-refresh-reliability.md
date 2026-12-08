@@ -107,3 +107,16 @@ The user confirmed that the latest deployed version is the same build that had b
 - Browser inspection showed two POS tabs, but the read-only connector cannot identify the exact script version/static asset bundle loaded by the original tab. Page text/last-opened timestamp is not sufficient.
 - Next action: ask the user to identify which of the two currently open POS tabs represented the working build before this incorrect deployment, or supply its exact version/build marker. Compare verified source, not a version-number guess. Do not use v23/v24 as the baseline; do not assume v22 is correct.
 - Existing QZ signer module and secret binding must be preserved untouched. Never read, regenerate, or replace the private key. No Supabase, order, payment, Rider, Website, Admin, or GitHub main changes in this corrective investigation. No Supabase Logs Explorer/log queries/log ingestion access.
+
+
+## Corrective restoration — version 22 active again — 2026-12-08
+
+The user's correction established that Worker version 23 (and our version 24, which reused the same module etag) was the build rolled back the previous night. Version 23/24 must not be considered the intended working POS baseline.
+
+- Restored the recorded post-rollback POS Worker version 22 to 100% traffic.
+- Restore deployment ID: `f0a777e7-e12e-475d-bfc7-0f8d553475e0`; version ID: `1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`; version number 22; deployment timestamp `2026-12-08T07:50:39.216067Z`.
+- Confirmed version-22 etag `69de3a2bb067c6a0e92ce145d6f9488bcdd090b9b0340974fa2ec63895320f37`, distinct from version 23/24. Bindings `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` remain present.
+- No version-22 code, public assets, signer module or secret was changed. Version 24 remains in history but inactive.
+- PR #52 session-refresh/login URL correction is merged and automated tests passed 16/16, but those source changes are not active on v22. The changes must be reapplied to the exact correct working baseline, validated and staged; do not reuse v23/v24 as baseline.
+- The original POS browser tab was opened after the version-22 rollback and is the user's intended working reference. Browser connector is read-only and cannot establish the exact loaded script hash after deployment. User-side refresh/login verification remains required.
+- No Supabase, orders, payments, assignments, Rider, Website, Admin, QZ secret, or GitHub main changes were made in this restoration.
