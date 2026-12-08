@@ -64,7 +64,7 @@ The POS adapter test verifies that all four authorised roles can construct an ou
 - POS promotion workflow [48042665319](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665319): **success**. Full POS regressions, allowlisted asset build and Wrangler dry run passed.
 - POS arrival/layout workflow [48042665218](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665218): **success**.
 - POS offline-history regression [48042665283](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665283): **success**.
-- The corresponding PR-triggered duplicate local database run was still in progress at the time of this handoff; the push run above had already passed on the identical code head.
+- PR-triggered local database workflow [48042665240](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665240): **success** on the same application/test head. A further duplicate run [48042937290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042937290) was queued by subsequent documentation-only PR-head updates and was still starting the disposable local Supabase stack at the time of this update; no application/SQL test source changed after the two successful database runs.
 
 ## Production safety and exact next steps
 
