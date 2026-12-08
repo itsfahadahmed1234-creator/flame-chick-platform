@@ -1988,7 +1988,7 @@ async function flameChickDeliveryRequest(method,query,body){
   if(!r.ok||data.ok===false)throw new Error(data?.error?.message||'Flame Chick delivery request failed.');
   return data;
 }
-let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;
+let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;
 function scheduleFlameChickRealtimeRefresh(scope='all'){
   if(scope==='all'||scope==='orders')flameChickRealtimePendingOrders=true;
   if(scope==='all'||scope==='delivery')flameChickRealtimePendingDelivery=true;
