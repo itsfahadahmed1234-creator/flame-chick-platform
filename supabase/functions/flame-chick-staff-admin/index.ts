@@ -238,7 +238,6 @@ async function createStaff(t:string,b:Obj):Promise<Obj>{
  if(existing&&!emailConfirmed){
   try{
    await confirmAttestedExistingEmail(email,existingUserId!);
-   emailConfirmed=true;
   }catch(error){
    try{
     await systemRpc("fail_invitation",{
