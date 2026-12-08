@@ -47,7 +47,7 @@ test("Dine-in completion syncs and confirms full Production payment before attem
 });
 
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
-  const tables = sourceBetween(html, "async function renderTablesModal(){", "async function openTablesModal()");
+  const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.match(tables, /\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);
   assert.match(tables, /\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
 });
