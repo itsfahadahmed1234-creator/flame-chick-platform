@@ -77,6 +77,41 @@ test('builds exact V3 deal variant and fixed component selections',()=>{
   assert.deepEqual(payload.items[0].component_groups.map(g=>g.component_group_id),[IDS.componentGroup,IDS.drinkComponentGroup]);
   assert.deepEqual(payload.items[0].component_groups.map(g=>g.components[0].component_option_id),[IDS.componentOption,IDS.drinkComponentOption]);
 });
+test('allows a valid out-of-hours deal override only for authorised POS staff roles',()=>{
+  const s=snapshot();
+  s.scheduleSets[0].windows=s.scheduleSets[0].windows.map(window=>({
+    ...window,localStart:'10:00:00',localEnd:'11:00:00',isAllDay:false
+  }));
+  const order=baseOrder({items:[{
+    dealId:IDS.deal,dealVariantId:IDS.dealVariant,quantity:1,componentGroups:[]
+  }]});
+  assert.throws(
+    ()=>sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole:'rider'}),
+    error=>error.code==='POS_DEAL_UNAVAILABLE'
+  );
+  assert.throws(
+    ()=>sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView}),
+    error=>error.code==='POS_DEAL_UNAVAILABLE'
+  );
+  for(const staffRole of ['admin','owner','manager','cashier']){
+    const payload=sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole});
+    assert.equal(payload.items[0].kind,'deal');
+    assert.equal(payload.items[0].deal_id,IDS.deal);
+    // The browser only carries IDs/choices; the authenticated Order API
+    // generates the override audit snapshot after rechecking the role/time.
+    assert.equal(Object.hasOwn(payload.items[0],'posScheduleOverride'),false);
+  }
+  const unavailable=snapshot();
+  unavailable.scheduleSets[0].windows=unavailable.scheduleSets[0].windows.map(window=>({
+    ...window,localStart:'10:00:00',localEnd:'11:00:00',isAllDay:false
+  }));
+  unavailable.branchDealAvailability.push({branchId:IDS.branch,dealId:IDS.deal,isAvailable:false});
+  assert.throws(
+    ()=>sync.buildSyncPayload(order,unavailable,IDS.branch,{contract,dealView,staffRole:'cashier'}),
+    error=>error.code==='POS_DEAL_UNAVAILABLE'
+  );
+});
+
 test('requires review rather than syncing a stale publication',()=>{
   const s=snapshot();
   assert.throws(()=>sync.buildSyncPayload(baseOrder({catalogVersion:99}),s,IDS.branch,{contract,dealView}),e=>e.code==='POS_CATALOG_STALE');
