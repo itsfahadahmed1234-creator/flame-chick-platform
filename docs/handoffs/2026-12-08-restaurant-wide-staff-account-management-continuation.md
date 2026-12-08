@@ -200,3 +200,53 @@ Do not add Website/POS/Rider application source or unrelated production changes 
 - Do not create production staff/test identities or test orders without explicit authorization.
 - Do not apply the migration, deploy the Edge Function, merge the branch or deploy Admin Pages without explicit authorization.
 - Never use Supabase log queries, Logs Explorer, Log Ingestion, log drains or any alternate Supabase log interface.
+
+
+## 11. Production migration and deployment — completed 2026-12-08
+
+The user explicitly authorized applying the migration and deploying through the existing Production database and applications. The release was completed in this order: apply database migration → deploy existing Staff Admin function → merge PR → allow the existing Admin Pages GitHub integration to deploy.
+
+### Production database
+- Supabase Production project: `adkrxfnawdiljhjaavnj`, region `ap-south-1`, PostgreSQL 17.12, status `ACTIVE_HEALTHY`.
+- Applied migration name: `flame_chick_restaurant_wide_staff_management`.
+- Production migration ledger version: `20261208083716`; migration applied successfully.
+- Verified after application: public invoker RPCs `flame_chick_staff_change_role(uuid,text,text,uuid)` and `flame_chick_staff_attest_invitation(uuid)` exist; internal functions are owned by postgres.
+- Verified function grants: `authenticated` can execute both public RPCs; `anon` and `service_role` cannot. Direct SELECT of private invitation rows and public user role rows remains unavailable to `authenticated` and `service_role`.
+- Verified the existing private Staff Admin command was patched with the invitation attestation fields and the inactive-profile acceptance upsert.
+- Post-migration counts remain 10 invitation records (0 open), 4 profiles and 4 role rows. No staff identity, invitation, profile, role, order, customer, catalog, Storage object or secret was created/modified by the migration.
+
+### Existing Staff Admin Edge Function
+- Deployed `flame-chick-staff-admin` as **version 26**, status `ACTIVE`, `verify_jwt=true`.
+- Deployed files: `index.ts`, `origin-policy.mjs`, `catalog-actions.mjs`, `dashboard-actions.mjs`, `invitation-error-messages.mjs`.
+- Retrieved the live function after deployment and compared all five files with the merged feature-branch source; every file matched exactly.
+- No additional Edge Function was created and no secret/environment setting was changed.
+
+### Admin Pages
+- PR #54: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/54
+- Squash merge commit: `043b4f71215c36f8202976825524461fa64fec0d` on `cloudflare/admin-production`.
+- Cloudflare Pages project: `flamechickadmin`; root remains `apps/flame-chick-admin`; production branch remains `cloudflare/admin-production`.
+- Production deployment: `b55288e0-32fb-45d8-b026-43f0f61cd6ce`; URL: https://b55288e0.flamechickadmin.pages.dev.
+- All deployment stages (queued, initialize, clone, build, deploy) succeeded. Cloudflare marks this deployment canonical for the project; project domain remains https://flamechickadmin.pages.dev/.
+- The production Admin update was the only application deployment. Website, POS and Rider were not changed or deployed.
+
+### Post-merge CI
+- Admin Static Checks: workflow run `48021421212` (#561), completed successfully.
+- Edge Function Static Checks: workflow run `48021422025` (#157), completed successfully.
+
+### Post-migration security review
+- The new RPC privilege checks passed as listed above.
+- Supabase security issue checks report one existing Auth warning: leaked-password protection is disabled. They also report 52 informational `RLS enabled, no policy` lint findings; this count was the same before and after the migration. The migration did not add direct table access or RLS policies and did not change this finding count. Do not silently change Auth password policy or unrelated RLS configuration as part of this feature.
+- No Supabase logs were accessed.
+
+## 12. Immediate Admin browser instruction and remaining functional acceptance
+
+The Admin browser tab that was already open still showed the pre-release DOM and the old **Invite team member** dialog after the Cloudflare deployment. This is an old loaded page, not evidence that the deployment rolled back. Before using Staff & Riders, hard-refresh the Admin site with **Ctrl+F5** and reopen the Staff & Riders screen. Do not submit any old/stale invitation dialog.
+
+Production source, database migration and deployment are now in place, but the following were **not** tested by creating a real user or changing a production role:
+- Creating the intended Owner with the previously confirmed Auth identity (the new flow should use recovery; no Owner role has been granted yet).
+- Consuming a setup link, setting a password, and accepting the pending role.
+- A real role promotion/demotion and verification in POS/Rider permissions.
+
+Do not create the Owner automatically. The Admin must verify in person that the intended person can access the exact email account and then personally attest this in the new UI. The setup link should be handed directly and privately to that person. No test staff identity or test order has been created.
+
+**All standing restrictions remain:** do not modify `main`; do not rebuild; do not deploy Website/POS/Rider for this feature; do not change Admin/Rider credentials; never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternate Supabase log interface.
