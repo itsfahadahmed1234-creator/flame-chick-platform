@@ -8,6 +8,7 @@ const paymentCollection = readFileSync("apps/flame-chick-pos/payment-collection.
 const syncCoordinator = readFileSync("apps/flame-chick-pos/sync-coordinator.js", "utf8");
 const syncV3 = readFileSync("apps/flame-chick-pos/sync-v3.js", "utf8");
 const posPricingApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
+const trustedOrderPricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
 const revisionMigration = readFileSync("supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql", "utf8");
 const posSyncSqlTest = readFileSync("supabase/tests/flame_chick_pos_order_sync_v1.sql", "utf8");
 
@@ -88,7 +89,8 @@ test("the POS sync adapter forwards authorised roles to the server-side Flame Ho
   assert.match(syncV3, /dealLine\(line, dealModel, staffPosRole\)/);
   assert.match(html, /staffRole:flameChickStaffProfile\.role/);
   assert.match(posPricingApi, /staffPos:true,staffPosRole:context\.role/);
-  assert.match(posPricingApi, /posScheduleOverride/);
+  assert.match(trustedOrderPricing, /posScheduleOverride/);
+  assert.match(trustedOrderPricing, /OUTSIDE_DEAL_HOURS/);
 });
 
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
