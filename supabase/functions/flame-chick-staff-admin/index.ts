@@ -198,10 +198,11 @@ async function createStaff(t:string,b:Obj):Promise<Obj>{
 
  const existing=await findExistingAuthUser(email);
  const existingUserId=existing&&typeof existing.id==="string"?existing.id:null;
- const emailConfirmed=!!existing&&(
-  (typeof existing.email_confirmed_at==="string"&&existing.email_confirmed_at.length>0)
-  ||(typeof existing.confirmed_at==="string"&&existing.confirmed_at.length>0)
- );
+ // Only the email-specific confirmation timestamp authorizes the recovery path.
+ // A phone confirmation must never be treated as proof of email ownership.
+ const emailConfirmed=!!existing
+  &&typeof existing.email_confirmed_at==="string"
+  &&existing.email_confirmed_at.length>0;
  const linkType=emailConfirmed?"recovery":"invite";
  let generated:unknown;
  try{
