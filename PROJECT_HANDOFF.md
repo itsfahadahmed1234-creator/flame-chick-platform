@@ -99,6 +99,17 @@ No product/category/deal fields, orders, customers or Storage objects were chang
 
 See `docs/handoffs/2026-12-04-admin-generic-category-deal-choice-configurator-design.md` for all approved decisions: category source → product once → expanded variants; per-variant deal surcharge; empty surcharge means Rs0; customer may mix and repeat selections; surcharge applies per selected unit; category-move warning retains the configured choice; new products/variants do not auto-join; inactive items become unavailable; and all pricing must be recomputed by the Order API and preserved through POS/history/receipt. Do not start implementation before production Website and image workflows are settled.
 
+## 2026-12-08 — Existing Auth account invitations without SMTP
+
+- PR #51 was reviewed and merged by squash into `cloudflare/admin-production`. PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/51.
+- Merge commit: `127edc458b60b9dce46086e6e69b7acbc94088ae`. The PR static-check workflow passed on the final reviewed head before merge (run #546; all steps successful).
+- Cloudflare Pages Admin project `flamechickadmin` automatically deployed that exact merge commit to production. Deployment ID: `dca53ec7-4432-40b0-96cf-fe6b1b126290`; production deploy stage: success. Canonical URL: https://flamechickadmin.pages.dev. Project root remains `apps/flame-chick-admin`; production branch remains `cloudflare/admin-production`; no Pages project settings were changed.
+- Supabase Edge Function `flame-chick-staff-admin` deployed from the same merged commit as version 25, status ACTIVE, `verify_jwt=true`. Bundle: `index.ts`, `origin-policy.mjs`, `catalog-actions.mjs`, `dashboard-actions.mjs`, `invitation-error-messages.mjs`. Post-deploy source verification found the `confirm_existing_email` action and server-side existing-user lookup in the live bundle.
+- Behavior: invitations first look up the exact email in Supabase Auth server-side. An existing Auth account is recorded as a pending invitation without calling the email sender. Staff & Riders displays **Confirm existing email** only for a pending invitation without a linked Auth user. That action requires an active Admin/Owner JWT, the exact invitation ID, explicit acknowledgement that the intended person controls the email, and Auth read-back verification after `email_confirm: true`.
+- The action does not grant the role by itself. The intended invitee must still sign in with the existing password at https://flamechickadmin.pages.dev/accept-invitation.html and accept the invitation. Only then should the role become active.
+- No Auth user was changed, no staff invitation was created or confirmed by this release, no SMTP/global Auth setting was changed, no migration or database row mutation was run, and no Website/Rider/POS deployment was triggered by this release.
+- Next step: in Admin → Staff & Riders, use the exact existing Owner email to create/retain its pending Owner invitation (avoid creating a duplicate open invitation). Before choosing **Confirm existing email**, verify directly that the intended person controls that exact email. Then ask that person to sign in with the existing password and accept. Verify the row becomes Active Owner. If the current invitation is already pending, refresh the page and use that row; do not create another invitation.
+
 ## Project guardrails
 
 - Extend the existing apps; do not rebuild.
