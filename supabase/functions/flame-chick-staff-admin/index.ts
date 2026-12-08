@@ -75,11 +75,11 @@ async function systemRpc(action:string,payload:Obj):Promise<unknown>{
  const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_admin_system_command",{method:"POST",headers:{apikey:SECRET_KEY,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({p_action:action,p_payload:payload}),cache:"no-store"});
  const x=await body(r);if(!r.ok)throw rpcErr(x);return x;
 }
-async function authAdminRequest(path:string,method:"GET"|"PUT"="GET",payload?:Obj):Promise<unknown>{
+async function authAdminRequest(path:string,method:"GET"|"PUT"|"POST"="GET",payload?:Obj):Promise<unknown>{
  if(!SECRET_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff account administration is not configured.");
  const r=await fetch(SUPABASE_URL+path,{method,headers:{apikey:SECRET_KEY,Accept:"application/json",...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
  const x=await body(r);
- if(!r.ok)throw new ApiError("STAFF_AUTH_ADMIN_REQUEST_FAILED",502,"Supabase Auth could not safely verify the existing account. No email-confirmation change was made.");
+ if(!r.ok)throw new ApiError("STAFF_AUTH_ADMIN_REQUEST_FAILED",502,"Supabase Auth could not complete the protected staff-account request.");
  return x;
 }
 async function findExistingAuthUser(email:string):Promise<Obj|null>{
@@ -94,58 +94,182 @@ async function findExistingAuthUser(email:string):Promise<Obj|null>{
  }
  throw new ApiError("STAFF_AUTH_USER_LOOKUP_LIMIT",503,"The existing Auth account could not be located within the safe lookup limit. No email-confirmation change was made.");
 }
-async function confirmExistingEmail(t:string,b:Obj):Promise<Obj>{
- if(Object.keys(b).some(key=>!["action","invitation_id","acknowledge_email_control"].includes(key)))throw new ApiError("STAFF_EMAIL_CONFIRM_REQUEST_INVALID",400,"The email-confirmation request contains unsupported fields.");
- const invitationId=String(b.invitation_id??"").trim();
- if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invitationId)||b.acknowledge_email_control!==true)throw new ApiError("STAFF_EMAIL_CONFIRM_REQUEST_INVALID",400,"Confirm the intended person's email control and select the exact pending invitation.");
- const context=await userRpc(t,"list",{});
- if(!obj(context)||!["admin","owner"].includes(String(context.actor_role))||!Array.isArray(context.invitations))throw new ApiError("STAFF_ADMIN_FORBIDDEN",403,"Only an active Flame Chick Admin or Owner can confirm an existing account email.");
- const invitation=context.invitations.find((item)=>obj(item)&&item.id===invitationId);
- if(!obj(invitation))throw new ApiError("STAFF_INVITATION_NOT_FOUND",404,"The pending staff invitation could not be found. Refresh Staff & Riders and try again.");
- if(invitation.status!=="pending"||invitation.auth_user_id!=null)throw new ApiError("STAFF_INVITATION_NOT_ELIGIBLE",409,"Only a pending invitation without a linked Auth account can use this action.");
- const email=String(invitation.email??"").trim().toLowerCase();
- const existing=await findExistingAuthUser(email);
- if(!existing||typeof existing.id!=="string")throw new ApiError("STAFF_AUTH_USER_NOT_FOUND",404,"No existing Auth account matches this invitation email. No email-confirmation change was made.");
- const confirmed=typeof existing.email_confirmed_at==="string"&&existing.email_confirmed_at.length>0||typeof existing.confirmed_at==="string"&&existing.confirmed_at.length>0;
- if(confirmed)return{ok:true,invitation_id:invitationId,email_confirmed:true,already_confirmed:true};
- const updated=await authAdminRequest("/auth/v1/admin/users/"+encodeURIComponent(existing.id),"PUT",{email_confirm:true});
- const updatedUser=obj(updated)&&obj(updated.user)?updated.user:updated;
- let verified=obj(updatedUser)&&(typeof updatedUser.email_confirmed_at==="string"&&updatedUser.email_confirmed_at.length>0||typeof updatedUser.confirmed_at==="string"&&updatedUser.confirmed_at.length>0);
- if(!verified){
-  const readBack=await findExistingAuthUser(email);
-  verified=!!readBack&&(typeof readBack.email_confirmed_at==="string"&&readBack.email_confirmed_at.length>0||typeof readBack.confirmed_at==="string"&&readBack.confirmed_at.length>0);
- }
- if(!verified)throw new ApiError("STAFF_EMAIL_CONFIRMATION_UNVERIFIED",502,"Supabase Auth did not confirm the email on read-back. Do not repeat the action; refresh Auth Users and check its status.");
- return{ok:true,invitation_id:invitationId,email_confirmed:true,already_confirmed:false};
+async function attestInvitation(t:string,invitationId:string):Promise<unknown>{
+ const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_attest_invitation",{
+  method:"POST",
+  headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+t,"Content-Type":"application/json",Accept:"application/json"},
+  body:JSON.stringify({p_invitation_id:invitationId}),
+  cache:"no-store"
+ });
+ const x=await body(r);if(!r.ok)throw rpcErr(x);return x;
 }
-function duplicate(status:number,x:unknown):boolean{if(![400,409,422].includes(status))return false;const v=obj(x)?x:{};const s=[v.code,v.error,v.msg,v.message,v.error_description].filter(y=>typeof y==="string").join(" ").toLowerCase();return /already.?registered|already.?exists|user.?exists|email.?exists/.test(s);}
-async function sendInvite(email:string,name:string,phone:string|null,role:string):Promise<{kind:"sent";id:string}|{kind:"existing"}>{
- let redirect:string;
- try{redirect=getStaffInviteRedirect(role);}catch{throw new ApiError("STAFF_ROLE_INVALID",400,"Choose a supported staff invitation role.");}
- if(!SECRET_KEY||!isSafeInviteRedirect(redirect,ORIGINS))throw new ApiError("STAFF_INVITE_NOT_CONFIGURED",503,"The secure invitation destination is not configured.");
- const r=await fetch(SUPABASE_URL+"/auth/v1/invite?redirect_to="+encodeURIComponent(redirect),{method:"POST",headers:{apikey:SECRET_KEY,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({email,data:{display_name:name,...(phone?{phone}:{})}}),cache:"no-store"});
- const x=await body(r);if(!r.ok){if(duplicate(r.status,x))return{kind:"existing"};throw new ApiError("AUTH_INVITATION_FAILED",502,"Supabase Auth could not send the invitation. Retry from Staff Admin.");}
- const u=obj(x)&&obj(x.user)?x.user:x;if(!obj(u)||typeof u.id!=="string")throw new ApiError("AUTH_INVITATION_RESPONSE_INVALID",502,"The invitation response was incomplete. Check its status before retrying.");
- return{kind:"sent",id:u.id};
+async function changeStaffRole(t:string,b:Obj):Promise<Obj>{
+ if(Object.keys(b).some(key=>!["action","role_id","new_role_key","reason","request_id"].includes(key)))
+  throw new ApiError("STAFF_ROLE_CHANGE_REQUEST_INVALID",400,"The role-change request contains unsupported fields.");
+ const roleId=String(b.role_id??"").trim();
+ const nextRole=String(b.new_role_key??"").trim().toLowerCase();
+ const reason=String(b.reason??"").trim();
+ const requestId=String(b.request_id??"").trim();
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!uuid.test(roleId)||!uuid.test(requestId)||!["owner","manager","cashier","rider"].includes(nextRole)||reason.length<1||reason.length>500)
+  throw new ApiError("STAFF_ROLE_CHANGE_REQUEST_INVALID",400,"Choose a permitted role and provide a reason.");
+ const r=await fetch(SUPABASE_URL+"/rest/v1/rpc/flame_chick_staff_change_role",{
+  method:"POST",
+  headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+t,"Content-Type":"application/json",Accept:"application/json"},
+  body:JSON.stringify({p_role_id:roleId,p_new_role_key:nextRole,p_reason:reason,p_request_id:requestId}),
+  cache:"no-store"
+ });
+ const x=await body(r);if(!r.ok)throw rpcErr(x);
+ return{ok:true,result:x};
 }
-async function invite(t:string,b:Obj):Promise<Obj>{
- const email=String(b.email??"").trim().toLowerCase(),name=String(b.display_name??"").trim(),phone=b.phone==null||String(b.phone).trim()===""?null:String(b.phone).trim();
- const role=String(b.role_key??"").trim().toLowerCase(),requestId=String(b.request_id??"").trim(),reason=String(b.reason??"Staff invitation").trim(),branches=Array.isArray(b.branch_ids)?b.branch_ids:[];
- if(!requestId)throw new ApiError("STAFF_REQUEST_ID_REQUIRED",400,"A request ID is required for safe retries.");
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)throw new ApiError("STAFF_EMAIL_INVALID",400,"Enter a valid email address.");
+function authLinkIsSafe(actionLink:string,redirect:string,type:string):boolean{
+ try{
+  const link=new URL(actionLink);
+  const authOrigin=new URL(SUPABASE_URL).origin;
+  const requestedRedirect=link.searchParams.get("redirect_to")||"";
+  return link.origin===authOrigin
+   && link.pathname==="/auth/v1/verify"
+   && link.searchParams.has("token")
+   && link.searchParams.get("type")===type
+   && requestedRedirect===redirect
+   && isSafeInviteRedirect(redirect,ORIGINS);
+ }catch{return false;}
+}
+async function createStaff(t:string,b:Obj):Promise<Obj>{
+ if(Object.keys(b).some(key=>!["action","email","display_name","phone","role_key","branch_ids","reason","request_id","identity_attested"].includes(key)))
+  throw new ApiError("STAFF_CREATE_REQUEST_INVALID",400,"The staff request contains unsupported fields.");
+ const email=String(b.email??"").trim().toLowerCase();
+ const name=String(b.display_name??"").trim();
+ const phone=b.phone==null||String(b.phone).trim()===""?null:String(b.phone).trim();
+ const role=String(b.role_key??"").trim().toLowerCase();
+ const requestId=String(b.request_id??"").trim();
+ const reason=String(b.reason??"Staff identity verified for private setup").trim();
+ const branches=Array.isArray(b.branch_ids)?b.branch_ids:[];
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!uuid.test(requestId))throw new ApiError("STAFF_REQUEST_ID_REQUIRED",400,"A valid request ID is required for safe retries.");
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)
+  throw new ApiError("STAFF_EMAIL_INVALID",400,"Enter a valid email address.");
  if(!name||name.length>120)throw new ApiError("STAFF_NAME_REQUIRED",400,"Enter the staff member's name.");
  if(phone&&(phone.length<7||phone.length>32))throw new ApiError("STAFF_PHONE_INVALID",400,"Enter a valid phone number or leave it blank.");
- if(!["admin","owner","manager","cashier","rider"].includes(role))throw new ApiError("STAFF_ROLE_INVALID",400,"Choose a supported staff role.");
- const begun=await userRpc(t,"begin_invitation",{email,display_name:name,phone,role_key:role,branch_ids:branches,request_id:requestId,reason});
- if(!obj(begun)||typeof begun.invitation_id!=="string")throw new ApiError("STAFF_INVITATION_CREATE_FAILED",500,"The invitation could not be prepared.");
- const id=begun.invitation_id,status=String(begun.status??"pending"),authId=typeof begun.auth_user_id==="string"?begun.auth_user_id:null;
- if(status==="sent"||status==="accepted")return{ok:true,invitation_id:id,status,idempotent:true};
- if(authId)return{ok:true,invitation_id:id,status:"sent",recovered:true,result:await systemRpc("complete_invitation",{invitation_id:id,auth_user_id:authId})};
- let sent:{kind:"sent";id:string}|{kind:"existing"};
- try{const existing=await findExistingAuthUser(email);sent=existing?{kind:"existing"}:await sendInvite(email,name,phone,role);}catch(e){try{await systemRpc("fail_invitation",{invitation_id:id,failure_code:"AUTH_PROVIDER_ERROR"});}catch{}throw e;}
- if(sent.kind==="existing")return{ok:true,invitation_id:id,status:"pending",existing_account:true,message:"This email already has an account. Its owner must sign in with the confirmed email and accept the invitation."};
- try{return{ok:true,invitation_id:id,status:"sent",result:await systemRpc("complete_invitation",{invitation_id:id,auth_user_id:sent.id})};}
- catch{try{await systemRpc("fail_invitation",{invitation_id:id,auth_user_id:sent.id,failure_code:"AUTH_FINALIZATION_FAILED"});}catch{}throw new ApiError("STAFF_INVITATION_FINALIZATION_PENDING",503,"The Auth invitation exists but needs database recovery. Use Retry Finalize before sending again.");}
+ if(!["owner","manager","cashier","rider"].includes(role))
+  throw new ApiError("STAFF_ROLE_INVALID",400,"Choose Owner, Manager, Cashier or Rider.");
+ if(b.identity_attested!==true)
+  throw new ApiError("STAFF_IDENTITY_ATTESTATION_REQUIRED",400,"Confirm that you have verified the intended staff member in person and will give them the setup link privately.");
+ if(!SECRET_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff account setup is not configured.");
+
+ let redirect:string;
+ try{redirect=getStaffInviteRedirect(role);}catch{
+  throw new ApiError("STAFF_ROLE_INVALID",400,"Choose a supported staff setup role.");
+ }
+ if(!isSafeInviteRedirect(redirect,ORIGINS))
+  throw new ApiError("STAFF_SETUP_REDIRECT_NOT_CONFIGURED",503,"The secure setup destination is not configured.");
+
+ const context=await userRpc(t,"list",{});
+ if(!obj(context)||!["admin","owner"].includes(String(context.actor_role))||!Array.isArray(context.staff))
+  throw new ApiError("STAFF_ADMIN_FORBIDDEN",403,"Only an active Admin or Owner can create permitted staff accounts.");
+ if(String(context.actor_role)==="owner"&&!["manager","cashier","rider"].includes(role))
+  throw new ApiError("STAFF_OWNER_OPERATIONAL_ROLES_ONLY",403,"Owners can create Managers, Cashiers and Riders only.");
+ if(role==="owner"&&String(context.actor_role)!=="admin")
+  throw new ApiError("STAFF_OWNER_CREATION_ADMIN_ONLY",403,"Only the Admin can create an Owner.");
+
+ const existingStaff=context.staff.find((member)=>obj(member)
+  &&typeof member.email==="string"
+  &&member.email.trim().toLowerCase()===email
+  &&member.is_active===true);
+ if(existingStaff)
+  throw new ApiError("STAFF_ACCOUNT_ALREADY_ACTIVE",409,"This email already has active Flame Chick staff access. Use Change role on the existing staff record.");
+
+ const begun=await userRpc(t,"begin_invitation",{
+  email,display_name:name,phone,role_key:role,branch_ids:branches,request_id:requestId,
+  reason:reason||"Staff identity verified for private setup"
+ });
+ if(!obj(begun)||typeof begun.invitation_id!=="string")
+  throw new ApiError("STAFF_INVITATION_CREATE_FAILED",500,"The staff setup could not be prepared.");
+ const invitationId=begun.invitation_id;
+ if(String(begun.status??"")==="accepted")
+  return{ok:true,invitation_id:invitationId,status:"accepted",already_active:true};
+
+ // Persist the operator's explicit identity attestation before any Auth identity
+ // or setup token is created. This action is tied to the authenticated issuer.
+ await attestInvitation(t,invitationId);
+
+ const existing=await findExistingAuthUser(email);
+ const existingUserId=existing&&typeof existing.id==="string"?existing.id:null;
+ const emailConfirmed=!!existing&&(
+  (typeof existing.email_confirmed_at==="string"&&existing.email_confirmed_at.length>0)
+  ||(typeof existing.confirmed_at==="string"&&existing.confirmed_at.length>0)
+ );
+ const linkType=emailConfirmed?"recovery":"invite";
+ let generated:unknown;
+ try{
+  generated=await authAdminRequest("/auth/v1/admin/generate_link","POST",{
+   type:linkType,
+   email,
+   data:{display_name:name,...(phone?{phone}:{})},
+   redirect_to:redirect
+  });
+ }catch(error){
+  let recoveredId:string|null=existingUserId;
+  try{
+   const recovered=await findExistingAuthUser(email);
+   if(recovered&&typeof recovered.id==="string")recoveredId=recovered.id;
+  }catch{}
+  try{
+   await systemRpc("fail_invitation",{
+    invitation_id:invitationId,
+    ...(recoveredId?{auth_user_id:recoveredId}:{}),
+    failure_code:recoveredId?"AUTH_FINALIZATION_FAILED":"AUTH_PROVIDER_ERROR"
+   });
+  }catch{}
+  throw error;
+ }
+
+ const generatedObject=obj(generated)?generated:{};
+ const properties=obj(generatedObject.properties)?generatedObject.properties:{};
+ const actionLink=String(properties.action_link??generatedObject.action_link??"");
+ const generatedUser=obj(generatedObject.user)?generatedObject.user:{};
+ const generatedUserId=typeof generatedUser.id==="string"?generatedUser.id:existingUserId;
+ if(!generatedUserId||!authLinkIsSafe(actionLink,redirect,linkType)){
+  let recoveredId=generatedUserId;
+  try{
+   const recovered=await findExistingAuthUser(email);
+   if(recovered&&typeof recovered.id==="string")recoveredId=recovered.id;
+  }catch{}
+  try{
+   await systemRpc("fail_invitation",{
+    invitation_id:invitationId,
+    ...(recoveredId?{auth_user_id:recoveredId}:{}),
+    failure_code:recoveredId?"AUTH_FINALIZATION_FAILED":"AUTH_PROVIDER_ERROR"
+   });
+  }catch{}
+  throw new ApiError("STAFF_SETUP_LINK_INVALID",502,"Supabase Auth did not return a valid one-time setup link. No link was displayed; retry from Staff & Riders.");
+ }
+
+ try{
+  await systemRpc("complete_invitation",{invitation_id:invitationId,auth_user_id:generatedUserId});
+ }catch{
+  try{
+   await systemRpc("fail_invitation",{
+    invitation_id:invitationId,
+    auth_user_id:generatedUserId,
+    failure_code:"AUTH_FINALIZATION_FAILED"
+   });
+  }catch{}
+  throw new ApiError("STAFF_SETUP_FINALIZATION_PENDING",503,"The Auth identity exists, but staff setup is not finalized. Retry from Staff & Riders before sharing any link.");
+ }
+
+ return{
+  ok:true,
+  invitation_id:invitationId,
+  status:"setup_ready",
+  email,
+  display_name:name,
+  role_key:role,
+  setup_link:actionLink,
+  setup_link_type:linkType,
+  expires_at:obj(begun)&&typeof begun.expires_at==="string"?begun.expires_at:null,
+  message:"No email was sent. Give this one-time link privately to the verified staff member."
+};
 }
 async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  const raw=await req.text();const rawBytes=new TextEncoder().encode(raw).byteLength;
@@ -155,8 +279,9 @@ async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  if(a.startsWith("catalog_"))return await catalogAction(t,b);
  if(rawBytes>16000)throw new ApiError("REQUEST_TOO_LARGE",413,"The staff request is too large.");
  if(a==="dashboard_summary")return await dashboardSummary(t,b);
- if(a==="invite")return await invite(t,b);
- if(a==="confirm_existing_email")return await confirmExistingEmail(t,b);
+ if(a==="invite"||a==="create_staff")return await createStaff(t,b);
+ if(a==="confirm_existing_email")throw new ApiError("STAFF_LEGACY_EMAIL_CONFIRMATION_DISABLED",409,"Manual email confirmation is disabled. Use the private one-time setup flow.");
+ if(a==="change_role")return await changeStaffRole(t,b);
  if(a==="accept_invitation")return{ok:true,result:await userRpc(t,a,{})};
  if(a==="retry_finalize"){
   const id=String(b.invitation_id??"");const pending=await userRpc(t,a,{invitation_id:id});
