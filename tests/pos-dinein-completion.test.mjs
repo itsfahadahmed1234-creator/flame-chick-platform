@@ -9,7 +9,7 @@ const syncCoordinator = readFileSync("apps/flame-chick-pos/sync-coordinator.js",
 const syncV3 = readFileSync("apps/flame-chick-pos/sync-v3.js", "utf8");
 const posPricingApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
 const trustedOrderPricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
-const revisionMigration = readFileSync("supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql", "utf8");
+const revisionMigration = readFileSync("supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql", "utf8");
 const posSyncSqlTest = readFileSync("supabase/tests/flame_chick_pos_order_sync_v1.sql", "utf8");
 
 function sourceBetween(source, startMarker, endMarker) {
