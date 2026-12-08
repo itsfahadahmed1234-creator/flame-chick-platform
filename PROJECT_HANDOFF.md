@@ -5761,3 +5761,16 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - The staff login form now explicitly specifies POST and cancels native submit fallback while retaining its existing JS handler and field IDs. Two regression tests cover URL cleanup and the no-GET form contract.
 - CI after the test-selector correction is passing: push run 47998417804 and PR run 47998422661; each completed with 16 tests passed, 0 failed.
 - Source-only on draft PR #52 / branch fix/pos-session-refresh-2026-12-07; no merge, deployment, Worker upload, Supabase change or business-data action. Live POS Worker v22 remains unchanged. Passwords previously exposed in a URL should be rotated; URL cleanup cannot undo earlier exposure.
+
+
+## POS STAFF SESSION RELIABILITY — SOURCE MERGED, CLOUDFLARE RELEASE PENDING — 2026-12-08
+
+- PR #52 was marked ready and squash-merged into `cloudflare/rider-production`. Merge commit: `4f5a8029b357b18681ce1f15e4cbbf63687f30d7`. GitHub `main` was not modified.
+- Scope merged: proactive Supabase staff-session refresh, tab-resume/focus/online recovery, single-flight token rotation, persisted token pair + Realtime auth update, transient failure preservation, safe one-time retry only after explicit pre-write `STAFF_AUTH_REQUIRED`, staff login form POST/native-navigation guard, and removal of legacy email/password query parameters from the browser history entry.
+- POS Session Reliability Checks passed on both source/test CI runs: push run `47998417804` and PR run `47998422661`; each reported 16 tests passed, 0 failures. The final later commits on the PR only updated handoff documentation.
+- Live Cloudflare POS Worker is still `flamechickpos`, 100% traffic on known-good version 22 (`1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`). Version 23 exists in history but is not active. No Worker code or static assets were uploaded as part of the source merge.
+- Cloudflare read-only checks confirm the active POS Worker retains its `ASSETS` binding, `QZ_SIGNING_PRIVATE_KEY` secret binding, and Worker-first routing for `/api/qz/sign`. The secret value was not read or changed.
+- Cloudflare Worker Builds API reports no build configuration associated with script tag `flamechickpos` (HTTP 404, code 12040). The separate `flame-chick-platform` Worker also has no associated build configuration and is not the POS release target. Do not assume the Git merge deployed either Worker.
+- **Production release still pending:** the merged POS HTML/static-asset bundle has not been uploaded to `flamechickpos`. The available connected Cloudflare API workflow confirmed metadata/deployments but did not provide an established, verified binary static-asset upload path for this update. Do not update Worker code/version or assets with an improvised/incomplete upload. Preserve active version 22 and the existing QZ signer until the supported asset deployment path is available and the browser login/session behavior is verified.
+- No Supabase Auth settings, database/schema/data, Edge Functions, secrets, orders, payments, rider assignments, delivery tasks, Website/Admin/Rider deployments, or QZ signer key were changed. No Supabase Logs Explorer, log-query, or log-ingestion surface was accessed.
+- Detailed continuation: `docs/handoffs/2026-12-07-pos-session-refresh-reliability.md`.
