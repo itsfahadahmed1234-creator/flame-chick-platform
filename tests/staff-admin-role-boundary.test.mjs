@@ -97,6 +97,7 @@ test("one-time setup attestation is private and cannot be changed after issuance
   assert.match(managementMigration, /flame_chick_staff_attest_invitation_internal/);
   assert.match(managementMigration, /identity_attested_at IS DISTINCT FROM OLD\.identity_attested_at/);
   assert.match(managementMigration, /OLD\.status=NEW\.status[\s\S]*identity_attested_by IS DISTINCT FROM OLD\.identity_attested_by/);
+  assert.match(managementMigration, /NEW\.status='accepted'[\s\S]*NEW\.sent_at IS NULL/);
 });
 
 test("private setup links are displayed once and never put in browser storage or staff audit", () => {
