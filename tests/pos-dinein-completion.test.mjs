@@ -48,11 +48,15 @@ test("Dine-in completion syncs and confirms full Production payment before attem
   assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
 });
 
-test("queued payment revision and sync drain are wired into Dine-in completion", () => {
-  assert.match(paymentCollection, /localRevision:\s*syncRevision/);
-  assert.match(paymentCollection, /syncRevision\s*\}/);
+test("payment intents stay separate from order revisions and require their own Production acknowledgement", () => {
+  assert.match(paymentCollection, /pendingPayment:\s*\{/);
+  assert.doesNotMatch(paymentCollection, /localRevision:\s*syncRevision/);
+  assert.match(syncCoordinator, /function paymentIntentAcknowledged\(/);
+  assert.match(syncCoordinator, /function canClearSyncQueue\(/);
   assert.match(syncCoordinator, /while\s*\(rerunRequested\)/);
   assert.match(html, /createSyncCoordinator\(\(\)=>syncPendingUnifiedPosOrderPass\(\)\)/);
+  assert.match(html, /paymentIntentAcknowledged\(\s*payload\.payment,latest\.pendingPayment,response\s*\)/);
+  assert.match(html, /if\(window\.FlameChickPosSyncCoordinator\.canClearSyncQueue\(payload,latest,response\)\)/);
   assert.match(html, /async function syncPendingUnifiedPosOrders\(\)\{return syncPendingCoordinator\.request\(\);\}/);
   assert.match(html, /<script src="\.\/sync-coordinator\.js"><\/script>/);
 });
