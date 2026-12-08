@@ -1,13 +1,13 @@
 # POS Dine-in Revision Persistence and Flame Hour Checkout — 2026-12-08
 
-**Status: PR #57 open; automated code and disposable-database validation passed. Not merged, not deployed, and the Production SQL migration has not been applied.** Current Production POS remains Cloudflare Worker v26.
+**Status: Production migration `20261208110756` applied and verified; PR #57 remains open with all four required workflows green. POS code is not yet merged/deployed. Production POS remains Cloudflare Worker v26.**
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Release/base branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Working branch: `fix/pos-dinein-flame-hour-2026-12-08`
 - PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/57
 - Current application/test head at validation: `22368b5afeaebabc0404cf6a2dfbb7ac2a5efcb6`
-- Migration: `supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql`
+- Migration: `supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql`
 - Current production baseline: `flamechickpos` Worker v26, 100% traffic. No Worker deployment was triggered by this PR.
 
 ## Verified Dine-in database defect
@@ -32,7 +32,7 @@ The timestamped migration uses a guarded `pg_get_functiondef` patch to add:
 
 Preflight and postflight checks require the existing postgres-owned `SECURITY DEFINER` function, empty search_path, and service_role-only EXECUTE grants. The migration does not change grants, tables, policies, indexes, secrets, existing order rows, payments or history. There is no backfill. It only changes the function definition.
 
-**Not applied to Production.** A merge of PR #57 does not automatically apply this Supabase migration. Production migration application must be a separately approved step and must run as `postgres`.
+**Applied to Production as migration `20261208110756` on 2026-12-08.** Read-only post-application verification confirmed both INSERT fragments are present and preserved the postgres owner, `SECURITY DEFINER`, empty `search_path`, and service_role-only EXECUTE grants.
 
 ## Flame Hour checkout defect
 
@@ -66,12 +66,22 @@ The POS adapter test verifies that all four authorised roles can construct an ou
 - POS offline-history regression [48042665283](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665283): **success**.
 - PR-triggered local database workflow [48042665240](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042665240): **success** on the same application/test head. A further duplicate run [48042937290](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48042937290) was queued by subsequent documentation-only PR-head updates and was still starting the disposable local Supabase stack at the time of this update; no application/SQL test source changed after the two successful database runs.
 
+## Latest validation on final PR head before filename alignment
+
+- PR head before the migration filename synchronization: `ff9cfa658150cd58bb2d9db351cfae15fe7a3e6a`.
+- Disposable local Supabase database regression [48043158913](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158913): **success**; full migration history, revision 2 → 3, Served payment, exact replay, no duplicate payment and table release all passed.
+- POS promotion validation [48043158663](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158663): **success**, including full POS regression suite, allowlisted build and Wrangler dry run.
+- POS arrival/layout [48043158873](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158873): **success**.
+- POS offline-history [48043158851](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48043158851): **success**.
+- Production Supabase migration ledger reports `20261208110756 flame_chick_pos_order_revision_insert_v1`; live function checks returned both revision-persistence assertions true and preserved the RPC security boundary.
+- The migration filename was then synchronized to the Production version; the SQL contents were not changed. CI must pass again on the resulting updated PR head before merge.
+
 ## Production safety and exact next steps
 
 - PR #57 is open and targets only the existing POS release branch. Do not merge to `main`.
-- No Production migration or Edge Function deployment has been performed. No Production order/payment/table/staff record, secret, Website, Admin or Rider code was modified.
+- The reviewed Production migration `20261208110756` was applied and verified. No Edge Function deployment has been performed. No Production order/payment/table/staff record, secret, Website, Admin or Rider code was modified.
 - No Supabase Logs Explorer, log-query API or Log Ingestion surface was accessed.
-- **Approval sequence required:** (1) approve/apply the reviewed migration to Production as postgres; (2) verify the live function definition and migration ledger read-only; (3) approve/merge PR #57, which triggers the existing isolated POS Worker release; (4) browser-accept Flame Hour checkout with an authorised role and a normal operational Dine-in payment, confirming completed/paid/zero balance, table release and History.
+- **Completed:** (1) applied migration `20261208110756` to Production; (2) verified the live RPC and migration ledger read-only. **Remaining:** merge PR #57 only after its final checks pass; the existing isolated release workflow will then deploy the POS Worker. After deployment, browser-accept Flame Hour checkout with an authorised role and confirm an ordinary operational Dine-in payment reaches completed/paid/zero balance, table release and History.
 - Do not create artificial Production orders or payments for acceptance. Do not charge a previously completed order again. Keep a table open whenever full settlement is not positively confirmed.
 
 ---
