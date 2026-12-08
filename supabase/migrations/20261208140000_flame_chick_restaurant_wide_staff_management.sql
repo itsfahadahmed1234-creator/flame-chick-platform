@@ -317,6 +317,9 @@ BEGIN
        (OLD.status='pending' AND NEW.status IN ('sent','failed','cancelled','expired','accepted'))
     OR (OLD.status='sent' AND NEW.status IN ('accepted','failed','cancelled','expired'))
     OR (OLD.status='failed' AND NEW.status IN ('sent','cancelled','expired','accepted'))
+    OR (OLD.status=NEW.status AND NEW.status IN ('pending','sent','failed')
+        AND NEW.identity_attested_by IS DISTINCT FROM OLD.identity_attested_by
+        AND NEW.identity_attested_at IS DISTINCT FROM OLD.identity_attested_at)
   ) THEN
     RAISE EXCEPTION 'STAFF_INVITATION_INVALID_TRANSITION' USING ERRCODE='23514';
   END IF;
