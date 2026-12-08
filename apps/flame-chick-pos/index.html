@@ -3,6 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+  // FLAME_CHICK_POS_CREDENTIAL_URL_GUARD
+  // Strip legacy credential query parameters before any app libraries load.
+  (function flameChickCleanCredentialQuery() {
+    try {
+      const currentUrl = new URL(window.location.href);
+      const credentialKeys = new Set(["email", "password"]);
+      let changed = false;
+      for (const key of Array.from(currentUrl.searchParams.keys())) {
+        if (credentialKeys.has(key.toLowerCase())) {
+          currentUrl.searchParams.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) {
+        window.history.replaceState(
+          window.history.state,
+          "",
+          currentUrl.pathname + currentUrl.search + currentUrl.hash
+        );
+      }
+    } catch (error) {
+      // URL cleanup must never prevent POS boot.
+    }
+  })();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script>
 <script src="/qz-printing.js" defer></script>
 <title>Flame Chick POS — Local First · Cashier</title>
@@ -1238,7 +1264,7 @@ html,body{background:var(--bg);overflow:hidden}
 <body>
 <div class="app">
 <div id="staffLoginGate" class="staff-login-gate">
-  <form id="staffLoginForm" class="staff-login-card" autocomplete="on">
+  <form id="staffLoginForm" class="staff-login-card" method="post" autocomplete="on" onsubmit="return false;">
     <div class="staff-login-brand"><div class="mark">🔥</div><div><h2>Flame Chick</h2><p>Point of Sale · Staff access</p></div></div>
     <h3>Sign in to receive orders</h3>
     <p class="intro">Use your Flame Chick cashier, manager or administrator account. The Orders, Preparing and Out for Delivery boards are available after staff access is verified.</p>
