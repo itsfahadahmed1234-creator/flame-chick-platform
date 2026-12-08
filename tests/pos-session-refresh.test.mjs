@@ -372,3 +372,41 @@ test("POS inline browser scripts parse after the session changes", () => {
     if (code) new vm.Script(code, { filename: "pos-inline-" + index + ".js" });
   }
 });
+
+
+test("legacy credential query parameters are removed before other POS scripts load", () => {
+  const marker = "FLAME_CHICK_POS_CREDENTIAL_URL_GUARD";
+  const markerIndex = html.indexOf(marker);
+  assert.ok(markerIndex >= 0, "the early POS credential URL guard must exist");
+  const scriptStart = html.lastIndexOf("<script>", markerIndex);
+  const scriptEnd = html.indexOf("</script>", markerIndex);
+  assert.ok(scriptStart >= 0 && scriptEnd > markerIndex, "credential URL guard must be an early inline script");
+  const guardSource = html.slice(scriptStart + "<script>".length, scriptEnd);
+  const replacements = [];
+  const history = {
+    state: { route: "existing" },
+    replaceState(state, title, url) {
+      replacements.push({ state, title, url });
+    }
+  };
+  const window = {
+    location: {
+      href: "https://pos.example.test/?view=orders&EMAIL=staff%40example.test&password=not-a-real-password&email=duplicate%40example.test#history"
+    },
+    history
+  };
+
+  vm.runInNewContext(guardSource, { URL, Set, Array, window }, { timeout: 1000 });
+  assert.equal(replacements.length, 1, "credential-bearing query strings must be removed from the current history entry");
+  assert.deepEqual(replacements[0].state, { route: "existing" });
+  assert.equal(replacements[0].url, "/?view=orders#history");
+});
+
+test("POS staff login form cannot fall back to a credential-bearing GET navigation", () => {
+  const formMatch = html.match(/<form\\b[^>]*\\bid="staffLoginForm"[^>]*>/i);
+  assert.ok(formMatch, "staff login form must exist");
+  assert.match(formMatch[0], /\\bmethod="post"/i, "form method must never default to GET");
+  assert.match(formMatch[0], /\\bonsubmit="return false;"/i, "native form navigation must remain blocked while the JS handler runs");
+  assert.match(html, /id="staffGateEmail" name="email" type="email"/i, "email field remains available to the existing ID-based login handler");
+  assert.match(html, /id="staffGatePassword" name="password" type="password"/i, "password field remains available to the existing ID-based login handler");
+});
