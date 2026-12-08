@@ -1,5 +1,8 @@
 # Flame Chick handoff — Admin staff invitation acceptance UI
 
+> **Current-flow notice (2026-12-08):** This is a historical handoff for the earlier email-invitation implementation. It is retained as implementation history, not as the current onboarding plan. The user cancelled the attempted Owner invitation and approved a simpler restaurant-wide staff-account model: Admin creates Owners and operational roles; Owners create/promote/demote Managers, Cashiers and Riders; no email is sent; staff establish their own passwords; permissions are enforced by the existing Staff Admin backend. Resume from the read-only source-audit step in [the current continuation handoff](2026-12-08-restaurant-wide-staff-account-management-continuation.md). Do not recreate or accept the cancelled Owner invitation. Extend the existing app/function; do not rebuild.
+
+
 Date: 2026-11-21
 Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 Branch: `work/production-source-audit`
