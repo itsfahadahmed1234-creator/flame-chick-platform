@@ -40,3 +40,20 @@ The POS now:
 - No Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
 - Before any release, review the PR and perform browser validation on the existing POS environment: sign in with a test staff account, keep the tab open in the background beyond one access-token lifetime, return to it, confirm the staff UI and Realtime remain authenticated, then confirm a staff GET and an explicitly authorized safe action work. Do not create a test order/payment merely to test auth.
 - Do not deploy this change until the source is reviewed and release is explicitly approved.
+
+
+## Credential query-string protection — 2026-12-08
+
+### Finding
+- The staff login form had named email and password fields but no explicit form method. HTML therefore defaults to GET; if the JavaScript submit handler is not attached or does not intercept a submission, the browser can serialize those fields into the current URL.
+- The normal flameChickStaffSignIn handler does not redirect to a credential-bearing URL. It sends credentials to Supabase Auth in a JSON POST body, verifies the user and role, then opens the POS UI. The native form fallback is the likely source of the observed query parameters.
+
+### Source correction
+- An early inline guard now removes email and password query parameters, case-insensitively, from the current browser history entry using history.replaceState before POS app libraries load. It preserves other query parameters and the hash.
+- The staff login form now explicitly uses method=post and has a native-submit cancellation fallback. The existing JavaScript sign-in handler and field IDs remain unchanged.
+- Two regression tests cover the legacy URL cleanup and guard against a credential-bearing GET fallback.
+- CI for the corrected test commit is pending at the time of this handoff update. Do not treat it as passing until the run completes successfully.
+
+### Release boundary
+- Still source-only in draft PR #52. No merge, Cloudflare upload/deployment, Supabase change, or production business action was performed. Known-good POS Worker v22 remains unchanged.
+- Any credentials previously placed in a URL should still be treated as exposed; URL cleanup cannot undo earlier browser-history, request, or infrastructure exposure. Rotate the affected staff password through the approved staff-account process.
