@@ -1,16 +1,32 @@
 # CURRENT CONTINUATION — POS PRODUCTION CHECK VERIFICATION FAILURE (2026-12-08)
 
-**Status:** Root cause identified and narrow client-side fix prepared in PR #58. Production remains on POS Worker v27; this new fix is not deployed. Live Production data remains untouched.
+**Status:** PR #58 merged; POS history verification fix deployed to Cloudflare Worker v28 at 100% traffic. Live browser acceptance of Take Payment & Close Table remains to be confirmed by an authorised cashier.
 
 - User-visible symptom: “Could not verify the current Production check. Nothing was changed; reconnect and retry payment.”
-- Root cause: five POS consumers treated the paginated `fetchServerHistory()` result object as an array. In `takePaymentAndCloseTable()`, `.find()` threw before local order/payment persistence. The same callers also used uppercase `'POS'` while the helper expects lowercase `'pos'`.
+- Root cause: five POS consumers treated the paginated `fetchServerHistory()` result object as an array. In `takePaymentAndCloseTable()`, `.find()` threw before local order/payment persistence. Those consumers also used uppercase `'POS'` while the helper expects lowercase `'pos'`.
 - Fix branch: `fix/pos-history-response-shape-2026-12-08`
 - PR #58: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/58
+- Merge commit: `c2b2fe7c169dc8c9b14e4cfe08b9e45da1f4ff11`
+- Cloudflare POS Worker: v28, version ID `955d7b9d-9cbd-4e97-8045-9062771930ef`, deployment ID `55cf2ed0-b971-4e11-93ac-389dae13a141`, 100% traffic.
+- The paginated History API contract is unchanged. No Supabase migration/function/data change or secret change was made.
 - Detailed handoff: `docs/handoffs/2026-12-08-pos-production-check-verification-fix.md`
-- The paginated History API contract is unchanged. No Supabase migration/function/data change, secret change, or Cloudflare deployment was made.
-- Validation: the PR offline-history workflow [48050174109](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050174109) passed; the full POS promotion and arrival/layout workflows were still completing their Wrangler dry-runs at handoff time.
-- Do not repeatedly retry Take Payment while this source fix remains undeployed. Do not create synthetic Production orders/payments or collect payment again on an already paid/completed check.
+- Production release and regression results are recorded below. Do not repeatedly retry payment on the old cached page; hard-refresh before a normal cashier retest.
+- Do not create synthetic Production orders/payments or collect again on an already paid/completed check.
 - No Supabase Logs Explorer, log-query API, or Log Ingestion surface was accessed.
+
+## Final validation and Production deployment — 2026-12-08
+
+- PR #58 merged into `release/pos-rider-delivery-optimization-2026-11-28` as `c2b2fe7c169dc8c9b14e4cfe08b9e45da1f4ff11`; GitHub `main` was not modified.
+- All post-merge checks passed:
+  - POS Cloudflare Production release [48050566602](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566602).
+  - POS arrival/layout [48050566575](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566575).
+  - POS offline-history [48050566629](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566629).
+  - Rider heartbeat/offer [48050566559](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566559).
+  - Isolated POS/Rider release checks [48050566501](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566501).
+- POS release workflow passed regression tests, allowlisted asset build, Wrangler dry run and deploy.
+- Cloudflare `flamechickpos`: **Worker v28**, version ID `955d7b9d-9cbd-4e97-8045-9062771930ef`, deployment ID `55cf2ed0-b971-4e11-93ac-389dae13a141`, **100% traffic** (read-only Cloudflare API verification).
+- No Supabase migration, Edge Function deployment, secret change, order/payment/table/staff data mutation, Website/Admin/Rider app-source change, or Supabase log/log-ingestion access occurred for PR #58.
+
 
 ---
 
