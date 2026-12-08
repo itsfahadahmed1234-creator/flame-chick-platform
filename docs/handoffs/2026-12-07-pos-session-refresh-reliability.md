@@ -52,7 +52,7 @@ The POS now:
 - An early inline guard now removes email and password query parameters, case-insensitively, from the current browser history entry using history.replaceState before POS app libraries load. It preserves other query parameters and the hash.
 - The staff login form now explicitly uses method=post and has a native-submit cancellation fallback. The existing JavaScript sign-in handler and field IDs remain unchanged.
 - Two regression tests cover the legacy URL cleanup and guard against a credential-bearing GET fallback.
-- CI for the corrected test commit is pending at the time of this handoff update. Do not treat it as passing until the run completes successfully.
+- CI is passing on the corrected source/test commit: push run [47998417804](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47998417804) and PR run [47998422661](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/47998422661), each with 16 tests passed and 0 failures.
 
 ### Release boundary
 - Still source-only in draft PR #52. No merge, Cloudflare upload/deployment, Supabase change, or production business action was performed. Known-good POS Worker v22 remains unchanged.
