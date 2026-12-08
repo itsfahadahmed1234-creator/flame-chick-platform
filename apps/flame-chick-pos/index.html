@@ -5158,10 +5158,16 @@ async function syncPendingUnifiedPosOrderPass(){
         else latest.status=latest.fulfillmentType==='Dine-in'?'Open':'Pending';
         latest.syncAttempts=0;latest.lastSyncError='';latest.nextSyncAt=0;latest.syncedAt=new Date().toISOString();
         latest.checkoutPending=false;
-        if(response.payment_status==='paid'||Number(response.balance_due)===0)delete latest.pendingPayment;
-        if(Number(latest.localRevision||1)===Number(response.local_revision)){
+        const paymentAcknowledged=window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged(
+          payload.payment,latest.pendingPayment,response
+        );
+        if(paymentAcknowledged&&payload.payment)delete latest.pendingPayment;
+        if(window.FlameChickPosSyncCoordinator.canClearSyncQueue(payload,latest,response)){
           latest.syncStatus='synced';await put(STORES.orders,latest);await del(STORES.queue,candidate.id);
         }else{
+          // An older unpaid response must never delete a payment queued while
+          // the request was in flight. The single-flight coordinator will run
+          // another pass and submit the preserved payment intent.
           latest.syncStatus='pending';await put(STORES.orders,latest);await put(STORES.queue,latest);
         }
         sent++;
