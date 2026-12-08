@@ -115,7 +115,7 @@ See `docs/handoffs/2026-12-04-admin-generic-category-deal-choice-configurator-de
 The user clarified the main goal: **Admin (user) must be able to create Owner and other roles; Owner must be able to create and promote/demote Managers, Cashiers and Riders easily; the security must remain tight.** Staff account operations should be short and understandable, with no SMTP/email delivery dependency.
 
 ### Agreed role authority
-- Admin may create Owner, Manager, Cashier and Rider accounts and manage operational staff. Creating or promoting an additional Admin remains a separately protected action requiring explicit user approval.
+- Admin may create Owner, Manager, Cashier and Rider accounts and manage Owner/operational staff. This workflow does not create or promote another Admin; the existing Admin role is protected.
 - Owner may create Managers, Cashiers and Riders and promote/demote only among those three operational roles.
 - Owner cannot create/promote another Owner or Admin, cannot elevate their own role, and cannot alter the Admin account.
 - Manager, Cashier and Rider have no staff-account or role-management authority.
@@ -128,7 +128,7 @@ Use the existing Admin → Staff & Riders workspace. Add a simple Add Staff acti
 - Extend the existing Admin app, `flame-chick-staff-admin` Edge Function, private staff/invitation schema and trusted RPCs. No rebuild, parallel auth service, duplicate app, or extra Edge Function by default.
 - Every privileged action must derive the actor from the verified JWT and trusted backend role lookup; enforce the matrix server-side, use finite allow-listed actions, preserve RLS/private-schema boundaries and audit role changes.
 - Reuse existing Auth users safely; normalize/exact-match email, prevent duplicate identities and fail closed on ambiguous existing or cancelled invitations.
-- A text-field email entry is not proof of mailbox ownership. Do not silently auto-confirm email or disable global confirmation controls. Define an auditable identity-verification procedure and validate the no-email activation-link flow against current Supabase Auth behavior before coding.
+- A text-field email entry alone is not proof of mailbox ownership. Do not silently auto-confirm email or disable global confirmation controls. The implemented procedure requires an Admin/Owner to attest in person that the intended staff member can access the exact email account; this attestation is stored with actor/time before any Auth confirmation mutation. Existing unconfirmed identities are confirmed only after that attestation and an exact Auth user ID/email read-back. No confirmation email is sent.
 - Supabase server-side `createUser()` and `generateLink()` are documented building blocks; raw tokens/links/passwords must never be exposed in browser storage, logs or audit payloads.
 - Deactivation and role changes must prevent further privileged actions from stale sessions; test fresh server-side authorization and explicit session revocation as applicable.
 
