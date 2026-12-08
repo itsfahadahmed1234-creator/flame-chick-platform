@@ -6,6 +6,7 @@ on:
       - work/production-source-audit
       - work/admin-dashboard-release
       - cloudflare/admin-production
+      - work/admin-password-recovery-inactive-roles-2026-12-08
       - feature/restaurant-wide-staff-account-management-2026-12-08
       - work/admin-save-auto-publish-2026-12-04
     paths:

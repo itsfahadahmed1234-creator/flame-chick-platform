@@ -1,4 +1,6 @@
 const ADMIN_INVITATION_PATH = "/accept-invitation.html";
+const ADMIN_PASSWORD_RESET_PATH = "/reset-password.html";
+
 const RIDER_INVITATION_PATH = "/";
 
 function isLoopbackHost(hostname) {
@@ -13,6 +15,8 @@ function isLoopbackHost(hostname) {
 export const CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN = "https://flamechickadmin.pages.dev";
 export const CLOUDFLARE_PRODUCTION_RIDER_ORIGIN = "https://flamechickrider.pages.dev";
 export const ADMIN_INVITATION_REDIRECT = CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN + ADMIN_INVITATION_PATH;
+export const ADMIN_PASSWORD_RESET_REDIRECT = CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN + ADMIN_PASSWORD_RESET_PATH;
+
 export const RIDER_INVITATION_REDIRECT = CLOUDFLARE_PRODUCTION_RIDER_ORIGIN + RIDER_INVITATION_PATH;
 export const PRODUCTION_STAFF_ADMIN_ORIGIN = "https://flamechicadmin.vercel.app";
 
@@ -104,6 +108,11 @@ export function getStaffSetupRedirect(role) {
   return ADMIN_INVITATION_REDIRECT;
 }
 
+/** Password recovery is isolated from staff invitation activation. */
+export function getStaffPasswordResetRedirect() {
+  return ADMIN_PASSWORD_RESET_REDIRECT;
+}
+
 /** Only the exact Cloudflare role-specific callback URLs may receive Auth tokens. */
 export function isSafeInviteRedirect(value, allowedOrigins) {
   if (typeof value !== "string" || value.trim() === "") return false;
@@ -117,6 +126,24 @@ export function isSafeInviteRedirect(value, allowedOrigins) {
       url.password === "" &&
       allowedOrigins.has(url.origin) &&
       roleRoute &&
+      url.search === "" &&
+      url.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+/** Only the exact Cloudflare Admin reset page receives password recovery tokens. */
+export function isSafePasswordResetRedirect(value, allowedOrigins) {
+  if (typeof value !== "string" || value.trim() === "") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      url.origin === CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN &&
+      url.pathname === ADMIN_PASSWORD_RESET_PATH &&
+      url.username === "" &&
+      url.password === "" &&
+      allowedOrigins.has(url.origin) &&
       url.search === "" &&
       url.hash === "";
   } catch {

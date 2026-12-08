@@ -5,6 +5,7 @@ on:
     branches:
       - work/production-source-audit
       - cloudflare/admin-production
+      - work/admin-password-recovery-inactive-roles-2026-12-08
       - feature/restaurant-wide-staff-account-management-2026-12-08
       - work/admin-save-auto-publish-2026-12-04
       - work/admin-menu-simplification-2026-12-01
@@ -78,7 +79,8 @@ jobs:
           node --check apps/flame-chick-admin/primary-catalog-admin.js
           node --check scripts/lib/catalog-v3-importer.js
           node --check apps/flame-chick-admin/accept-invitation.js
-          node --test tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/catalog-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
+          node --check apps/flame-chick-admin/reset-password.js
+          node --test tests/admin-password-reset.test.mjs tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/catalog-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
 
       - name: Verify static page assets and invitation wiring
         run: |
@@ -88,7 +90,9 @@ jobs:
           const admin = readFileSync(root + "index.html", "utf8");
           const invite = readFileSync(root + "accept-invitation.html", "utf8");
           const inviteJs = readFileSync(root + "accept-invitation.js", "utf8");
-          for (const file of ["config.js", "app.js", "connection-helpers.js", "catalog-media.js", "primary-catalog-admin.js", "primary-catalog-admin.css", "styles.css", "assets/flame-chick-mark.svg", "accept-invitation.html", "accept-invitation.js"]) {
+          const reset = readFileSync(root + "reset-password.html", "utf8");
+          const resetJs = readFileSync(root + "reset-password.js", "utf8");
+          for (const file of ["config.js", "app.js", "connection-helpers.js", "catalog-media.js", "primary-catalog-admin.js", "primary-catalog-admin.css", "styles.css", "assets/flame-chick-mark.svg", "accept-invitation.html", "accept-invitation.js", "reset-password.html", "reset-password.js"]) {
             if (!existsSync(root + file)) throw new Error("Missing Admin asset: " + file);
           }
           for (const file of ["catalog-v3-admin.js", "catalog-v3-importer.js", "catalog-v3-admin.css", "catalog-v3-media.js", "flame-chick-published-menu-2026-11-23.v3-draft.json"]) {
@@ -103,6 +107,10 @@ jobs:
           if (!invite.includes('src="accept-invitation.js"')) throw new Error("Invitation page script is not linked.");
           if (!inviteJs.includes('action: "accept_invitation"')) throw new Error("Invitation page does not invoke the acceptance action.");
           if (!inviteJs.includes('authRequest("user", "GET"')) throw new Error("Invitation page does not verify the authenticated user.");
+          if (!reset.includes('src="reset-password.js"')) throw new Error("Password reset page script is not linked.");
+          if (!resetJs.includes('auth.type !== "recovery"')) throw new Error("Password reset page does not require a recovery token.");
+          if (!resetJs.includes('authRequest("user", "PUT"')) throw new Error("Password reset page does not update the authenticated user's password.");
+          if (resetJs.includes("accept_invitation") || resetJs.includes("flame-chick-staff-admin")) throw new Error("Password reset page must not invoke staff invitation activation.");
           console.log("Admin static assets and invitation wiring checks passed.");
           NODE
       - name: Verify POS and Rider browser scripts parse

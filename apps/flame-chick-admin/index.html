@@ -134,8 +134,13 @@
       <section class="page" id="page-staff" hidden>
         <div class="page-intro"><div><h2>Staff & riders</h2><p class="muted">Create staff access and manage roles. No invitation emails are sent; setup links are handed to staff privately.</p></div><button class="btn btn-primary" id="inviteStaffButton">＋ Add staff</button></div>
         <div id="staffPageNote" class="data-note">Loading secured staff records…</div>
-        <div class="surface"><div class="surface-head"><div><h3>Staff roles</h3><p class="muted">Admin and Owner are restaurant-wide. Manager, Cashier and Rider are assigned to Main automatically. Deactivation preserves accounts and order history.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>BRANCH SCOPE</th><th>ACCOUNT / ROLE STATUS</th><th></th></tr></thead><tbody id="staffTable"><tr><td colspan="5" class="empty-cell">Loading staff…</td></tr></tbody></table></div>
+        <div class="surface"><div class="surface-head"><div><h3>Active staff roles</h3><p class="muted">Only currently active roles are shown here. Admin and Owner are restaurant-wide; Manager, Cashier and Rider are assigned to Main automatically.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>BRANCH SCOPE</th><th>ACCOUNT / ROLE STATUS</th><th></th></tr></thead><tbody id="staffTable"><tr><td colspan="5" class="empty-cell">Loading active staff…</td></tr></tbody></table></div>
+        </div>
+        <button id="toggleInactiveRoles" class="btn btn-outline staff-inactive-toggle" type="button" aria-controls="inactiveRolesPanel" aria-expanded="false" hidden>Show inactive roles (0)</button>
+        <div id="inactiveRolesPanel" class="surface staff-inactive-panel" hidden>
+          <div class="surface-head"><div><h3>Inactive roles</h3><p class="muted">These role records are inactive. Account profiles and staff activity history are preserved.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>BRANCH SCOPE</th><th>ACCOUNT / ROLE STATUS</th><th></th></tr></thead><tbody id="inactiveStaffTable"><tr><td colspan="5" class="empty-cell">Loading inactive roles…</td></tr></tbody></table></div>
         </div>
         <div class="surface staff-invitation-surface"><div class="surface-head"><div><h3>Staff setup requests</h3><p class="muted">A setup link is shown once when created. Give it only to the named staff member through a private channel. Cancel and recreate a request if the link is lost.</p></div></div>
           <div class="table-wrap"><table><thead><tr><th>INVITEE</th><th>ROLE</th><th>BRANCH SCOPE</th><th>STATUS</th><th></th></tr></thead><tbody id="staffInvitations"><tr><td colspan="5" class="empty-cell">No invitations loaded.</td></tr></tbody></table></div>
@@ -188,6 +193,23 @@
     </div>
   </dialog>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <dialog id="staffPasswordResetDialog" class="editor-dialog staff-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">PRIVATE PASSWORD RESET</span><h2>One-time reset link ready</h2></div><button type="button" class="close-btn" id="staffPasswordResetClose" aria-label="Close">×</button></div>
+    <div class="dialog-body">
+      <p class="data-note">No email was sent. Give this link only to the named staff member through a private channel. Anyone who receives the link may be able to reset that account's password.</p>
+      <p id="staffPasswordResetIdentity" class="order-name"></p>
+      <label class="full-field">One-time password reset link
+        <input id="staffPasswordResetLink" type="url" readonly autocomplete="off" spellcheck="false">
+      </label>
+      <p class="subtle-line">This link is shown only in this dialog and is never saved to browser storage or staff history. Close this dialog after securely handing it to the staff member.</p>
+      <p id="staffPasswordResetCopyStatus" class="muted" role="status"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-outline" id="staffPasswordResetCloseSecondary">Close and clear link</button>
+      <button type="button" class="btn btn-primary" id="staffPasswordResetCopyButton">Copy reset link</button>
+    </div>
+  </dialog>
+
   <script src="config.js"></script>
   <script src="connection-helpers.js"></script>
   <script src="catalog-media.js"></script>

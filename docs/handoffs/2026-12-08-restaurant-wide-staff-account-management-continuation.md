@@ -250,3 +250,49 @@ Production source, database migration and deployment are now in place, but the f
 Do not create the Owner automatically. The Admin must verify in person that the intended person can access the exact email account and then personally attest this in the new UI. The setup link should be handed directly and privately to that person. No test staff identity or test order has been created.
 
 **All standing restrictions remain:** do not modify `main`; do not rebuild; do not deploy Website/POS/Rider for this feature; do not change Admin/Rider credentials; never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternate Supabase log interface.
+
+
+## 13. 2026-12-08 — Admin password recovery and inactive-role disclosure — IN REVIEW
+
+The user approved implementation on an isolated source branch. This work is **not merged and not deployed**.
+
+- Production source baseline: `cloudflare/admin-production` at `dcd9cf0cd66df8c67aee4317364f1beec6ee329a`.
+- Working branch: `work/admin-password-recovery-inactive-roles-2026-12-08`.
+- Latest code/test checkpoint: `9077c471e64298cbd05033b12906f9f879290788`; latest PR head after handoff refresh: `45f7b8229ec1c69deb29b56d0b98543a0e07be0e`.
+- Draft PR #59: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/59.
+- Scope is limited to Admin UI, existing Staff Admin Edge Function, callback-page source, tests, CI workflow and this handoff. No SQL migration is included.
+
+### Implementation on the working branch
+
+1. **Admin-assisted password recovery:** active staff rows eligible under current permissions have a Reset password action. Admin may generate a reset for an Owner or operational staff; Owner may generate one for Manager, Cashier or Rider. The caller cannot reset their own password, Admin targets are excluded, and inactive/unconfirmed accounts are excluded. The server resolves the caller from its bearer JWT, validates the selected active role and profile, verifies the exact Auth user ID/email and confirmed email, then requests a Supabase Auth recovery link using the existing server-side Auth Admin key. No email is sent. The one-time bearer link appears in a dialog and is cleared on close; Admin must hand it privately to the named person.
+2. **Dedicated reset callback:** `apps/flame-chick-admin/reset-password.html` and `.js` accept only a Supabase `type=recovery` session. They remove token fragments from the address bar, validate the authenticated user, let that user choose a 12–128 character password, and update only that user's password. This page never calls `accept_invitation` or the Staff Admin function; the staff role is unchanged.
+3. **Inactive roles:** the main Staff list now renders active roles only. A separate collapsed “Inactive roles” list shows inactive role rows, deactivation dates and reasons. Existing Staff Audit history remains intact. Inactive entries are read-only in this list.
+4. **Email reuse:** the existing Create Staff flow already supports reusing the same confirmed Auth identity after its previous Flame Chick role is inactive, provided no open/pending/failed invitation remains. It generates a recovery-type setup link for the existing Auth account and activates the newly invited role on acceptance. The old role and its audit history stay preserved. This feature did not change that existing invitation behavior.
+
+### Verification
+
+- Admin Static Checks push run #566, ID `48056798490`, on checkpoint `9077c471e64298cbd05033b12906f9f879290788`: **passed**. JavaScript syntax, the full configured Admin Node test command (including the dedicated password-reset test and role-boundary tests), static Admin asset/reset callback checks, and POS/Rider browser-script parsing passed.
+- Admin Static Checks PR run #567, ID `48056805213`, on code checkpoint `9077c471`: **passed**.
+- After the handoff refresh, Admin Static Checks PR run #568, ID `48057069682`, on latest PR head `45f7b8229ec1c69deb29b56d0b98543a0e07be0e`: **passed**; Node test report was **244/244 passed, 0 failed**, with syntax, asset and POS/Rider script checks also passing.
+- Edge Function Static Checks run #158, ID `48051810408`, on Edge source commit `33d7892db78e43b5ebeb1dff50bf1092ecd68a85`: **passed**, including Deno type-check. No Edge source changed after that run; the later correction was test-file structure only.
+- A prior Admin check failed because new tests were accidentally nested inside an existing test. This was corrected in commit `9077c471`; the two latest Admin runs above passed.
+- The Cloudflare Workers Builds preview check for the working-branch push stopped with `build_outcome=fail`; its trigger was the exact feature-branch name and its deploy command was `npx wrangler preview`. It did **not** deploy a production Worker. This is separate from the passing GitHub checks.
+
+### Release gate — do not use Reset password until this is completed
+
+Supabase Auth's redirect allowlist has not been changed. Before any deployment or live reset, add and verify this exact Redirect URL in Supabase Authentication → URL Configuration:
+
+`https://flamechickadmin.pages.dev/reset-password.html`
+
+The Edge Function's exact-origin/path allowlist is already in the branch, but it cannot override Supabase Auth's own redirect allowlist. Do not generate or share live reset links until the Auth URL is allowlisted and tested with a safe eligible staff account. No Supabase Auth settings were modified in this work.
+
+### Not done
+
+- No merge of PR #59, no production Admin Pages deployment, no Edge Function deployment, no Supabase migration or project setting update.
+- No staff account, Auth identity, invitation, role, order, catalogue item, customer record, Storage object or secret was changed.
+- No Website/POS/Rider source or deployments were changed.
+- No Supabase logs were accessed.
+
+### Next step
+
+Review PR #59 and the Auth redirect allowlist gate. Obtain the user's explicit approval before adding the Auth Redirect URL, deploying the existing Staff Admin Edge Function, merging PR #59 or deploying Admin Pages. Keep the PR draft until the redirect gate and any requested review are resolved.

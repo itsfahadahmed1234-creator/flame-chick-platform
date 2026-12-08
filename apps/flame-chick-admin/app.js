@@ -224,21 +224,39 @@ function syncStaffBranchControl(){
  $("staffBranchLabel").textContent=global?"Branch scope: Restaurant-wide":"Branch scope: Main (automatic)";
 }
 function renderStaff(){
- const body=$("staffTable"),branches=new Map(S.staffBranches.map(b=>[b.id,b.name+(b.branch_code?" · "+b.branch_code:"")]));
- if(!body)return;
- body.innerHTML=S.staffMembers.length?S.staffMembers.map(m=>{
+ const branches=new Map(S.staffBranches.map(b=>[b.id,b.name+(b.branch_code?" · "+b.branch_code:"")]));
+ const activeMembers=S.staffMembers.filter(m=>m.is_active===true);
+ const inactiveMembers=S.staffMembers.filter(m=>m.is_active!==true);
+ const renderRows=(members,inactive)=>members.length?members.map(m=>{
   const global=["admin","owner"].includes(m.role_key),self=m.user_id===S.user.id;
   const scope=global?"All branches":branches.get(m.branch_id)||"Branch unavailable";
   const operational=["manager","cashier","rider"].includes(m.role_key);
-  const canChange=m.is_active&&!self&&m.role_key!=="admin"&&(S.role==="admin"||(S.role==="owner"&&operational));
-  const canDeactivate=m.is_active&&!self&&m.role_key!=="admin"&&(S.role==="admin"||(S.role==="owner"&&operational));
+  const permitted=S.role==="admin"||(S.role==="owner"&&operational);
+  const canChange=!inactive&&m.is_active&&!self&&m.role_key!=="admin"&&permitted;
+  const canDeactivate=!inactive&&m.is_active&&!self&&m.role_key!=="admin"&&permitted;
+  const canReset=!inactive&&m.is_active&&!self&&m.role_key!=="admin"&&m.email_confirmed===true&&permitted;
   const roleChoices=S.role==="admin"?["owner","manager","cashier","rider"]:["manager","cashier","rider"];
   const roleOptions=roleChoices.map(role=>'<option value="'+role+'"'+(role===m.role_key?' selected':'')+'>'+esc(staffRoleLabel(role))+'</option>').join("");
   const roleControl=canChange?'<div class="staff-role-change"><select aria-label="New role for '+esc(m.display_name||m.email||"staff member")+'" data-staff-next-role="'+esc(m.role_id)+'">'+roleOptions+'</select><button class="action-link" data-staff-change="'+esc(m.role_id)+'">Change role</button></div>':"";
+  const resetControl=canReset?'<button class="action-link" data-staff-reset="'+esc(m.role_id)+'">Reset password</button>':"";
   const deactivateControl=canDeactivate?'<button class="action-link danger-link" data-staff-deactivate="'+esc(m.role_id)+'">Deactivate</button>':"";
-  const actions=self?'<span class="muted">Your own role</span>':m.is_active?(roleControl+deactivateControl||'<span class="muted">Protected role</span>'):'<span class="muted">Inactive</span>';
-  return '<tr><td><div class="order-code">'+esc(m.display_name||"Team member")+'</div><div class="order-name">'+esc(m.email||"No email")+'</div>'+(m.phone?'<small class="subtle-line">'+esc(m.phone)+'</small>':"")+'</td><td><span class="role-pill role-'+esc(m.role_key)+'">'+esc(staffRoleLabel(m.role_key))+'</span></td><td>'+esc(scope)+'</td><td><span class="state-text '+(m.is_active?"good":"bad")+'">'+(m.is_active?"Active":"Inactive")+'</span><small class="subtle-line">'+(m.email_confirmed?"Email confirmed":"Email not confirmed")+(m.last_sign_in_at?" · Last sign-in "+esc(time(new Date(m.last_sign_in_at))):"")+'</small></td><td class="right staff-actions">'+actions+'</td></tr>';
- }).join(""):'<tr><td colspan="5" class="empty-cell">No staff roles are assigned yet.</td></tr>';
+  const actions=inactive?'<span class="muted">Inactive</span>':self?'<span class="muted">Your own role</span>':(roleControl+resetControl+deactivateControl||'<span class="muted">Protected role</span>');
+  const stateDetails=inactive
+   ?[m.disabled_at?"Deactivated "+new Intl.DateTimeFormat("en-PK",{timeZone:C.timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(m.disabled_at)):"Inactive role",m.disabled_reason?"Reason: "+m.disabled_reason:""].filter(Boolean).join(" · ")
+   :((m.email_confirmed?"Email confirmed":"Email not confirmed")+(m.last_sign_in_at?" · Last sign-in "+time(new Date(m.last_sign_in_at)):""));
+  return '<tr><td><div class="order-code">'+esc(m.display_name||"Team member")+'</div><div class="order-name">'+esc(m.email||"No email")+'</div>'+(m.phone?'<small class="subtle-line">'+esc(m.phone)+'</small>':"")+'</td><td><span class="role-pill role-'+esc(m.role_key)+'">'+esc(staffRoleLabel(m.role_key))+'</span></td><td>'+esc(scope)+'</td><td><span class="state-text '+(inactive?"bad":"good")+'">'+(inactive?"Inactive":"Active")+'</span><small class="subtle-line">'+esc(stateDetails)+'</small></td><td class="right staff-actions">'+actions+'</td></tr>';
+ }).join(""):'<tr><td colspan="5" class="empty-cell">'+(inactive?"No inactive role records.":"No active staff roles yet.")+'</td></tr>';
+ const body=$("staffTable"),inactiveBody=$("inactiveStaffTable");
+ if(!body)return;
+ body.innerHTML=renderRows(activeMembers,false);
+ if(inactiveBody)inactiveBody.innerHTML=renderRows(inactiveMembers,true);
+ const inactiveToggle=$("toggleInactiveRoles"),inactivePanel=$("inactiveRolesPanel");
+ if(inactiveToggle&&inactivePanel){
+  inactiveToggle.hidden=inactiveMembers.length===0;
+  if(!inactiveMembers.length)inactivePanel.hidden=true;
+  inactiveToggle.textContent=(inactivePanel.hidden?"Show":"Hide")+" inactive roles ("+inactiveMembers.length+")";
+  inactiveToggle.setAttribute("aria-expanded",String(!inactivePanel.hidden));
+ }
  body.querySelectorAll("[data-staff-change]").forEach(button=>button.onclick=async()=>{
   const roleId=button.dataset.staffChange;
   const member=S.staffMembers.find(x=>x.role_id===roleId);
@@ -255,6 +273,24 @@ function renderStaff(){
    toast("Staff role changed and audited.");
    await loadStaff();
   }catch(error){toast(error.message,true);button.disabled=false;select.disabled=false;}
+ });
+ body.querySelectorAll("[data-staff-reset]").forEach(button=>button.onclick=async()=>{
+  const member=S.staffMembers.find(x=>x.role_id===button.dataset.staffReset);
+  if(!member||member.is_active!==true||member.email_confirmed!==true)return;
+  if(!window.confirm("Generate a one-time password reset link for "+(member.display_name||member.email)+"? No email will be sent. The link will be shown once; share it only with this staff member."))return;
+  button.disabled=true;
+  try{
+   const result=await staffApi("POST",null,{action:"generate_password_reset",role_id:member.role_id});
+   if(!result||typeof result.reset_link!=="string")throw new Error("Supabase did not return a verified password reset link.");
+   const resetUrl=new URL(result.reset_link);
+   if(resetUrl.origin!==new URL(C.supabaseUrl).origin||resetUrl.pathname!=="/auth/v1/verify"||resetUrl.searchParams.get("type")!=="recovery"||!resetUrl.searchParams.has("token"))throw new Error("The returned reset link did not pass the browser-side verification check.");
+   $("staffPasswordResetIdentity").textContent=(member.display_name||"Staff member")+" · "+member.email+" · "+staffRoleLabel(member.role_key);
+   $("staffPasswordResetLink").value=result.reset_link;
+   $("staffPasswordResetCopyStatus").textContent="No email sent. Give this one-time link directly to the named staff member.";
+   $("staffPasswordResetDialog").showModal();
+   toast("One-time password reset link generated. No email was sent.");
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
  });
  body.querySelectorAll("[data-staff-deactivate]").forEach(button=>button.onclick=async()=>{
   const m=S.staffMembers.find(x=>x.role_id===button.dataset.staffDeactivate);if(!m)return;
@@ -291,7 +327,7 @@ function renderStaff(){
   const person=S.staffMembers.find(x=>x.user_id===a.target_user_id);
   return '<div class="staff-audit-row"><div><b>'+esc(a.action)+'</b><span>'+esc(person?.display_name||String(a.target_user_id||"Team member").slice(0,8))+' · '+esc(a.old_role_key?staffRoleLabel(a.old_role_key)+" → ":"")+esc(staffRoleLabel(a.new_role_key||""))+'</span>'+(a.reason?'<small>'+esc(a.reason)+'</small>':"")+'</div><small>'+esc(new Intl.DateTimeFormat("en-PK",{timeZone:C.timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(a.occurred_at)))+'</small></div>';
  }).join(""):'<div class="empty-state">No staff activity recorded yet.</div>';
- $("staffPageNote").textContent="Admin and Owner can manage restaurant-wide staff access. Manager, Cashier and Rider roles are branch-scoped. Role changes and deactivations are audited; deactivation does not delete accounts or history.";
+ $("staffPageNote").textContent="Only active roles appear in the main staff list. Inactive roles remain available in the separate list and staff activity history. Password reset links are generated privately; no emails are sent.";
 }
 async function loadStaff(){
  const data=await staffApi("GET");
@@ -520,6 +556,35 @@ async function copyStaffSetupLink(){
  }finally{button.disabled=false;}
 }
 
+function clearStaffPasswordResetDialog(){
+ const link=$("staffPasswordResetLink");
+ if(link)link.value="";
+ const identity=$("staffPasswordResetIdentity"),status=$("staffPasswordResetCopyStatus");
+ if(identity)identity.textContent="";
+ if(status)status.textContent="";
+}
+function closeStaffPasswordResetDialog(){
+ const dialog=$("staffPasswordResetDialog");
+ if(dialog&&dialog.open)dialog.close();
+}
+async function copyStaffPasswordResetLink(){
+ const link=$("staffPasswordResetLink"),status=$("staffPasswordResetCopyStatus"),button=$("staffPasswordResetCopyButton");
+ if(!link||!link.value)return;
+ button.disabled=true;
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(link.value);
+   status.textContent="Copied. Share this link privately with the named staff member only.";
+  }else{
+   link.focus();link.select();
+   status.textContent="Link selected. Press Ctrl+C to copy, then share it privately with the named staff member only.";
+  }
+ }catch(error){
+  link.focus();link.select();
+  status.textContent="Link selected. Press Ctrl+C to copy, then share it privately with the named staff member only.";
+ }finally{button.disabled=false;}
+}
+
 function wire(){
  $("loginForm").onsubmit=async e=>{e.preventDefault();let b=$("loginButton");b.disabled=true;b.textContent="Signing in…";$("loginError").textContent="";try{let s=await authPost("token?grant_type=password",{email:$("email").value.trim(),password:$("password").value});saveSession(Object.assign({},s,{expires_at:Date.now()+Number(s.expires_in||3600)*1000}));await bootstrap();}catch(err){$("loginError").textContent=err.message;clearSession();showAuth(true);}finally{b.disabled=false;b.innerHTML='Sign in <span>→</span>';};};
  $("logoutButton").onclick=logout;
@@ -539,6 +604,17 @@ function wire(){
  $("staffSetupCloseSecondary").onclick=closeStaffSetupDialog;
  $("staffSetupCopyButton").onclick=()=>copyStaffSetupLink();
  $("staffSetupDialog").addEventListener("close",clearStaffSetupDialog);
+ $("toggleInactiveRoles").onclick=()=>{
+  const panel=$("inactiveRolesPanel"),button=$("toggleInactiveRoles");
+  panel.hidden=!panel.hidden;
+  button.setAttribute("aria-expanded",String(!panel.hidden));
+  button.textContent=(panel.hidden?"Show":"Hide")+" inactive roles ("+S.staffMembers.filter(m=>m.is_active!==true).length+")";
+ };
+ $("staffPasswordResetClose").onclick=closeStaffPasswordResetDialog;
+ $("staffPasswordResetCloseSecondary").onclick=closeStaffPasswordResetDialog;
+ $("staffPasswordResetCopyButton").onclick=()=>copyStaffPasswordResetLink();
+ $("staffPasswordResetDialog").addEventListener("close",clearStaffPasswordResetDialog);
+
  $("closeEditor").onclick=()=>{if($("editorDialog").open)$("editorDialog").close();};$("cancelEditor").onclick=()=>{if($("editorDialog").open)$("editorDialog").close();};
 }
 async function init(){wire();let saved=readSession();if(saved&&saved.access_token){saveSession(saved);showAuth(false);try{await bootstrap();}catch(e){clearSession();showAuth(true);$("loginError").textContent=e.message;}}else showAuth(true);}

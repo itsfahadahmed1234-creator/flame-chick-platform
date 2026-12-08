@@ -358,3 +358,11 @@ td b{color:#2d2926;font-size:11px}
   .dialog-actions{padding:12px 16px 16px}
 }
 
+
+
+/* Staff list: keep inactive history collapsed until requested. */
+.staff-inactive-toggle{margin-top:14px;min-height:40px}
+.staff-inactive-panel{margin-top:10px}
+.staff-inactive-panel .surface-head{padding-bottom:10px}
+.staff-inactive-panel .table-wrap{overflow-x:auto}
+.staff-inactive-panel .state-text.bad{color:#827a74}

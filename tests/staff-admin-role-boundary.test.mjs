@@ -105,6 +105,31 @@ test("one-time setup attestation is private and cannot be changed after issuance
   assert.match(managementMigration, /NEW\.status='accepted'[\s\S]*NEW\.sent_at IS NULL/);
 });
 
+test("password reset is limited to another active, permitted staff identity", () => {
+  assert.match(functionSource, /async function generatePasswordReset\(t:string,b:Obj\)/);
+  assert.match(functionSource, /member\.role_id===roleId&&member\.is_active===true/);
+  assert.match(functionSource, /target\.profile_active!==true/);
+  assert.match(functionSource, /String\(context\.actor_role\)==="owner"&&!operational/);
+  assert.match(functionSource, /targetRole==="admin"/);
+  assert.match(functionSource, /userId===actor\.id/);
+  assert.match(functionSource, /existing\.id!==userId/);
+  assert.match(functionSource, /existing\.email_confirmed_at/);
+  assert.match(functionSource, /getStaffPasswordResetRedirect\(\)/);
+  assert.match(functionSource, /type:"recovery",email,redirect_to:redirect/);
+  assert.match(functionSource, /authLinkIsSafe\(actionLink,redirect,"recovery",true\)/);
+  assert.match(functionSource, /if\(a==="generate_password_reset"\)return await generatePasswordReset\(t,b\)/);
+  const resetFunction=functionSource.slice(functionSource.indexOf("async function generatePasswordReset"),functionSource.indexOf("async function createStaff"));
+  assert.doesNotMatch(resetFunction,/accept_invitation|assign_role|deactivate_role/);
+});
+
+test("active staff and inactive role history are rendered separately", () => {
+  assert.match(appSource, /activeMembers=S\.staffMembers\.filter\(m=>m\.is_active===true\)/);
+  assert.match(appSource, /inactiveMembers=S\.staffMembers\.filter\(m=>m\.is_active!==true\)/);
+  assert.match(htmlSource, /id="inactiveRolesPanel"/);
+  assert.match(htmlSource, /id="toggleInactiveRoles"/);
+  assert.match(htmlSource, /id="inactiveStaffTable"/);
+});
+
 test("private setup links are displayed once and never put in browser storage or staff audit", () => {
   assert.match(appSource, /action:"create_staff"/);
   assert.match(appSource, /identity_attested:true/);
