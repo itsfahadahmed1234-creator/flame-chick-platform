@@ -80,3 +80,18 @@ The POS now:
 - Version 22 and version 23 have different Worker script etags. The exact version-22 signer module source is not present in the repository and cannot be obtained from the version metadata endpoint. Do not replace version-22 source with version 23 or generate a speculative signer module.
 - Release is still pending: recover the exact v22 signer module/source artifact (or otherwise verify an equivalent signed-source backup), then create a new staged Worker version using current asset manifest, preserve both bindings securely without reading the secret, and confirm static routing for `/api/qz/sign`. Validate the staged version before 100% traffic deployment.
 - The source tests remain passing (16/16). No Supabase settings/data/Edge Functions, secrets, POS orders/payments, Rider assignments, or other application deployments changed. No Supabase Logs Explorer, log-query, or log-ingestion surface was accessed.
+
+
+## Intended POS Worker deployment — version 24 — 2026-12-08
+
+The user clarified that version 23 was the intended current POS Worker source, and version 22 was only a rollback that should not be used as the baseline. The open POS tab was confirmed on the `flamechickpos.itsfahadahmed1234.workers.dev` hostname.
+
+- POS session/login changes from PR #52 were merged into `cloudflare/rider-production` as `4f5a8029b357b18681ce1f15e4cbbf63687f30d7`.
+- GitHub CI: push run 47998417804 and PR run 47998422661 each passed 16 tests, 0 failures.
+- Public POS static asset manifest was built from the merged branch and attached to a new Worker version. Public bundle allowlist: `index.html`, `catalog-v3.js`, `catalog-v3-deal-view.js`, `catalog-v3-adapter.js`, `sync-v3.js`, `payment-collection.js`, `qz-printing.js`, two brand SVGs, and `qz/digital-certificate.txt`. Server-side Node signer, tests, README and private root trust material were excluded.
+- **Deployed Worker version 24** at 100% traffic: version ID `55f12588-0097-4ef9-a958-4882e9dd4103`; deployment ID `a9f6dda9-26d3-4535-929d-1d58324ebb28`; timestamp `2026-12-08T07:30:17.212877Z`.
+- Version 24 preserves the exact Worker script etag/fingerprint of intended version 23: `02d9d025608797fe34307df4a9acf0069e9a1ce30de9bb8985def1bc9fbd39fd`; only static assets were updated. Do not use version 22 as the source baseline.
+- Version metadata confirms `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings and the existing Worker-first `/api/qz/sign` route. QZ signer module and secret were not read/changed/replaced.
+- Production is deployed, but a fresh browser smoke test is pending: reload normal POS hostname without query parameters, verify no credentials reappear, authenticate through the login form, exercise background-tab session resume and confirm a safe order-board read. Do not create orders/payments for this test. Cloudflare Preview URLs are disabled and the available Browser connector is read-only; don't enable preview URLs just for this check without a separate justification.
+- Passwords previously placed in a URL should be rotated using normal Staff Admin account management. URL cleanup cannot undo prior exposure.
+- No Supabase settings/data/Edge Function changes, secret changes, staff account mutations, order/payment/assignment/task changes, or other app deployments occurred. No Supabase Logs Explorer/log-query/log-ingestion surface was accessed. GitHub `main` remains untouched.
