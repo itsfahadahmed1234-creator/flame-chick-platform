@@ -25,6 +25,7 @@ function loadHelpers(fetchImpl, initialSession = null) {
   const timers = new Map();
   const listeners = { window: new Map(), document: new Map() };
   const storage = new Map();
+  if (initialSession) storage.set("flame_chick_pos_staff_session_v1", JSON.stringify(initialSession));
   let timerId = 0;
   const context = {
     Date,
@@ -164,12 +165,16 @@ function session(expiresInSeconds = 3600) {
 
 test("POS pre-emptively refreshes an expiring staff session and persists both rotated tokens", async () => {
   const saved = session(30);
+  const realtimeAuthUpdates = [];
   const harness = loadHelpers(async () => response(200, {
     access_token: "new-access",
     refresh_token: "new-refresh",
     expires_in: 3600,
     user: saved.user
   }), saved);
+  harness.context.flameChickRealtimeClient = {
+    realtime: { async setAuth(token) { realtimeAuthUpdates.push(token); } }
+  };
 
   const next = await harness.helpers.flameChickRefreshSessionIfNeeded(saved);
   assert.equal(next.access_token, "new-access");
@@ -179,6 +184,7 @@ test("POS pre-emptively refreshes an expiring staff session and persists both ro
   const stored = JSON.parse(harness.storage.get("flame_chick_pos_staff_session_v1"));
   assert.equal(stored.access_token, "new-access");
   assert.equal(stored.refresh_token, "new-refresh");
+  assert.deepEqual(realtimeAuthUpdates, ["new-access"], "Realtime must receive the rotated access token");
   assert.equal(harness.timers.size, 1);
 });
 
@@ -230,7 +236,8 @@ test("temporary Auth server failure preserves the saved POS login", async () => 
     /temporarily unavailable/
   );
   assert.equal(harness.context.flameChickStaffSession.refresh_token, "old-refresh");
-  assert.equal(harness.storage.has("flame_chick_pos_staff_session_v1"), false);
+  assert.equal(harness.storage.has("flame_chick_pos_staff_session_v1"), true);
+  assert.equal(JSON.parse(harness.storage.get("flame_chick_pos_staff_session_v1")).refresh_token, "old-refresh");
   assert.equal(harness.context.signOutCount, 0);
   assert.equal(harness.timers.size, 1);
 });
