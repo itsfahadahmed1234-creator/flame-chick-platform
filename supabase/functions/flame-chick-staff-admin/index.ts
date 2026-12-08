@@ -1,5 +1,5 @@
 // Flame Chick Staff Admin API — Batch 4.
-import { getStaffInviteRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
+import { getStaffSetupRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
 import { buildCatalogRpcCall } from "./catalog-actions.mjs";
 import { buildDashboardRpcCall } from "./dashboard-actions.mjs";
 import { staffRpcErrorMessage } from "./invitation-error-messages.mjs";
@@ -158,7 +158,7 @@ async function createStaff(t:string,b:Obj):Promise<Obj>{
  if(!SECRET_KEY)throw new ApiError("STAFF_ADMIN_NOT_CONFIGURED",503,"Staff account setup is not configured.");
 
  let redirect:string;
- try{redirect=getStaffInviteRedirect(role);}catch{
+ try{redirect=getStaffSetupRedirect(role);}catch{
   throw new ApiError("STAFF_ROLE_INVALID",400,"Choose a supported staff setup role.");
  }
  if(!isSafeInviteRedirect(redirect,ORIGINS))
