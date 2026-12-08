@@ -243,7 +243,7 @@ async function createStaff(t:string,b:Obj):Promise<Obj>{
     await systemRpc("fail_invitation",{
      invitation_id:invitationId,
      auth_user_id:existingUserId!,
-     failure_code:"EMAIL_ATTESTATION_FAILED"
+     failure_code:"AUTH_FINALIZATION_FAILED"
     });
    }catch{}
    throw error;
