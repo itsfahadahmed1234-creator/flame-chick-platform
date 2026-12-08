@@ -1,0 +1,110 @@
+name: QA POS Dine-in Revision and Payment Recovery on Local Supabase
+
+on:
+  push:
+    branches:
+      - fix/pos-dinein-flame-hour-2026-12-08
+    paths:
+      - "supabase/migrations/*.sql"
+      - "supabase/tests/flame_chick_pos_order_sync_v1.sql"
+      - ".github/workflows/ci-pos-dinein-revision-recovery.yml"
+  pull_request:
+    branches:
+      - release/pos-rider-delivery-optimization-2026-11-28
+    paths:
+      - "supabase/migrations/*.sql"
+      - "supabase/tests/flame_chick_pos_order_sync_v1.sql"
+      - ".github/workflows/ci-pos-dinein-revision-recovery.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flame-chick-pos-dinein-revision-recovery-local-db
+  cancel-in-progress: false
+
+jobs:
+  local-database-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FLAME_CHICK_QA_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Install pinned Supabase CLI
+        run: |
+          set -euo pipefail
+          npm install --global "supabase@3.2.0"
+          supabase --version
+
+      - name: Check migration and SQL regression source
+        run: |
+          set -euo pipefail
+          test -s supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
+          grep -q "local_revision,source,fulfillment_type,status" supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
+          grep -q "POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
+
+      - name: Start disposable local Supabase without log services
+        shell: bash
+        run: |
+          set -euo pipefail
+          parked="${RUNNER_TEMP}/flame-chick-migrations"
+          test -d supabase/migrations
+          test ! -e "${parked}"
+          mv supabase/migrations "${parked}"
+          mkdir -p supabase/migrations
+
+          restore_migrations() {
+            rm -rf supabase/migrations
+            mv "${parked}" supabase/migrations
+          }
+          trap restore_migrations EXIT
+
+          # The local database omits logflare; this test never queries or accesses logs.
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+          psql "${FLAME_CHICK_QA_DATABASE_URL}" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $bootstrap$
+          BEGIN
+            IF to_regprocedure('public.rls_auto_enable()') IS NULL THEN
+              EXECUTE $ddl$
+                CREATE FUNCTION public.rls_auto_enable()
+                RETURNS event_trigger
+                LANGUAGE plpgsql
+                AS $function$
+                BEGIN
+                  RETURN;
+                END;
+                $function$
+              $ddl$;
+            END IF;
+          END
+          $bootstrap$;
+          SQL
+
+          restore_migrations
+          trap - EXIT
+
+      - name: Apply full migration history to disposable local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase migration up --local
+          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          applied="$(psql "${FLAME_CHICK_QA_DATABASE_URL}" -Atqc "select count(*) from supabase_migrations.schema_migrations")"
+          test "${applied}" = "${expected}"
+
+      - name: Exercise POS revisions, served Dine-in payment, idempotent replay and table release
+        run: psql "${FLAME_CHICK_QA_DATABASE_URL}" --set ON_ERROR_STOP=1 --file supabase/tests/flame_chick_pos_order_sync_v1.sql
+
+      - name: Stop disposable Supabase stack
+        if: always()
+        run: supabase stop --no-backup
