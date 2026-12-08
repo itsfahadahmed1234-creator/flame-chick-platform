@@ -69,11 +69,11 @@ test("role change is atomic, idempotent, audited and preserves Main/Rider lifecy
   assert.match(managementMigration, /LAST_ACTIVE_OWNER_PROTECTED/);
 });
 
-test("private setup uses Auth generate_link and never sends email or auto-confirms an address", () => {
+test("private setup uses Auth generate_link and confirms existing email only after attestation", () => {
   assert.match(functionSource, /async function findExistingAuthUser\(email:string\)/);
   assert.match(functionSource, /\/auth\/v1\/admin\/users\?page=/);
   assert.match(functionSource, /\/auth\/v1\/admin\/generate_link/);
-  assert.match(functionSource, /const linkType=emailConfirmed\?"recovery":"invite"/);
+  assert.match(functionSource, /const linkType=existing\?"recovery":"invite"/);
   assert.match(functionSource, /identity_attested!==true/);
   assert.match(functionSource, /attestInvitation\(t,invitationId\)/);
   assert.match(functionSource, /authLinkIsSafe\(actionLink,redirect,linkType\)/);
