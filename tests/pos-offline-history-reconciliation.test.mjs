@@ -105,5 +105,9 @@ test("category-driven burger fixture populates the required productKind on every
   const burgerFixture = fixtureRequire("./fixtures/catalog-v3-fixture.cjs");
   const snapshot = burgerFixture.createCategoryBurgerSnapshot({ quantity: 3, allowRepeat: true, maxPerChoice: 3 });
   assert.ok(snapshot.products.length >= 4);
-  assert.ok(snapshot.products.every(product => product.productKind === "BURGER"));
+  const drink = snapshot.products.find(product => product.productId === burgerFixture.IDS.drinkProduct);
+  assert.equal(drink?.productKind, "DRINK");
+  const burgers = snapshot.products.filter(product => product.productId !== burgerFixture.IDS.drinkProduct);
+  assert.ok(burgers.length >= 4);
+  assert.ok(burgers.every(product => product.productKind === "BURGER"));
 });
