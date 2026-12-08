@@ -42,7 +42,7 @@ test("Dine-in completion syncs and confirms full Production payment before attem
   assert.match(dineIn, /latest\.serverStatus\|\|''\)\.toLowerCase\(\)==='completed'/);
   assert.match(dineIn, /latest\.paymentStatus\|\|''\)\.toLowerCase\(\)==='paid'/);
   assert.match(dineIn, /Number\(latest\.balanceDue\)===0&&!latest\.pendingPayment/);
-  assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?The table remains open and the payment stays safely queued/);
+  assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?This table remains open and the payment stays safely queued/);
   assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
 });
 
