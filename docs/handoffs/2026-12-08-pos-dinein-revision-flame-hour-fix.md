@@ -1,6 +1,6 @@
 # POS Dine-in Revision Persistence and Flame Hour Checkout — 2026-12-08
 
-**Status: Production migration `20261208110756` applied and verified; PR #57 remains open with all four required workflows green. POS code is not yet merged/deployed. Production POS remains Cloudflare Worker v26.**
+**Status: Production migration `20261208110756` applied and verified; PR #57 remains open and not deployed. Final CI is being rerun after aligning the migration filename and its regression-test reference. Production POS remains Cloudflare Worker v26.**
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Release/base branch: `release/pos-rider-delivery-optimization-2026-11-28`
@@ -9,6 +9,12 @@
 - Current application/test head at validation: `22368b5afeaebabc0404cf6a2dfbb7ac2a5efcb6`
 - Migration: `supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql`
 - Current production baseline: `flamechickpos` Worker v26, 100% traffic. No Worker deployment was triggered by this PR.
+
+## Final CI rerun note — 2026-12-08
+
+- Production migration version and repository filename are synchronized as `20261208110756_flame_chick_pos_order_revision_insert_v1.sql`.
+- The first post-synchronization run exposed one stale filename reference in `tests/pos-dinein-completion.test.mjs`; the reference was corrected in commit `1f3575ef595e39b4003ca818639c13cc82eaae11`. This is a regression-test path correction only; application runtime code and migration SQL are unchanged.
+- Do not merge until all required workflows pass on the final PR head after this test-path correction.
 
 ## Verified Dine-in database defect
 
