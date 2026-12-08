@@ -47,23 +47,15 @@
     if (!Number.isFinite(savedAmount) || savedAmount <= 0 || savedAmount !== amount || savedMethod !== method) {
       throw new Error('An existing payment request cannot be reused with different payment details.');
     }
-    const rawRevision = Number(order.localRevision);
-    const currentRevision = Number.isSafeInteger(rawRevision) && rawRevision >= 1 ? rawRevision : 1;
-    const rawSyncRevision = Number(existing?.syncRevision);
-    const existingSyncRevision = Number.isSafeInteger(rawSyncRevision) && rawSyncRevision >= 1 ? rawSyncRevision : 0;
-    // The payment is part of the POS sync command even though it does not
-    // change the priced item signature. Advance the revision so an in-flight
-    // unpaid acknowledgement cannot clear this payment from the queue.
-    const syncRevision = existingSyncRevision === currentRevision
-      ? currentRevision
-      : Math.max(currentRevision, existingSyncRevision) + 1;
+    // A payment-only intent must not bump localRevision: Production freezes
+    // editable order revisions once a Dine-in check has progressed to Served.
+    // The sync queue independently verifies this exact payment request before
+    // it can discard the local pending-payment record.
     return {
       ...order,
-      localRevision: syncRevision,
       pendingPayment: {
         requestId, amount: savedAmount, method: savedMethod,
-        createdAt: String(existing?.createdAt || input.createdAt || new Date().toISOString()),
-        syncRevision
+        createdAt: String(existing?.createdAt || input.createdAt || new Date().toISOString())
       }
     };
   }
