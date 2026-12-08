@@ -5742,3 +5742,22 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - After refreshing Rider and POS, retry assignment on one existing Ready delivery only when the operator is ready to send that real offer. Confirm the Rider receives the offer and can accept it within the 60-second offer window. Do not create a new test order.
 - If the assignment still fails, capture the exact safe message from POS and continue with read-only source/metadata checks; do not access Supabase Logs or Log Ingestion.
 - GitHub `main`, Website, Admin, existing QZ signer secrets and unrelated Cloudflare resources remain untouched.
+
+## POS STAFF SESSION REFRESH RELIABILITY — 2026-12-07 (SOURCE-ONLY)
+
+- Reported issue: POS staff can be required to sign in again after leaving the same Chrome tab open in the background and returning later.
+- Confirmed source gap: the prior POS auth code only refreshed when restoring after a page load; it did not refresh in a running tab or when returning from a background tab. Order/Delivery API 401 responses caused immediate sign-out.
+- Source correction is isolated in draft PR #52 (https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/52), branch `fix/pos-session-refresh-2026-12-07`, based on `cloudflare/rider-production`. It adds pre-expiry refresh, tab-resume and online checks, single-flight refresh-token rotation, token persistence, Realtime `setAuth` updates, transient-error preservation, protected request preflight, and one retry only after the existing APIs' explicit pre-write `STAFF_AUTH_REQUIRED` response.
+- Existing `sessionStorage` behavior and Owner/Admin/Manager/Cashier allowlist are preserved.
+- Regression run **47991910483** passed: 14 tests, 0 failures, including explicit storage-retention and Realtime token-update assertions. CI workflow: `.github/workflows/pos-session-reliability-checks.yml`.
+- Detailed handoff: [docs/handoffs/2026-12-07-pos-session-refresh-reliability.md](docs/handoffs/2026-12-07-pos-session-refresh-reliability.md).
+- Release boundary: not merged or deployed. Existing known-good live POS Worker version 22 is unchanged. Do not merge/deploy until review and controlled browser validation. No Supabase settings, database data, Edge Functions, or secrets changed; no production business actions were performed.
+- Safety: no Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
+
+
+### Credential query-string protection — 2026-12-08
+- Found a native form fallback risk: the staff login form had named email/password inputs but no explicit method, so browser HTML behavior defaulted to GET if the JS submit handler failed to intercept it. The normal POS sign-in handler itself uses a JSON POST to Supabase Auth and does not construct a credential-bearing redirect.
+- Added an early page-head guard that removes legacy email/password query parameters case-insensitively from the current address/history entry with history.replaceState; the normal POS route, other query parameters and hash are preserved.
+- The staff login form now explicitly specifies POST and cancels native submit fallback while retaining its existing JS handler and field IDs. Two regression tests cover URL cleanup and the no-GET form contract.
+- CI after the test-selector correction is passing: push run 47998417804 and PR run 47998422661; each completed with 16 tests passed, 0 failed.
+- Source-only on draft PR #52 / branch fix/pos-session-refresh-2026-12-07; no merge, deployment, Worker upload, Supabase change or business-data action. Live POS Worker v22 remains unchanged. Passwords previously exposed in a URL should be rotated; URL cleanup cannot undo earlier exposure.
