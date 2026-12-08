@@ -80,8 +80,8 @@ DECLARE
   v_definition text;
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(v_oid) INTO v_definition;
-  IF pg_catalog.position('request_hash,local_revision,source,fulfillment_type,status' IN v_definition)=0
-     OR pg_catalog.position('v_request_hash,v_revision,''pos'',v_fulfillment,''new''' IN v_definition)=0 THEN
+  IF pg_catalog.strpos(v_definition,'request_hash,local_revision,source,fulfillment_type,status')=0
+     OR pg_catalog.strpos(v_definition,'v_request_hash,v_revision,''pos'',v_fulfillment,''new''')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_POS_ORDER_REVISION_INSERT_PATCH_NOT_PRESENT';
   END IF;
   IF NOT EXISTS (
