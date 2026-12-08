@@ -108,7 +108,36 @@ See `docs/handoffs/2026-12-04-admin-generic-category-deal-choice-configurator-de
 - Behavior: invitations first look up the exact email in Supabase Auth server-side. An existing Auth account is recorded as a pending invitation without calling the email sender. Staff & Riders displays **Confirm existing email** only for a pending invitation without a linked Auth user. That action requires an active Admin/Owner JWT, the exact invitation ID, explicit acknowledgement that the intended person controls the email, and Auth read-back verification after `email_confirm: true`.
 - The action does not grant the role by itself. The intended invitee must still sign in with the existing password at https://flamechickadmin.pages.dev/accept-invitation.html and accept the invitation. Only then should the role become active.
 - No Auth user was changed, no staff invitation was created or confirmed by this release, no SMTP/global Auth setting was changed, no migration or database row mutation was run, and no Website/Rider/POS deployment was triggered by this release.
-- Next step: in Admin → Staff & Riders, use the exact existing Owner email to create/retain its pending Owner invitation (avoid creating a duplicate open invitation). Before choosing **Confirm existing email**, verify directly that the intended person controls that exact email. Then ask that person to sign in with the existing password and accept. Verify the row becomes Active Owner. If the current invitation is already pending, refresh the page and use that row; do not create another invitation.
+- **User update (2026-12-08): the attempted Owner invitation has been cancelled by the user.** Do not ask the intended Owner to accept it, recreate it, or continue the old-password acceptance procedure. Cancellation of an invitation does not prove that any matching Supabase Auth identity was deleted. The next account attempt must use the new staff-account architecture described below. Preserve existing Auth identities until inspected; do not delete/recreate to clear invitation state.
+
+## 2026-12-08 — Restaurant-wide staff account management (CURRENT CONTINUATION)
+
+The user clarified the main goal: **Admin (user) must be able to create Owner and other roles; Owner must be able to create and promote/demote Managers, Cashiers and Riders easily; the security must remain tight.** Staff account operations should be short and understandable, with no SMTP/email delivery dependency.
+
+### Agreed role authority
+- Admin may create Owner, Manager, Cashier and Rider accounts and manage operational staff. Creating or promoting an additional Admin remains a separately protected action requiring explicit user approval.
+- Owner may create Managers, Cashiers and Riders and promote/demote only among those three operational roles.
+- Owner cannot create/promote another Owner or Admin, cannot elevate their own role, and cannot alter the Admin account.
+- Manager, Cashier and Rider have no staff-account or role-management authority.
+- Preserve existing branch scoping and operational role assignment rules.
+
+### Intended user experience
+Use the existing Admin → Staff & Riders workspace. Add a simple Add Staff action (email + allowed role + only required existing details), and simple role-change/promote controls on existing staff rows. Backend work, Auth identity handling, invitation state, and token generation remain behind the existing Staff Admin Edge Function. Staff sets their own password; Admin/Owner must not need to know or store staff passwords. No invitation, confirmation or password-reset email is to be sent.
+
+### Security and design constraints
+- Extend the existing Admin app, `flame-chick-staff-admin` Edge Function, private staff/invitation schema and trusted RPCs. No rebuild, parallel auth service, duplicate app, or extra Edge Function by default.
+- Every privileged action must derive the actor from the verified JWT and trusted backend role lookup; enforce the matrix server-side, use finite allow-listed actions, preserve RLS/private-schema boundaries and audit role changes.
+- Reuse existing Auth users safely; normalize/exact-match email, prevent duplicate identities and fail closed on ambiguous existing or cancelled invitations.
+- A text-field email entry is not proof of mailbox ownership. Do not silently auto-confirm email or disable global confirmation controls. Define an auditable identity-verification procedure and validate the no-email activation-link flow against current Supabase Auth behavior before coding.
+- Supabase server-side `createUser()` and `generateLink()` are documented building blocks; raw tokens/links/passwords must never be exposed in browser storage, logs or audit payloads.
+- Deactivation and role changes must prevent further privileged actions from stale sessions; test fresh server-side authorization and explicit session revocation as applicable.
+
+### Current state and next step
+- PR #51 remains the released Admin source baseline; merge commit `127edc458b60b9dce46086e6e69b7acbc94088ae`; production Staff Admin Edge Function v25 ACTIVE, `verify_jwt=true`.
+- PR #51's no-SMTP existing-Auth pending invitation and `confirm_existing_email` support remain deployed. They are not yet the desired streamlined final staff-account workflow.
+- User confirms the specific Owner invitation was cancelled. No new Owner has been created using the new flow. Do not assume cancellation removed an Auth identity.
+- **Next session must start with a read-only source audit and action/state mapping, then propose the smallest additive implementation. Do not start coding or rebuild before that audit and user approval.**
+- The detailed step-by-step continuation, security test matrix, baseline references and release guardrails are in [`docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`](docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md).
 
 ## Project guardrails
 
