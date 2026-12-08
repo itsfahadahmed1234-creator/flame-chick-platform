@@ -90,6 +90,39 @@ test("new invite verifies confirmed identity, sets password, then activates role
   assert.equal(calls.filter((x) => x.url.endsWith("/functions/v1/flame-chick-staff-admin")).length, 1);
 });
 
+test("private recovery setup link verifies existing confirmed Auth identity before role activation", async () => {
+  const calls = [];
+  const harness = createHarness({
+    hash: "#access_token=recovery-access&refresh_token=recovery-refresh&type=recovery",
+    fetchHandler: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/v1/user") && (!options.method || options.method === "GET")) {
+        return response({ id: "auth-user-reused", email: "previously.cancelled@example.test", email_confirmed_at: "2026-12-08T00:00:00Z" });
+      }
+      if (url.endsWith("/auth/v1/user") && options.method === "PUT") {
+        assert.equal(JSON.parse(options.body).password, "A-Strong-Password-123");
+        return response({ id: "auth-user-reused" });
+      }
+      if (url.endsWith("/functions/v1/flame-chick-staff-admin")) {
+        assert.equal(JSON.parse(options.body).action, "accept_invitation");
+        assert.equal(options.headers.Authorization, "Bearer recovery-access");
+        return response({ ok: true, result: { role_key: "owner", status: "accepted" } });
+      }
+      throw new Error("Unexpected request: " + url);
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(harness.nodes.get("inviteState").hidden, false);
+  assert.equal(harness.location.hash, "");
+  harness.nodes.get("newPassword").value = "A-Strong-Password-123";
+  harness.nodes.get("confirmPassword").value = "A-Strong-Password-123";
+  await harness.nodes.get("passwordForm").dispatch("submit");
+  assert.equal(harness.nodes.get("successState").hidden, false);
+  assert.equal(harness.nodes.get("successRole").textContent, "Owner access is now active.");
+  assert.equal(harness.nodes.get("newPassword").value, "");
+  assert.equal(calls.filter((x) => x.url.endsWith("/functions/v1/flame-chick-staff-admin")).length, 1);
+});
+
 test("existing confirmed account signs in and accepts by authenticated identity", async () => {
   const calls = [];
   const harness = createHarness({
