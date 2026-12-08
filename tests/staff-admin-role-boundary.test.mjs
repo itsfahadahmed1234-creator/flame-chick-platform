@@ -60,6 +60,8 @@ test("role change is atomic, idempotent, audited and preserves Main/Rider lifecy
   assert.match(roleChange, /FOR UPDATE/);
   assert.match(roleChange, /UPDATE public\.user_roles[\s\S]*?SET is_active=false[\s\S]*?INSERT INTO public\.user_roles/);
   assert.match(roleChange, /disabled_request_id=p_request_id/);
+  assert.match(roleChange, /v_old\.disabled_request_id=p_request_id/);
+  assert.match(roleChange, /ur\.reason=v_reason/);
   assert.match(roleChange, /lower\(pg_catalog\.btrim\(b\.branch_code\)\)='main'/);
   assert.match(roleChange, /RIDER_HAS_ACTIVE_DELIVERY/);
   assert.match(roleChange, /SET is_active=false,[\s\S]*availability_status='offline',[\s\S]*accepting_jobs=false/);
@@ -75,6 +77,10 @@ test("private setup uses Auth generate_link and never sends email or auto-confir
   assert.match(functionSource, /identity_attested!==true/);
   assert.match(functionSource, /attestInvitation\(t,invitationId\)/);
   assert.match(functionSource, /authLinkIsSafe\(actionLink,redirect,linkType\)/);
+  assert.match(functionSource, /email_confirmed_at/);
+  assert.doesNotMatch(functionSource, /existing\.confirmed_at/);
+  assert.match(functionSource, /h\.set\("Cache-Control","no-store"\)/);
+  assert.match(functionSource, /h\.set\("Pragma","no-cache"\)/);
   assert.doesNotMatch(functionSource, /\/auth\/v1\/invite\?/);
   assert.doesNotMatch(functionSource, /email_confirm\s*:\s*true/);
   assert.doesNotMatch(functionSource, /async function sendInvite\s*\(/);
