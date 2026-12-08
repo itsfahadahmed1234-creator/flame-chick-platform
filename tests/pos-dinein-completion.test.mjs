@@ -93,6 +93,42 @@ test("the POS sync adapter forwards authorised roles to the server-side Flame Ho
   assert.match(trustedOrderPricing, /OUTSIDE_DEAL_HOURS/);
 });
 
+test("POS server-history lookups read the rows array returned by paginated history", () => {
+  const history = sourceBetween(
+    html,
+    "async function fetchServerHistory(tab,cursor){",
+    "function mergeHistoryRows("
+  );
+  assert.match(history, /return \{rows,hasMore:response\.has_more===true,nextCursor:response\.next_cursor\|\|null\};/);
+  assert.match(history, /if\(tab==='pos'\)query\.source='pos'/);
+
+  const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
+  assert.match(tables, /const serverRows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
+  assert.match(tables, /for\(const remote of serverRows\)/);
+
+  const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
+  assert.match(paymentPreflight, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
+  assert.match(paymentPreflight, /remote=rows\.find\(/);
+  assert.match(paymentPreflight, /Could not verify the current Production check\. Nothing was changed; reconnect and retry payment\./);
+  const verifyFailureIndex = paymentPreflight.indexOf("Could not verify the current Production check.");
+  const firstPersistIndex = paymentPreflight.indexOf("await put(STORES.orders,order);");
+  assert.ok(verifyFailureIndex >= 0 && (firstPersistIndex < 0 || verifyFailureIndex < firstPersistIndex), "Production preflight must fail before the order or payment intent is written.");
+
+  const legacy = sourceBetween(html, "async function reconcileLocalOrderByLegacyFingerprint(order){", "function prepareLocalPosSyncOrder(");
+  assert.match(legacy, /const serverRows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
+  assert.match(legacy, /for\(const candidate of serverRows\)/);
+
+  const paid = sourceBetween(html, "async function reconcileAlreadyPaidPosOrder(order,error){", "async function findActiveProductionDineInCheck(order){");
+  assert.match(paid, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
+  assert.match(paid, /const remote=rows\.find\(/);
+
+  const activeCheck = sourceBetween(html, "async function findActiveProductionDineInCheck(order){", "async function syncPendingUnifiedPosOrderPass(){");
+  assert.match(activeCheck, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
+  assert.match(activeCheck, /return rows\.find\(/);
+
+  assert.doesNotMatch(html, /fetchServerHistory\('POS'/);
+});
+
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.match(tables, /\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);

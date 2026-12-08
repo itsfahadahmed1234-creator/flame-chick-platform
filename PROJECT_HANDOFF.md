@@ -1,3 +1,19 @@
+# CURRENT CONTINUATION — POS PRODUCTION CHECK VERIFICATION FAILURE (2026-12-08)
+
+**Status:** Root cause identified and narrow client-side fix prepared in PR #58. Production remains on POS Worker v27; this new fix is not deployed. Live Production data remains untouched.
+
+- User-visible symptom: “Could not verify the current Production check. Nothing was changed; reconnect and retry payment.”
+- Root cause: five POS consumers treated the paginated `fetchServerHistory()` result object as an array. In `takePaymentAndCloseTable()`, `.find()` threw before local order/payment persistence. The same callers also used uppercase `'POS'` while the helper expects lowercase `'pos'`.
+- Fix branch: `fix/pos-history-response-shape-2026-12-08`
+- PR #58: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/58
+- Detailed handoff: `docs/handoffs/2026-12-08-pos-production-check-verification-fix.md`
+- The paginated History API contract is unchanged. No Supabase migration/function/data change, secret change, or Cloudflare deployment was made.
+- Validation: the PR offline-history workflow [48050174109](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050174109) passed; the full POS promotion and arrival/layout workflows were still completing their Wrangler dry-runs at handoff time.
+- Do not repeatedly retry Take Payment while this source fix remains undeployed. Do not create synthetic Production orders/payments or collect payment again on an already paid/completed check.
+- No Supabase Logs Explorer, log-query API, or Log Ingestion surface was accessed.
+
+---
+
 # POS Dine-in Revision Persistence and Flame Hour Checkout — 2026-12-08
 
 **Status: PR #57 merged; Production migration `20261208110756` applied and verified; Cloudflare POS Worker v27 deployed at 100% traffic. Authorised live browser acceptance of Flame Hour and normal Dine-in settlement remains pending.**
