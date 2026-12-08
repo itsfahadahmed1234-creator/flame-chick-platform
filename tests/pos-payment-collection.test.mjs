@@ -36,58 +36,33 @@ test('creates a full-balance idempotent collection request without accepting a p
   }));
 });
 
-test('a new queued payment advances the local revision without changing order identity',()=>{
+test('a new queued payment preserves the server order revision and identity',()=>{
   const order={localOrderId:'LOCAL-1',syncOrderId:ORDER,localRevision:7,total:599,status:'Open'};
   const next=payment.attachPendingPayment(order,{
     requestId:REQUEST,amount:599,method:'Online',createdAt:'2026-11-27T02:00:00.000Z'
   });
   assert.equal(next.localOrderId,'LOCAL-1');
   assert.equal(next.syncOrderId,ORDER);
-  assert.equal(next.localRevision,8);
+  assert.equal(next.localRevision,7);
   assert.deepEqual(next.pendingPayment,{
-    requestId:REQUEST,amount:599,method:'bank',
-    createdAt:'2026-11-27T02:00:00.000Z',syncRevision:8
+    requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'
   });
   assert.equal(Object.hasOwn(order,'pendingPayment'),false);
   assert.equal(order.localRevision,7);
 });
 
-test('a retry reuses the payment ID and the same sync revision without double-bumping',()=>{
+test('a retry reuses the immutable payment ID and rejects changed amount or method',()=>{
   const order={
     syncOrderId:ORDER,localRevision:8,total:599,
-    pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z',syncRevision:8}
+    pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'}
   };
   const retry=payment.attachPendingPayment(order,{
     requestId:OTHER_REQUEST,amount:599,method:'bank'
   });
   assert.equal(retry.pendingPayment.requestId,REQUEST);
   assert.equal(retry.localRevision,8);
-  assert.equal(retry.pendingPayment.syncRevision,8);
+  assert.deepEqual(retry.pendingPayment,order.pendingPayment);
   assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:600,method:'bank'}),/different payment details/);
   assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:599,method:'cash'}),/different payment details/);
 });
 
-test('a legacy queued payment without a revision marker is upgraded once',()=>{
-  const order={
-    syncOrderId:ORDER,localRevision:4,total:599,
-    pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'}
-  };
-  const upgraded=payment.attachPendingPayment(order,{
-    requestId:OTHER_REQUEST,amount:599,method:'bank'
-  });
-  assert.equal(upgraded.pendingPayment.requestId,REQUEST);
-  assert.equal(upgraded.localRevision,5);
-  assert.equal(upgraded.pendingPayment.syncRevision,5);
-});
-
-test('revision tracking remains monotonic when order edits moved ahead of the payment marker',()=>{
-  const order={
-    syncOrderId:ORDER,localRevision:9,total:599,
-    pendingPayment:{requestId:REQUEST,amount:599,method:'bank',syncRevision:7}
-  };
-  const revised=payment.attachPendingPayment(order,{
-    requestId:OTHER_REQUEST,amount:599,method:'bank'
-  });
-  assert.equal(revised.localRevision,10);
-  assert.equal(revised.pendingPayment.syncRevision,10);
-});
