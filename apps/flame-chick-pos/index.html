@@ -1660,6 +1660,7 @@ html,body{background:var(--bg);overflow:hidden}
 <script src="./media-url.js"></script>
   <script src="./sync-v3.js"></script>
 <script src="./payment-collection.js"></script>
+<script src="./sync-coordinator.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0"></script>
 <script>
 'use strict';
@@ -1684,7 +1685,7 @@ let pizzaCategoryIds=new Set();
 let posPizzaChoice=null;
 let posModifierChoice=null;
 let posDealChoice=null;
-let syncInProgress=false,syncRequested=false;
+const syncPendingCoordinator=window.FlameChickPosSyncCoordinator.createSyncCoordinator(()=>syncPendingUnifiedPosOrderPass());
 let remoteDineChecksByTable=new Map();
 let orderActionInProgress=false;
 let activeDineCheckId='';
@@ -5082,8 +5083,7 @@ async function findActiveProductionDineInCheck(order){
     return true;
   })||null;
 }
-async function syncPendingUnifiedPosOrders(){
-  if(syncInProgress){syncRequested=true;return;}
+async function syncPendingUnifiedPosOrderPass(){
   if(!db||!navigator.onLine){await updateSyncBox();if($('syncText'))$('syncText').textContent='Offline · POS orders remain safely stored on this device.';return;}
   if(!flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id){
     await updateSyncBox();if($('syncText'))$('syncText').textContent='Sign in to Flame Chick staff access to synchronize POS orders.';return;
@@ -5091,10 +5091,8 @@ async function syncPendingUnifiedPosOrders(){
   if(!catalogSnapshot||catalogSnapshot.schemaVersion!==3){
     await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required. Local orders are preserved until the catalog is available.';return;
   }
-  syncInProgress=true;
   let sent=0,failed=0,review=0;
-  try{
-    const [orders,queueRows]=await Promise.all([all(STORES.orders),all(STORES.queue)]);
+  const [orders,queueRows]=await Promise.all([all(STORES.orders),all(STORES.queue)]);
     const byId=new Map();
     for(const row of orders)if(row?.localOrderId)byId.set(String(row.localOrderId),row);
     for(const row of queueRows)if(row?.localOrderId&&!byId.has(String(row.localOrderId)))byId.set(String(row.localOrderId),row);
@@ -5212,14 +5210,8 @@ async function syncPendingUnifiedPosOrders(){
     if($('syncText'))$('syncText').textContent=[
       sent?sent+' synced':'',failed?failed+' waiting to retry':'',review?review+' need review':''
     ].filter(Boolean).join(' · ')||'All POS orders are up to date.';
-  }finally{
-    syncInProgress=false;
-    if(syncRequested){
-      syncRequested=false;
-      Promise.resolve().then(()=>syncPendingUnifiedPosOrders()).catch(error=>console.warn('Queued POS sync pass failed.',error));
-    }
-  }
 }
+async function syncPendingUnifiedPosOrders(){return syncPendingCoordinator.request();}
 async function syncPending(){return syncPendingUnifiedPosOrders();}
 
 function formatTime(iso){if(!iso)return'Never';try{return new Date(iso).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}catch(e){return'Never'}}

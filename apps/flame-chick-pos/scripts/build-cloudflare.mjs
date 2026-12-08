@@ -5,7 +5,7 @@ const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outputRoot = path.join(appRoot, 'dist');
 const PUBLIC_FILES = [
   'index.html','catalog-v3.js','catalog-v3-deal-view.js','catalog-v3-adapter.js',
-  'sync-v3.js','payment-collection.js','qz-printing.js','media-url.js','qz/digital-certificate.txt',
+  'sync-v3.js','payment-collection.js','sync-coordinator.js','qz-printing.js','media-url.js','qz/digital-certificate.txt',
   'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg'
 ];
 rmSync(outputRoot, { recursive: true, force: true });

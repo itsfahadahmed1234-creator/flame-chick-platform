@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build-cloudflare.mjs",
-    "test:cloudflare": "node --test tests/media-url.test.cjs tests/cloudflare-worker.test.cjs tests/delivery-refresh-optimization.test.cjs tests/qz-printing-diagnostics.test.js tests/pos-receipt-print-contract.test.mjs tests/pos-manual-delivery-receipt-ux.test.cjs tests/online-order-sound-and-live-indicator.test.cjs && npm run test:catalog-contract && npm run test:session",
+    "test:cloudflare": "node --test tests/media-url.test.cjs tests/cloudflare-worker.test.cjs tests/sync-coordinator.test.cjs tests/delivery-refresh-optimization.test.cjs tests/qz-printing-diagnostics.test.js tests/pos-receipt-print-contract.test.mjs tests/pos-manual-delivery-receipt-ux.test.cjs tests/online-order-sound-and-live-indicator.test.cjs && npm run test:catalog-contract && npm run test:session",
     "test:catalog-contract": "cd ../.. && node --test tests/catalog-v3-contract.test.mjs tests/pos-catalog-v3-adapter.test.mjs",
-    "test:session": "cd ../.. && node --test tests/pos-session-refresh.test.mjs tests/pos-dinein-completion.test.mjs"
+    "test:session": "cd ../.. && node --test tests/pos-session-refresh.test.mjs tests/pos-dinein-completion.test.mjs tests/pos-payment-collection.test.mjs"
   },
   "devDependencies": {
     "wrangler": "4.168.0"
