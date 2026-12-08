@@ -107,7 +107,7 @@ test("POS server-history lookups read the rows array returned by paginated histo
   assert.match(tables, /for\(const remote of serverRows\)/);
 
   const finalize = sourceBetween(html, "async function finalizeReceiptOrder(order){", "async function printThermalReceipt(order){");
-  assert.match(finalize, /const rows=
+  assert.match(finalize, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
   assert.match(finalize, /remote=rows\.find\(/);
 
   const legacy = sourceBetween(html, "async function reconcileLocalOrderByLegacyFingerprint(order){", "function prepareLocalPosSyncOrder(");
@@ -115,11 +115,11 @@ test("POS server-history lookups read the rows array returned by paginated histo
   assert.match(legacy, /for\(const candidate of serverRows\)/);
 
   const paid = sourceBetween(html, "async function reconcileAlreadyPaidPosOrder(order,error){", "async function findActiveProductionDineInCheck(order){");
-  assert.match(paid, /const rows=
+  assert.match(paid, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
   assert.match(paid, /const remote=rows\.find\(/);
 
   const activeCheck = sourceBetween(html, "async function findActiveProductionDineInCheck(order){", "async function syncPendingUnifiedPosOrderPass(){");
-  assert.match(activeCheck, /const rows=
+  assert.match(activeCheck, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
   assert.match(activeCheck, /return rows\.find\(/);
 
   assert.doesNotMatch(html, /fetchServerHistory\('POS'/);
