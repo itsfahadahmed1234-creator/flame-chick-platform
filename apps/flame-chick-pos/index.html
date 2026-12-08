@@ -4603,7 +4603,7 @@ async function renderTablesModal(){
   remoteDineChecksByTable=new Map();
   if(FLAME_CHICK_ORDER_API_READY&&flameChickStaffSession?.access_token){
     try{
-      const serverRows=await fetchServerHistory('POS',100);
+      const serverRows=(await fetchServerHistory('pos')).rows;
       for(const remote of serverRows){
         if(String(remote.fulfillmentType||'').toLowerCase()!=='dine-in')continue;
         const status=String(remote.status||'').toLowerCase();
@@ -4782,7 +4782,7 @@ async function takePaymentAndCloseTable(){
   let remote=null;
   if(order.syncOrderId&&navigator.onLine&&flameChickStaffSession?.access_token){
     try{
-      const rows=await fetchServerHistory('POS',100);
+      const rows=(await fetchServerHistory('pos')).rows;
       remote=rows.find(row=>
         (order.serverOrderId&&String(row.serverOrderId||'')===String(order.serverOrderId))||
         String(row.localOrderId||'')===String(order.syncOrderId)
@@ -4982,7 +4982,7 @@ async function reconcileLocalOrderByLegacyFingerprint(order){
   if(!FLAME_CHICK_ORDER_API_READY)return null;
   if(!order || !navigator.onLine || !Array.isArray(order.items))return null;
   try{
-    const serverRows=await fetchServerHistory('POS',200);
+    const serverRows=(await fetchServerHistory('pos')).rows;
     const localTime=Date.parse(String(order.createdAt||order.DateTime||''));
     if(!Number.isFinite(localTime))return null;
     const localName=String(order.customerName||order.CustomerName||'').trim().toLowerCase();
@@ -5039,7 +5039,7 @@ function prepareLocalPosSyncOrder(order,{bumpRevision=false,preserveCatalog=fals
 }
 async function reconcileAlreadyPaidPosOrder(order,error){
   if(error?.code!=='POS_ORDER_NO_LONGER_EDITABLE'||!order?.syncOrderId||!order?.pendingPayment)return false;
-  const rows=await fetchServerHistory('POS',100);
+  const rows=(await fetchServerHistory('pos')).rows;
   const remote=rows.find(row=>String(row.localOrderId||row.LocalOrderID||'')===String(order.syncOrderId));
   if(!remote)return false;
   const localTotal=Number(order.total),remoteTotal=Number(remote.total),pending=order.pendingPayment;
@@ -5071,7 +5071,7 @@ async function findActiveProductionDineInCheck(order){
   if(String(order?.fulfillmentType||'').toLowerCase()!=='dine-in')return null;
   const keys=[order.tableId,order.tableNumber].map(value=>String(value||'').trim()).filter(Boolean);
   if(!keys.length)return null;
-  const rows=await fetchServerHistory('POS',100);
+  const rows=(await fetchServerHistory('pos')).rows;
   return rows.find(row=>{
     if(String(row.fulfillmentType||'').toLowerCase()!=='dine-in')return false;
     const status=String(row.status||'').toLowerCase();
