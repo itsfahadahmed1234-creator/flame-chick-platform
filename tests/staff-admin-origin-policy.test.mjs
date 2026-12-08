@@ -4,14 +4,17 @@ import { staffRpcErrorMessage } from "../supabase/functions/flame-chick-staff-ad
 import {
   isAllowedRequestOrigin,
   isSafeInviteRedirect,
+  isSafePasswordResetRedirect,
   parseAllowedOrigins,
   parseStaffAdminOrigins,
   CLOUDFLARE_PRODUCTION_STAFF_ADMIN_ORIGIN,
   CLOUDFLARE_PRODUCTION_RIDER_ORIGIN,
   ADMIN_INVITATION_REDIRECT,
+  ADMIN_PASSWORD_RESET_REDIRECT,
   RIDER_INVITATION_REDIRECT,
   getStaffInviteRedirect,
   getStaffSetupRedirect,
+  getStaffPasswordResetRedirect,
   PRODUCTION_STAFF_ADMIN_ORIGIN,
   PREVIEW_STAFF_ADMIN_ORIGINS,
   staffCorsHeaders
@@ -70,6 +73,25 @@ test("accepts only the exact HTTPS Cloudflare invitation callbacks", () => {
 });
 
 test("CORS reflects only explicitly allowed origins without wildcard or credentials", () => {
+test("password recovery is restricted to the exact Cloudflare Admin reset callback", () => {
+  const productionOrigins = parseStaffAdminOrigins("");
+  assert.equal(getStaffPasswordResetRedirect(), ADMIN_PASSWORD_RESET_REDIRECT);
+  assert.equal(ADMIN_PASSWORD_RESET_REDIRECT, "https://flamechickadmin.pages.dev/reset-password.html");
+  assert.equal(isSafePasswordResetRedirect(ADMIN_PASSWORD_RESET_REDIRECT, productionOrigins), true);
+  for (const value of [
+    "http://flamechickadmin.pages.dev/reset-password.html",
+    "https://flamechickadmin.pages.dev/accept-invitation.html",
+    "https://flamechickadmin.pages.dev/reset-password.html/",
+    "https://flamechickadmin.pages.dev/reset-password.html?next=/",
+    "https://flamechickrider.pages.dev/reset-password.html",
+    "https://evil.example.test/reset-password.html",
+    "https://flamechickadmin.pages.dev.evil.test/reset-password.html",
+    "https://user:secret@flamechickadmin.pages.dev/reset-password.html",
+    "not a url"
+  ]) assert.equal(isSafePasswordResetRedirect(value, productionOrigins), false, value);
+});
+
+
   const allowedHeaders = staffCorsHeaders(adminOrigin, allowed);
   assert.equal(allowedHeaders["Access-Control-Allow-Origin"], adminOrigin);
   assert.equal(allowedHeaders["Access-Control-Allow-Methods"], "GET, POST, OPTIONS");
