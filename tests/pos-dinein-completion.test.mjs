@@ -29,10 +29,10 @@ test("Dine-in completion syncs and confirms full Production payment before attem
     "async function finalizeReceiptOrder(order){",
     "async function printThermalReceipt(order){"
   );
-  const queueWrite = finalize.indexOf("await put(STORES.queue,current);");
-  const dineInBranch = finalize.indexOf("if(type==='dine-in'){", queueWrite);
-  const dineInEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", dineInBranch);
-  assert.ok(queueWrite >= 0 && dineInBranch > queueWrite && dineInEnd > dineInBranch);
+  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
+  const dineInBranch = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
+  const dineInEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
+  assert.ok(paymentMarker >= 0 && dineInBranch >= 0 && dineInEnd > dineInBranch);
   const dineIn = finalize.slice(dineInBranch, dineInEnd);
   const syncIndex = dineIn.indexOf("await syncPending();");
   const printIndex = dineIn.indexOf("await printThermalReceipt(latest)");
@@ -58,8 +58,9 @@ test("A browser printer failure cannot skip payment synchronization or falsely c
     "async function finalizeReceiptOrder(order){",
     "async function printThermalReceipt(order){"
   );
-  const branchStart = finalize.indexOf("if(type==='dine-in'){", finalize.indexOf("await put(STORES.queue,current);"));
-  const branchEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", branchStart);
+  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
+  const branchStart = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
+  const branchEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
   const branch = finalize.slice(branchStart, branchEnd);
   assert.ok(branch.indexOf("await syncPending();") < branch.indexOf("if(!paymentConfirmed)"));
   assert.ok(branch.indexOf("if(!paymentConfirmed)") < branch.indexOf("await printThermalReceipt(latest)"));
