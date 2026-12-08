@@ -24,6 +24,9 @@ class ApiError extends Error{constructor(public code:string,public status:number
 const obj=(x:unknown):x is Obj=>!!x&&typeof x==="object"&&!Array.isArray(x);
 function response(body:Obj,status:number,origin:string|null):Response{
  const h=new Headers(staffCorsHeaders(origin,ORIGINS));
+ // Staff lists and one-time setup links must never be cached by browsers or intermediaries.
+ h.set("Cache-Control","no-store");
+ h.set("Pragma","no-cache");
  return new Response(JSON.stringify(body),{status,headers:h});
 }
 function fail(e:unknown,origin:string|null):Response{
