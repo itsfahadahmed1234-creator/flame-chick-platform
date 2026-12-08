@@ -89,3 +89,13 @@ test("history summary refresh reconciles POS rows without replacing newer local 
   assert.match(loadMore, /await reconcileLocalHistoryOrders\(result\.rows\)/);
   assert.match(pos, /pendingPayment\)continue/);
 });
+
+
+test("published-menu Order API fixture includes the required database productKind field", () => {
+  const { createRequire } = require("node:module");
+  const fixtureRequire = createRequire(import.meta.url);
+  const publishedMenuFixture = fixtureRequire("./fixtures/flame-chick-published-menu-v3-fixture.cjs");
+  const snapshot = publishedMenuFixture.createPublishedMenuSnapshot();
+  assert.ok(snapshot.products.length > 0);
+  assert.ok(snapshot.products.every(product => product.productKind === "STANDARD"));
+});
