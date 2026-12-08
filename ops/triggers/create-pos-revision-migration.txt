@@ -1,1 +1,0 @@
-Generate the timestamped POS order local_revision migration scaffold with the pinned Supabase CLI.
