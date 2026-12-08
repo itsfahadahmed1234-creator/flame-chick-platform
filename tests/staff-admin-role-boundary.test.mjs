@@ -94,6 +94,17 @@ test("private setup uses Auth generate_link and confirms existing email only aft
 });
 
 test("one-time setup attestation is private and cannot be changed after issuance", () => {
+  assert.match(managementMigration, /ADD COLUMN IF NOT EXISTS identity_attested_by uuid/);
+  assert.match(managementMigration, /ADD COLUMN IF NOT EXISTS identity_attested_at timestamptz/);
+  assert.match(managementMigration, /staff_invitation_identity_attestation_pair_check/);
+  assert.match(managementMigration, /STAFF_INVITATION_ATTESTATION_IMMUTABLE/);
+  assert.match(managementMigration, /STAFF_INVITATION_ALREADY_ATTESTED/);
+  assert.match(managementMigration, /flame_chick_staff_attest_invitation_internal/);
+  assert.match(managementMigration, /identity_attested_at IS DISTINCT FROM OLD\.identity_attested_at/);
+  assert.match(managementMigration, /OLD\.status=NEW\.status[\s\S]*identity_attested_by IS DISTINCT FROM OLD\.identity_attested_by/);
+  assert.match(managementMigration, /NEW\.status='accepted'[\s\S]*NEW\.sent_at IS NULL/);
+});
+
 test("password reset is limited to another active, permitted staff identity", () => {
   assert.match(functionSource, /async function generatePasswordReset\(t:string,b:Obj\)/);
   assert.match(functionSource, /member\.role_id===roleId&&member\.is_active===true/);
@@ -117,18 +128,6 @@ test("active staff and inactive role history are rendered separately", () => {
   assert.match(htmlSource, /id="inactiveRolesPanel"/);
   assert.match(htmlSource, /id="toggleInactiveRoles"/);
   assert.match(htmlSource, /id="inactiveStaffTable"/);
-});
-
-
-  assert.match(managementMigration, /ADD COLUMN IF NOT EXISTS identity_attested_by uuid/);
-  assert.match(managementMigration, /ADD COLUMN IF NOT EXISTS identity_attested_at timestamptz/);
-  assert.match(managementMigration, /staff_invitation_identity_attestation_pair_check/);
-  assert.match(managementMigration, /STAFF_INVITATION_ATTESTATION_IMMUTABLE/);
-  assert.match(managementMigration, /STAFF_INVITATION_ALREADY_ATTESTED/);
-  assert.match(managementMigration, /flame_chick_staff_attest_invitation_internal/);
-  assert.match(managementMigration, /identity_attested_at IS DISTINCT FROM OLD\.identity_attested_at/);
-  assert.match(managementMigration, /OLD\.status=NEW\.status[\s\S]*identity_attested_by IS DISTINCT FROM OLD\.identity_attested_by/);
-  assert.match(managementMigration, /NEW\.status='accepted'[\s\S]*NEW\.sent_at IS NULL/);
 });
 
 test("private setup links are displayed once and never put in browser storage or staff audit", () => {
