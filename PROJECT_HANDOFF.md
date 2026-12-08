@@ -6,7 +6,7 @@ PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/56
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Base/release branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Continuation branch: `fix/pos-dinein-payment-queue-2026-12-08`
-- Current reviewed PR head at handoff update: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`
+- Latest PR head including handoff updates: `70427ab48691b44ccd182bab1b58da7fb5bf5c75`; application code/test head validated by CI: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`.
 - The already-deployed baseline remains Cloudflare POS Worker v25 until PR #56 is merged and the existing release workflow deploys the next version.
 
 ## Diagnosis
