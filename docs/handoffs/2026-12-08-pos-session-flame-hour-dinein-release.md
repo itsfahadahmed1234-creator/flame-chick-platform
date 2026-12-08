@@ -46,9 +46,16 @@
 - GitHub `main`, Website, Admin and Rider remain untouched.
 - No Supabase Logs Explorer/log-query/log-ingestion surface was accessed.
 
-## Release validation
+## Release validation — completed 2026-12-08
 
-- Pre-merge promotion CI: pending.
-- Post-merge existing isolated POS release workflow: pending.
-- Final Worker version/deployment ID: pending.
-- User browser acceptance (normal POS login, Flame Hour override, Dine-in completed/table release/history, and background-tab session resume): pending. No synthetic orders/payments to be created by automated release checks.
+- PR #53 merged into `release/pos-rider-delivery-optimization-2026-11-28` as `e618e23f9fb87c858c53e14b8c7ed6d2d3c8d1e2`.
+- Pre-merge PR checks passed: runs `48019259906`, `48019259873`, and `48019259839`.
+- Existing isolated POS production release workflow [run #16](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48019476866) passed all steps: POS regression suite, allowlisted public asset build, Wrangler dry-run, and production Worker deployment.
+- Active Cloudflare Worker: `flamechickpos`, **version 25**, ID `0cd0c03d-58a2-438a-9630-a7227889ccbc`; deployment `7bf694cc-80c2-45bf-8b1f-1f2de57305b6`; 100% traffic in the read-only deployment check at 2026-12-08 08:26 UTC.
+- Version 25 retains `ASSETS`, the existing `QZ_SIGNING_PRIVATE_KEY` secret binding, and Worker-first `/api/qz/sign` route. Compatibility date remains `2026-11-27`; usage model remains `standard`. The secret value was not read or changed.
+- A separate post-merge offline-history workflow `48019476840` initially failed on one inaccurate fixture assertion (it included a DRINK row in an all-BURGER assertion; the other six tests passed). Test-only follow-up commit `ef8f6525a039705751c48cc7c04690e90dcdc8ec` corrected the assertion to distinguish the drink row from burger rows. The rerun `48019626034` passed. This follow-up changed only the test file, not the deployed application code.
+- Production source on Worker v25 is the app source from merge commit `e618e23`; current release branch HEAD is `ef8f6525` due solely to the test-only follow-up commit.
+- **Browser acceptance remains pending:** refresh the normal POS URL (not a credential-bearing URL), sign in through the staff form, verify no email/password query parameters, background and return to the same tab to confirm session renewal, test the out-of-hours Flame Hour override with an authorised staff role and eligible branch, then complete an authorised real Dine-in payment and confirm the server-side paid/completed state, table release, and Order History entry. Do not generate artificial orders/payments for this check.
+- No Supabase function deployment, migration, schema/data mutation, staff mutation, order/payment/table/rider action, or secret change was made by this release. GitHub `main`, Website, Admin and Rider deployments are unchanged. No Supabase Logs Explorer/log-query/log-ingestion surface was accessed.
+
+The implementation is deployed. Treat it as browser-accepted only after the remaining authorised live checks above pass.
