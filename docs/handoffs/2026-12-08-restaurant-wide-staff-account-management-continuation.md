@@ -258,7 +258,7 @@ The user approved implementation on an isolated source branch. This work is **no
 
 - Production source baseline: `cloudflare/admin-production` at `dcd9cf0cd66df8c67aee4317364f1beec6ee329a`.
 - Working branch: `work/admin-password-recovery-inactive-roles-2026-12-08`.
-- Latest source checkpoint: `9077c471e64298cbd05033b12906f9f879290788`.
+- Latest code/test checkpoint: `9077c471e64298cbd05033b12906f9f879290788`; latest PR head after handoff refresh: `45f7b8229ec1c69deb29b56d0b98543a0e07be0e`.
 - Draft PR #59: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/59.
 - Scope is limited to Admin UI, existing Staff Admin Edge Function, callback-page source, tests, CI workflow and this handoff. No SQL migration is included.
 
@@ -272,7 +272,8 @@ The user approved implementation on an isolated source branch. This work is **no
 ### Verification
 
 - Admin Static Checks push run #566, ID `48056798490`, on checkpoint `9077c471e64298cbd05033b12906f9f879290788`: **passed**. JavaScript syntax, the full configured Admin Node test command (including the dedicated password-reset test and role-boundary tests), static Admin asset/reset callback checks, and POS/Rider browser-script parsing passed.
-- Admin Static Checks PR run #567, ID `48056805213`, on the same checkpoint: **passed**.
+- Admin Static Checks PR run #567, ID `48056805213`, on code checkpoint `9077c471`: **passed**.
+- After the handoff refresh, Admin Static Checks PR run #568, ID `48057069682`, on latest PR head `45f7b8229ec1c69deb29b56d0b98543a0e07be0e`: **passed**; Node test report was **244/244 passed, 0 failed**, with syntax, asset and POS/Rider script checks also passing.
 - Edge Function Static Checks run #158, ID `48051810408`, on Edge source commit `33d7892db78e43b5ebeb1dff50bf1092ecd68a85`: **passed**, including Deno type-check. No Edge source changed after that run; the later correction was test-file structure only.
 - A prior Admin check failed because new tests were accidentally nested inside an existing test. This was corrected in commit `9077c471`; the two latest Admin runs above passed.
 - The Cloudflare Workers Builds preview check for the working-branch push stopped with `build_outcome=fail`; its trigger was the exact feature-branch name and its deploy command was `npx wrangler preview`. It did **not** deploy a production Worker. This is separate from the passing GitHub checks.
