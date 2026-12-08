@@ -95,3 +95,15 @@ The user clarified that version 23 was the intended current POS Worker source, a
 - Production is deployed, but a fresh browser smoke test is pending: reload normal POS hostname without query parameters, verify no credentials reappear, authenticate through the login form, exercise background-tab session resume and confirm a safe order-board read. Do not create orders/payments for this test. Cloudflare Preview URLs are disabled and the available Browser connector is read-only; don't enable preview URLs just for this check without a separate justification.
 - Passwords previously placed in a URL should be rotated using normal Staff Admin account management. URL cleanup cannot undo prior exposure.
 - No Supabase settings/data/Edge Function changes, secret changes, staff account mutations, order/payment/assignment/task changes, or other app deployments occurred. No Supabase Logs Explorer/log-query/log-ingestion surface was accessed. GitHub `main` remains untouched.
+
+
+## Correction: version 24 is not the intended working POS build — 2026-12-08
+
+The user confirmed that the latest deployed version is the same build that had been rolled back the previous night and is not the intended current working POS version.
+
+- Version 24 Worker source fingerprint/etag equals version 23 exactly (`02d9d025608797fe34307df4a9acf0069e9a1ce30de9bb8985def1bc9fbd39fd`). This was an invalid source-selection assumption: copying v23 did not establish that it was the intended working source.
+- Version 24 (`55f12588-0097-4ef9-a958-4882e9dd4103`) is currently recorded at 100% traffic under deployment `a9f6dda9-26d3-4535-929d-1d58324ebb28`, but is rejected as the intended release by the user. Do not claim it is approved/correct.
+- No further rollback, deployment, traffic adjustment, or asset replacement should be attempted until the intended working Worker is identified from the user-indicated browser tab/build and its precise Worker source + asset manifest.
+- Browser inspection showed two POS tabs, but the read-only connector cannot identify the exact script version/static asset bundle loaded by the original tab. Page text/last-opened timestamp is not sufficient.
+- Next action: ask the user to identify which of the two currently open POS tabs represented the working build before this incorrect deployment, or supply its exact version/build marker. Compare verified source, not a version-number guess. Do not use v23/v24 as the baseline; do not assume v22 is correct.
+- Existing QZ signer module and secret binding must be preserved untouched. Never read, regenerate, or replace the private key. No Supabase, order, payment, Rider, Website, Admin, or GitHub main changes in this corrective investigation. No Supabase Logs Explorer/log queries/log ingestion access.
