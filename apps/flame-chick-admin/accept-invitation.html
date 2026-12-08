@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#171717">
-  <title>Flame Chick | Accept Staff Invitation</title>
+  <title>Flame Chick | Staff Account Setup</title>
   <link rel="icon" type="image/svg+xml" href="assets/flame-chick-mark.svg">
   <link rel="stylesheet" href="styles.css">
   <style>
@@ -38,12 +38,12 @@
     <section class="invite-card" aria-labelledby="pageTitle">
       <span class="eyebrow">TEAM ACCESS</span>
       <div id="loadingState">
-        <h1 id="pageTitle">Checking your invitation</h1>
-        <p class="invite-lead">Please keep this page open while we securely verify your invitation.</p>
+        <h1 id="pageTitle">Checking your setup link</h1>
+        <p class="invite-lead">Please keep this page open while we securely verify your private setup link.</p>
       </div>
       <section id="inviteState" hidden>
         <h1 id="inviteTitle">Finish setting up your access</h1>
-        <p class="invite-lead">Your invitation link has been verified. Set a private password to activate the staff access assigned to your email.</p>
+        <p class="invite-lead">Your private setup link has been verified. Set a password only you know to activate the staff access assigned to your email.</p>
         <p class="muted">Invitation email: <span class="invite-email" id="inviteEmail"></span></p>
         <form id="passwordForm" novalidate>
           <label class="invite-field">Create password
@@ -71,23 +71,23 @@
           <p id="signinError" class="invite-error" role="alert" hidden></p>
           <button id="signinSubmit" class="btn btn-primary invite-button" type="submit">Sign in and accept invitation</button>
         </form>
-        <p class="invite-info">New staff members should use the secure invitation link sent to their email. Existing-account users can sign in here when the Admin invitation screen reports that the email already has an account.</p>
+        <p class="invite-info">This sign-in route remains available for older invitations only. New staff should use the private one-time setup link handed directly to them by an Admin or Owner.</p>
       </section>
       <section id="successState" hidden>
-        <h1>Invitation accepted</h1>
+        <h1>Staff account activated</h1>
         <div class="invite-success" role="status">
           <strong id="successRole">Your staff access is active.</strong>
           <p id="successMessage" style="margin:7px 0 0">Your access was activated securely. You can now sign in to the portal assigned to your role.</p>
         </div>
         <p class="invite-lead">Use the portal address provided by your Flame Chick administrator. This page does not store your password or keep your sign-in session.</p>
         <div class="invite-actions">
-          <a class="btn btn-primary invite-button" href="index.html">Go to Admin sign-in</a>
+          <a class="btn btn-primary invite-button" href="index.html">Return to sign-in</a>
         </div>
       </section>
       <p id="globalError" class="invite-error" role="alert" hidden></p>
-      <a class="invite-text-link" href="index.html">Return to Admin sign-in</a>
+      <a class="invite-text-link" href="index.html">Return to sign-in</a>
     </section>
-    <footer class="invite-footer">FLAME CHICK · SECURE STAFF INVITATION</footer>
+    <footer class="invite-footer">FLAME CHICK · SECURE STAFF SETUP</footer>
   </main>
   <script src="config.js"></script>
   <script src="accept-invitation.js"></script>
