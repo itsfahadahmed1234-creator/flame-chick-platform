@@ -1,6 +1,6 @@
 # POS Production Check Verification Fix — 2026-12-08
 
-**Status:** Source fix prepared on PR #58. Production remains on Cloudflare POS Worker v27; this patch is not merged or deployed. No Production order or payment was created or modified.
+**Status:** PR #58 merged and fix deployed to Cloudflare POS Worker v28 at 100% traffic. Live cashier browser acceptance remains pending. No Production order or payment was created or modified.
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Release branch: `release/pos-rider-delivery-optimization-2026-11-28`
@@ -38,10 +38,23 @@ Regression coverage in `tests/pos-dinein-completion.test.mjs` checks:
 - PR-triggered POS offline-history regression [48050174109](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050174109): **success** on head `c75ed9e2e2ce5b31f558c412a9967cef6239dcf7`.
 - POS promotion and arrival/layout full suites passed their test steps and were completing Wrangler dry-runs at the time of this handoff update. Do not report those workflows as complete until their final conclusions are checked.
 
+## Final validation and Production deployment — 2026-12-08
+
+- PR #58 merged into `release/pos-rider-delivery-optimization-2026-11-28` as `c2b2fe7c169dc8c9b14e4cfe08b9e45da1f4ff11`; GitHub `main` was not modified.
+- All post-merge checks passed:
+  - POS Cloudflare Production release [48050566602](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566602).
+  - POS arrival/layout [48050566575](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566575).
+  - POS offline-history [48050566629](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566629).
+  - Rider heartbeat/offer [48050566559](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566559).
+  - Isolated POS/Rider release checks [48050566501](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48050566501).
+- POS release workflow passed regression tests, allowlisted asset build, Wrangler dry run and deploy.
+- Cloudflare `flamechickpos`: **Worker v28**, version ID `955d7b9d-9cbd-4e97-8045-9062771930ef`, deployment ID `55cf2ed0-b971-4e11-93ac-389dae13a141`, **100% traffic** (read-only Cloudflare API verification).
+- No Supabase migration, Edge Function deployment, secret change, order/payment/table/staff data mutation, Website/Admin/Rider app-source change, or Supabase log/log-ingestion access occurred for PR #58.
+
 ## Production and safety boundary
 
 - No Supabase migration, SQL write, data mutation, Edge Function deployment, secret change, Cloudflare Worker deployment, or `main` branch change was performed for this patch.
-- Current live POS stays Worker v27 until a separately authorised PR merge/release.
+- Current live POS is Worker v28 following PR #58 merge and successful isolated Cloudflare release.
 - No Supabase Logs Explorer, log-query API, or Log Ingestion surface was accessed.
 - The user should not repeatedly click Take Payment to work around this failure. Do not collect twice on a check already marked paid/completed.
 - After an authorised release, browser acceptance should use the existing open Production check (no synthetic order/payment): confirm it can be read, then proceed only with the normal cashier payment action and verify completed/paid/zero-balance, released table, and History entry.
