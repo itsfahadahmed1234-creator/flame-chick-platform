@@ -57,3 +57,16 @@ The POS now:
 ### Release boundary
 - Still source-only in draft PR #52. No merge, Cloudflare upload/deployment, Supabase change, or production business action was performed. Known-good POS Worker v22 remains unchanged.
 - Any credentials previously placed in a URL should still be treated as exposed; URL cleanup cannot undo earlier browser-history, request, or infrastructure exposure. Rotate the affected staff password through the approved staff-account process.
+
+
+## Merge and production release status — 2026-12-08
+
+- **Merged:** PR #52 was marked ready and squash-merged into `cloudflare/rider-production` as `4f5a8029b357b18681ce1f15e4cbbf63687f30d7`. GitHub `main` is untouched.
+- CI: push run `47998417804` and PR run `47998422661` each passed all 16 tests (0 failures). Final commits after the tested source/test commit only changed handoff documentation.
+- Source changes now in the target branch include the session refresh lifecycle and the credential-query-string form/history safeguards described above.
+- **Not deployed:** Cloudflare `flamechickpos` remains at active Worker version 22 (`1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`) with 100% traffic. Version 23 is present in history but not active.
+- Read-only Worker metadata confirms the existing `ASSETS` binding, `QZ_SIGNING_PRIVATE_KEY` secret binding and Worker-first QZ route remain. The signer secret value was not accessed, rotated, or re-entered.
+- Cloudflare Worker Builds API reports no build configuration associated with `flamechickpos` (HTTP 404/code 12040). No configured Cloudflare Git build will automatically publish the merged POS file.
+- The static POS HTML is an asset served by the existing Worker. The current connected API workflow did not provide a verified raw/binary asset-upload method for the newly generated static asset bundle. Therefore no speculative upload, Worker version creation, deployment or traffic shift was attempted. Keep version 22 active until the asset upload is performed through a supported, verified deploy path.
+- Browser-level login/idle-session validation has not yet been performed. The release remains pending until the merged asset is published and the normal POS URL is tested with a clean address bar, sign-in, a background-tab resume and safe authenticated reads.
+- No Supabase settings/schema/data/Edge Function changes, secret changes, staff account mutations, orders, payments, delivery-task/assignment changes, or other app deployments occurred. No Supabase Logs Explorer, log query, or log ingestion surface was accessed.
