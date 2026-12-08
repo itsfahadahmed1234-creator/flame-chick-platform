@@ -1,5 +1,5 @@
 // Flame Chick Staff Admin API — Batch 4.
-import { getStaffSetupRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
+import { getStaffSetupRedirect, getStaffPasswordResetRedirect, isAllowedRequestOrigin, isSafeInviteRedirect, isSafePasswordResetRedirect, parseStaffAdminOrigins, staffCorsHeaders } from "./origin-policy.mjs";
 import { buildCatalogRpcCall } from "./catalog-actions.mjs";
 import { buildDashboardRpcCall } from "./dashboard-actions.mjs";
 import { staffRpcErrorMessage } from "./invitation-error-messages.mjs";
@@ -125,17 +125,20 @@ async function changeStaffRole(t:string,b:Obj):Promise<Obj>{
  const x=await body(r);if(!r.ok)throw rpcErr(x);
  return{ok:true,result:x};
 }
-function authLinkIsSafe(actionLink:string,redirect:string,type:string):boolean{
+function authLinkIsSafe(actionLink:string,redirect:string,type:string,reset=false):boolean{
  try{
   const link=new URL(actionLink);
   const authOrigin=new URL(SUPABASE_URL).origin;
   const requestedRedirect=link.searchParams.get("redirect_to")||"";
+  const safeRedirect=reset
+   ?isSafePasswordResetRedirect(redirect,ORIGINS)
+   :isSafeInviteRedirect(redirect,ORIGINS);
   return link.origin===authOrigin
    && link.pathname==="/auth/v1/verify"
    && link.searchParams.has("token")
    && link.searchParams.get("type")===type
    && requestedRedirect===redirect
-   && isSafeInviteRedirect(redirect,ORIGINS);
+   && safeRedirect;
  }catch{return false;}
 }
 async function confirmAttestedExistingEmail(email:string,userId:string):Promise<void>{
@@ -164,6 +167,61 @@ async function confirmAttestedExistingEmail(email:string,userId:string):Promise<
   "STAFF_EMAIL_ATTESTATION_UNVERIFIED",502,
   "Supabase Auth did not confirm the exact email address after the recorded in-person identity attestation. No setup link was issued."
  );
+}
+
+async function generatePasswordReset(t:string,b:Obj):Promise<Obj>{
+ if(Object.keys(b).some(key=>!["action","role_id"].includes(key)))
+  throw new ApiError("STAFF_PASSWORD_RESET_REQUEST_INVALID",400,"The password reset request contains unsupported fields.");
+ const roleId=String(b.role_id??"").trim();
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!uuid.test(roleId))throw new ApiError("STAFF_PASSWORD_RESET_ROLE_REQUIRED",400,"Select a valid active staff role.");
+ const context=await userRpc(t,"list",{});
+ if(!obj(context)||!["admin","owner"].includes(String(context.actor_role))||!Array.isArray(context.staff))
+  throw new ApiError("STAFF_ADMIN_FORBIDDEN",403,"Only an active Admin or Owner can request permitted staff password resets.");
+ const target=context.staff.find(member=>obj(member)&&member.role_id===roleId&&member.is_active===true);
+ if(!obj(target)||target.profile_active!==true)
+  throw new ApiError("STAFF_PASSWORD_RESET_TARGET_NOT_ACTIVE",404,"The selected staff role is no longer active. Refresh the staff list.");
+ const targetRole=String(target.role_key??"").toLowerCase();
+ const operational=["manager","cashier","rider"].includes(targetRole);
+ if(targetRole==="admin"||(!operational&&targetRole!=="owner")||
+    (String(context.actor_role)==="owner"&&!operational))
+  throw new ApiError("STAFF_PASSWORD_RESET_ROLE_FORBIDDEN",403,"Your role cannot reset the password for this staff account.");
+ // Resolve the caller through Supabase Auth rather than trusting a client-supplied actor ID.
+ const actorResponse=await fetch(SUPABASE_URL+"/auth/v1/user",{
+  method:"GET",headers:{apikey:PUBLIC_KEY,Authorization:"Bearer "+t,Accept:"application/json"},cache:"no-store"
+ });
+ const actor=await body(actorResponse);
+ if(!actorResponse.ok||!obj(actor)||typeof actor.id!=="string")
+  throw new ApiError("STAFF_PASSWORD_RESET_ACTOR_UNVERIFIED",401,"The signed-in staff identity could not be verified.");
+ const email=String(target.email??"").trim().toLowerCase();
+ const userId=String(target.user_id??"").trim();
+ if(!uuid.test(userId)||!email)
+  throw new ApiError("STAFF_PASSWORD_RESET_TARGET_INVALID",409,"The active staff record has no verifiable Auth identity.");
+ if(userId===actor.id)
+  throw new ApiError("STAFF_PASSWORD_RESET_SELF_DENIED",403,"Staff members cannot generate a reset link for their own account.");
+ const existing=await findExistingAuthUser(email);
+ if(!existing||existing.id!==userId||typeof existing.email!=="string"||existing.email.trim().toLowerCase()!==email||existing.deleted_at!=null)
+  throw new ApiError("STAFF_PASSWORD_RESET_AUTH_IDENTITY_MISMATCH",409,"The selected staff email no longer matches its active Auth account.");
+ if(typeof existing.email_confirmed_at!=="string"||!existing.email_confirmed_at)
+  throw new ApiError("STAFF_PASSWORD_RESET_EMAIL_UNCONFIRMED",409,"This staff account's email is not confirmed, so a recovery link cannot be issued safely.");
+ const redirect=getStaffPasswordResetRedirect();
+ if(!isSafePasswordResetRedirect(redirect,ORIGINS))
+  throw new ApiError("STAFF_PASSWORD_RESET_REDIRECT_NOT_CONFIGURED",503,"The secure password reset destination is not configured.");
+ const generated=await authAdminRequest("/auth/v1/admin/generate_link","POST",{
+  type:"recovery",email,redirect_to:redirect
+ });
+ const responseObject=obj(generated)?generated:{};
+ const properties=obj(responseObject.properties)?responseObject.properties:{};
+ const generatedUser=obj(responseObject.user)?responseObject.user:{};
+ const actionLink=String(properties.action_link??responseObject.action_link??"");
+ const generatedUserId=typeof generatedUser.id==="string"?generatedUser.id:userId;
+ if(generatedUserId!==userId||!authLinkIsSafe(actionLink,redirect,"recovery",true))
+  throw new ApiError("STAFF_PASSWORD_RESET_LINK_INVALID",502,"Supabase Auth did not return a valid one-time password reset link for the selected staff account.");
+ return{
+  ok:true,email,display_name:String(target.display_name??""),role_key:targetRole,
+  reset_link:actionLink,
+  message:"No email was sent. Give the one-time recovery link privately to the selected staff member."
+ };
 }
 
 async function createStaff(t:string,b:Obj):Promise<Obj>{
@@ -332,6 +390,7 @@ async function post(req:Request,t:string,origin:string|null):Promise<Obj>{
  if(a==="invite"||a==="create_staff")return await createStaff(t,b);
  if(a==="confirm_existing_email")throw new ApiError("STAFF_LEGACY_EMAIL_CONFIRMATION_DISABLED",409,"Manual email confirmation is disabled. Use the private one-time setup flow.");
  if(a==="change_role")return await changeStaffRole(t,b);
+ if(a==="generate_password_reset")return await generatePasswordReset(t,b);
  if(a==="accept_invitation")return{ok:true,result:await userRpc(t,a,{})};
  if(a==="retry_finalize"){
   const id=String(b.invitation_id??"");const pending=await userRpc(t,a,{invitation_id:id});
