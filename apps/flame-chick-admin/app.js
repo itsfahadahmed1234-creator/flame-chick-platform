@@ -274,7 +274,8 @@ function renderStaff(){
     ?(i.status==="sent"?"Legacy email invitation sent":i.status==="pending"?"Legacy invitation pending":i.status)
     :(i.status==="sent"?"Private setup link issued":i.status==="pending"?"Preparing private setup":i.status==="failed"?"Private setup failed":i.status);
    const retry=legacy&&i.status==="failed"&&i.auth_user_id?'<button class="action-link" data-invite-retry="'+esc(i.id)+'">Retry legacy finalize</button>':"";
-   const cancel=["pending","sent","failed"].includes(i.status)?'<button class="action-link danger-link" data-invite-cancel="'+esc(i.id)+'">Cancel</button>':"";
+   const canCancel=S.role==="admin"||(S.role==="owner"&&["manager","cashier","rider"].includes(i.role_key));
+   const cancel=canCancel&&["pending","sent","failed"].includes(i.status)?'<button class="action-link danger-link" data-invite-cancel="'+esc(i.id)+'">Cancel</button>':"";
    const detail=legacy
     ?'<small class="subtle-line">Created by the previous email-invitation flow. Do not reuse; cancel and recreate with private setup.</small>'
     :(i.status==="failed"
@@ -352,7 +353,7 @@ async function saveStaffForm(e){
    :"No email sent. Hand this link directly to the verified staff member.";
   $("staffSetupDialog").showModal();
   toast("Private setup link created. No email was sent.");
-  await loadStaff();
+  await loadStaff().catch(error=>toast("The private setup link was issued, but the staff list could not refresh: "+error.message,true));
  }catch(error){$("staffFormError").textContent=error.message;toast(error.message,true);}
  finally{btn.disabled=false;btn.textContent="Create setup link";}
 }
