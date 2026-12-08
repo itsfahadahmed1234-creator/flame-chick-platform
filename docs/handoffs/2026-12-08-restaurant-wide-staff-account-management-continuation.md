@@ -296,3 +296,47 @@ The Edge Function's exact-origin/path allowlist is already in the branch, but it
 ### Next step
 
 Review PR #59 and the Auth redirect allowlist gate. Obtain the user's explicit approval before adding the Auth Redirect URL, deploying the existing Staff Admin Edge Function, merging PR #59 or deploying Admin Pages. Keep the PR draft until the redirect gate and any requested review are resolved.
+
+
+## 14. 2026-12-08 — Password recovery and inactive-role disclosure — PRODUCTION RELEASED
+
+The user confirmed the exact Supabase Auth Redirect URL was added before release:
+
+`https://flamechickadmin.pages.dev/reset-password.html`
+
+No Supabase Auth configuration was edited by the assistant. The redirect allowlist was not independently re-read through the available project tools; the above gate is recorded as completed based on the user's confirmation.
+
+### Merge and source
+- PR #59: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/59 — merged.
+- Feature branch: `work/admin-password-recovery-inactive-roles-2026-12-08`.
+- Feature head: `f0ff089ce8279b1410f01766797e246fce200267`.
+- Target/release branch: `cloudflare/admin-production`.
+- Merge commit: `2b02ee95353c7e0d0d77cde87df4ffe07424d580`.
+- `main` was not modified.
+
+### Existing Staff Admin Edge Function
+- Deployed only `flame-chick-staff-admin` as **version 27**, status `ACTIVE`, `verify_jwt=true`.
+- Bundled source files from the merged feature head: `index.ts`, `origin-policy.mjs`, `catalog-actions.mjs`, `dashboard-actions.mjs`, and `invitation-error-messages.mjs`.
+- Supabase returned function source checksum `fb22b5c154ce5f18489e3f668789738edfbde21a79e3795dfa32e601139e9e8f`.
+- No other Edge Function was deployed. No secrets or function environment variables were changed.
+
+### Cloudflare Pages Admin release
+- Project: `flamechickadmin`; project root `apps/flame-chick-admin`; production branch `cloudflare/admin-production`.
+- Deployment: `50d9867a-8522-4392-b10d-3e9de10599c3`, created 2026-12-08 12:48:07 UTC.
+- Exact deployed commit: `2b02ee95353c7e0d0d77cde87df4ffe07424d580`.
+- Final stage: `deploy / success`; queued, initialize, clone_repo, build and deploy all report success.
+- Deployment file manifest includes `/reset-password.html` and `/reset-password.js`.
+- Project domain remains `https://flamechickadmin.pages.dev/`. The project source connection, production branch and build root were not changed.
+
+### Checks
+- Admin Static Checks PR run #569, ID `48057200500`, for final feature head `f0ff089`: completed successfully.
+- The earlier full Node test report in Admin Static Checks run #568 was **244 passed, 0 failed**; final run #569 passed its configured steps.
+- Earlier Edge Function Static Checks run #158 passed Deno type-check on the unchanged Edge implementation before the final handoff-only commits. The deployed source was from the final feature head.
+
+### Operator boundary and not done
+- The source feature is deployed; no password reset has been exercised end-to-end. No recovery link was generated or copied, and no staff password was changed.
+- The Admin UI must be hard-refreshed with Ctrl+F5 before inspection. The main Staff list should contain active roles only; inactive roles are in the collapsed “Inactive roles” disclosure.
+- When Admin deliberately invokes Reset password for an eligible, named person, the one-time bearer link must be handed privately to that exact person. It must not be posted in chat, logs, tickets, or shared channels. The staff member must complete the dedicated recovery page themselves.
+- No database migration, Auth user/profile/role/invitation mutation, staff account creation/deletion, order/customer/catalog write, Storage write/delete, or secret/config mutation was made by this release.
+- Website, POS and Rider source/deployments remain untouched. No Supabase logs were accessed.
+- Keep the existing rules: no `main` changes, no rebuilds, no unapproved production writes, and never inspect/query/ingest/export Supabase logs.
