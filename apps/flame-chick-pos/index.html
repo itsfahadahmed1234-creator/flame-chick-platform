@@ -3,6 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+  // FLAME_CHICK_POS_CREDENTIAL_URL_GUARD
+  // Remove legacy credential parameters before POS libraries or the login form load.
+  (function flameChickCleanCredentialQuery() {
+    try {
+      const currentUrl = new URL(window.location.href);
+      let changed = false;
+      for (const key of Array.from(currentUrl.searchParams.keys())) {
+        if (key.toLowerCase() === "email" || key.toLowerCase() === "password") {
+          currentUrl.searchParams.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) {
+        window.history.replaceState(
+          window.history.state,
+          "",
+          currentUrl.pathname + currentUrl.search + currentUrl.hash
+        );
+      }
+    } catch (error) {
+      // Cleanup must not prevent POS boot.
+    }
+  })();
+</script>
 <link rel="icon" type="image/svg+xml" href="/assets/flame-chick-receipt-mark.svg">
 <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script>
 <script src="/qz-printing.js" defer></script>
@@ -1436,7 +1461,7 @@ html,body{background:var(--bg);overflow:hidden}
 <body>
 <div class="app">
 <div id="staffLoginGate" class="staff-login-gate">
-  <form id="staffLoginForm" class="staff-login-card" autocomplete="on">
+  <form id="staffLoginForm" class="staff-login-card" method="post" autocomplete="on" onsubmit="return false;">
     <div class="staff-login-brand"><div class="mark">🔥</div><div><h2>Flame Chick</h2><p>Point of Sale · Staff access</p></div></div>
     <h3>Sign in to receive orders</h3>
     <p class="intro">Use your Flame Chick cashier, manager or administrator account. The Orders, Preparing and Out for Delivery boards are available after staff access is verified.</p>
@@ -1687,17 +1712,32 @@ const recoveryAttemptedOrders=new Set();
 const FLAME_CHICK_AUTH_URL='https://adkrxfnawdiljhjaavnj.supabase.co/auth/v1';
 const FLAME_CHICK_SESSION_KEY='flame_chick_pos_staff_session_v1';
 const FLAME_CHICK_ALLOWED_POS_ROLES=new Set(['owner','admin','manager','cashier']);
+const FLAME_CHICK_SESSION_REFRESH_EARLY_MS=120_000;
+const FLAME_CHICK_SESSION_REFRESH_RETRY_MS=30_000;
+let flameChickSessionRefreshPromise=null;
+let flameChickSessionRefreshTimer=null;
+let flameChickSessionResumePromise=null;
+let flameChickSessionLifecycleBound=false;
 let flameChickStaffSession=null;
 let flameChickStaffProfile=null;
 function loadFlameChickStaffSession(){try{const raw=sessionStorage.getItem(FLAME_CHICK_SESSION_KEY);flameChickStaffSession=raw?JSON.parse(raw):null;}catch(e){flameChickStaffSession=null;}}
-function saveFlameChickStaffSession(session){flameChickStaffSession=session;try{if(session)sessionStorage.setItem(FLAME_CHICK_SESSION_KEY,JSON.stringify(session));else sessionStorage.removeItem(FLAME_CHICK_SESSION_KEY);}catch(e){}}
+function saveFlameChickStaffSession(session){
+  flameChickStaffSession=session;
+  try{if(session)sessionStorage.setItem(FLAME_CHICK_SESSION_KEY,JSON.stringify(session));else sessionStorage.removeItem(FLAME_CHICK_SESSION_KEY);}catch(e){}
+  if(session)flameChickScheduleSessionRefresh(session);
+  else if(flameChickSessionRefreshTimer){clearTimeout(flameChickSessionRefreshTimer);flameChickSessionRefreshTimer=null;}
+}
 function showStaffLoginGate(message=''){const gate=$('staffLoginGate');if(gate)gate.hidden=false;if($('staffGateError'))$('staffGateError').textContent=message;$('staffLoginBtn').textContent='Sign in';}
 function hideStaffLoginGate(){const gate=$('staffLoginGate');if(gate)gate.hidden=true;}
 function flameChickAuthHeaders(){return {'apikey':FLAME_CHICK_PUBLISHABLE_KEY,'Authorization':'Bearer '+String(flameChickStaffSession?.access_token||''),'Content-Type':'application/json'};}
 async function flameChickAuthFetchUser(accessToken){
   const r=await fetch(FLAME_CHICK_AUTH_URL+'/user',{method:'GET',headers:{'apikey':FLAME_CHICK_PUBLISHABLE_KEY,'Authorization':'Bearer '+accessToken,'Accept':'application/json'},cache:'no-store'});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok||!data.id)throw new Error('Your sign-in session is invalid or expired. Please sign in again.');
+  if(!r.ok||!data.id){
+    const error=new Error('Could not verify the POS staff session.');
+    error.status=r.status;error.authUserFailure=true;
+    throw error;
+  }
   return data;
 }
 async function flameChickFetchStaffRole(userId,accessToken){
@@ -1707,39 +1747,179 @@ async function flameChickFetchStaffRole(userId,accessToken){
     cache:'no-store'
   });
   const data=await r.json().catch(()=>({}));
-  if(!r.ok||data.ok!==true||!data.staff||data.staff.user_id!==userId)
-    throw new Error(data.error?.message||'Could not verify Flame Chick staff permissions. Please contact the administrator.');
+  if(!r.ok||data.ok!==true||!data.staff||data.staff.user_id!==userId){
+    const error=new Error(data.error?.message||'Could not verify Flame Chick staff permissions. Please contact the administrator.');
+    error.status=r.status;error.code=data.error?.code||'STAFF_CONTEXT_UNAVAILABLE';
+    throw error;
+  }
   const role=String(data.staff.role||'').toLowerCase();
   if(!FLAME_CHICK_ALLOWED_POS_ROLES.has(role)||typeof data.staff.branch_id!=='string')
     throw new Error('Your account needs an active Flame Chick Admin, Owner, Manager or Cashier role assigned to a branch.');
   return {role,branch_id:data.staff.branch_id,roles:Array.isArray(data.staff.roles)?data.staff.roles:[]};
 }
-async function flameChickRefreshSessionIfNeeded(session){
-  if(!session?.access_token)return null;
-  let next=session;
+function flameChickIsInvalidRefreshResponse(status,data){
+  const details=[data?.code,data?.error,data?.error_code,data?.message,data?.msg,data?.error_description].filter(Boolean).join(' ').toLowerCase();
+  return (status===400||status===401)&&(
+    /invalid_grant|invalid refresh token|refresh[\s_-]*token.*(not[\s_-]*found|invalid|expired|revoked|already[\s_-]*used)|session.*(not found|expired|revoked)/i.test(details)
+  );
+}
+function flameChickScheduleSessionRefresh(session,delayOverride){
+  if(flameChickSessionRefreshTimer){clearTimeout(flameChickSessionRefreshTimer);flameChickSessionRefreshTimer=null;}
+  if(!session?.refresh_token)return;
   const expiresAt=Number(session.expires_at||0);
-  if(expiresAt && expiresAt*1000>Date.now()+60_000){
-    try{await flameChickAuthFetchUser(session.access_token);return next;}catch(e){}
+  const nextDelay=Number.isFinite(delayOverride)
+    ?delayOverride
+    :(expiresAt?Math.max(1000,expiresAt*1000-Date.now()-FLAME_CHICK_SESSION_REFRESH_EARLY_MS):1000);
+  flameChickSessionRefreshTimer=setTimeout(async()=>{
+    flameChickSessionRefreshTimer=null;
+    const current=flameChickStaffSession;
+    if(!current?.refresh_token)return;
+    if(navigator.onLine===false){
+      flameChickScheduleSessionRefresh(current,FLAME_CHICK_SESSION_REFRESH_RETRY_MS);
+      return;
+    }
+    try{
+      if(!flameChickStaffProfile){await restoreFlameChickStaffSession();return;}
+      await flameChickRefreshSessionIfNeeded(current);
+    }catch(error){flameChickHandleSessionRefreshFailure(error);}
+  },Math.min(Math.max(1000,nextDelay),2_147_000_000));
+}
+function flameChickHandleSessionRefreshFailure(error){
+  if(error?.refreshToken && error.refreshToken!==flameChickStaffSession?.refresh_token)return;
+  if(error?.invalidSession){
+    if(flameChickStaffSession?.access_token)flameChickStaffSignOut();
+    return;
   }
-  if(!session.refresh_token)return null;
-  const r=await fetch(FLAME_CHICK_AUTH_URL+'/token?grant_type=refresh_token',{method:'POST',headers:{'apikey':FLAME_CHICK_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:session.refresh_token}),cache:'no-store'});
-  const data=await r.json().catch(()=>({}));
-  if(!r.ok||!data.access_token)return null;
-  if(!data.expires_at&&data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+Number(data.expires_in);
-  return data;
+  if(flameChickStaffSession?.refresh_token){
+    console.warn('POS staff session refresh deferred; the saved session is being retained.',error?.message||error);
+    flameChickScheduleSessionRefresh(flameChickStaffSession,FLAME_CHICK_SESSION_REFRESH_RETRY_MS);
+  }
+}
+async function flameChickRefreshSessionIfNeeded(session,{force=false}={}){
+  if(!session?.access_token)return null;
+  const expiresAt=Number(session.expires_at||0);
+  if(!force&&expiresAt&&expiresAt*1000>Date.now()+FLAME_CHICK_SESSION_REFRESH_EARLY_MS){flameChickScheduleSessionRefresh(session);return session;}
+  if(!session.refresh_token){
+    const error=new Error('The POS staff session has no refresh token.');
+    error.invalidSession=true;
+    throw error;
+  }
+  if(flameChickSessionRefreshPromise)return flameChickSessionRefreshPromise;
+  const previousRefreshToken=session.refresh_token;
+  const pending=(async()=>{
+    let r;
+    try{
+      r=await fetch(FLAME_CHICK_AUTH_URL+'/token?grant_type=refresh_token',{
+        method:'POST',
+        headers:{'apikey':FLAME_CHICK_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({refresh_token:previousRefreshToken}),
+        cache:'no-store'
+      });
+    }catch(cause){
+      const error=new Error('Could not reach Supabase Auth to renew the POS staff session.');
+      error.networkError=true;error.cause=cause;error.refreshToken=previousRefreshToken;
+      throw error;
+    }
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok||!data.access_token||!data.refresh_token){
+      const error=new Error(data.msg||data.message||data.error_description||'Supabase Auth could not renew the POS staff session.');
+      error.status=r.status;error.code=data.code||data.error_code||data.error||'SESSION_REFRESH_FAILED';
+      error.invalidSession=flameChickIsInvalidRefreshResponse(r.status,data);
+      error.refreshToken=previousRefreshToken;
+      throw error;
+    }
+    if(!data.expires_at&&data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+Number(data.expires_in);
+    if(!data.expires_at){
+      const error=new Error('Supabase Auth returned an incomplete POS session refresh response.');
+      error.status=r.status;error.refreshToken=previousRefreshToken;
+      throw error;
+    }
+    const next={...session,...data,user:data.user||session.user};
+    const current=flameChickStaffSession;
+    if(!current?.refresh_token||current.refresh_token!==previousRefreshToken)
+      return current?.access_token?current:null;
+    saveFlameChickStaffSession(next);
+    try{
+      if(flameChickRealtimeClient?.realtime?.setAuth)
+        await flameChickRealtimeClient.realtime.setAuth(next.access_token);
+    }catch(error){
+      console.warn('POS Realtime will retry with the renewed staff token.',error?.message||error);
+    }
+    return next;
+  })();
+  flameChickSessionRefreshPromise=pending;
+  try{return await pending;}
+  finally{if(flameChickSessionRefreshPromise===pending)flameChickSessionRefreshPromise=null;}
+}
+async function flameChickEnsureFreshStaffSession(){
+  const session=flameChickStaffSession;
+  if(!session?.access_token)throw new Error('Please sign in with your Flame Chick staff account.');
+  try{
+    return await flameChickRefreshSessionIfNeeded(session);
+  }catch(error){
+    flameChickHandleSessionRefreshFailure(error);
+    if(error?.invalidSession)throw new Error('Your staff session has expired. Please sign in again.');
+    const expiresAt=Number(flameChickStaffSession?.expires_at||session.expires_at||0);
+    if(expiresAt&&expiresAt*1000>Date.now()+5_000)
+      return flameChickStaffSession||session;
+    throw new Error('POS could not renew the staff session because the connection is temporarily unavailable. Reconnect and retry.');
+  }
+}
+async function flameChickResumeStaffSession(){
+  if(document.visibilityState==='hidden'||navigator.onLine===false||!flameChickStaffSession?.access_token)return;
+  if(flameChickSessionResumePromise)return flameChickSessionResumePromise;
+  const pending=(async()=>{
+    if(!flameChickStaffProfile){await restoreFlameChickStaffSession();return;}
+    try{await flameChickRefreshSessionIfNeeded(flameChickStaffSession);}
+    catch(error){flameChickHandleSessionRefreshFailure(error);}
+  })();
+  flameChickSessionResumePromise=pending;
+  try{return await pending;}
+  finally{if(flameChickSessionResumePromise===pending)flameChickSessionResumePromise=null;}
+}
+function bindFlameChickStaffSessionLifecycle(){
+  if(flameChickSessionLifecycleBound)return;
+  flameChickSessionLifecycleBound=true;
+  const resume=()=>{if(document.visibilityState!=='hidden')void flameChickResumeStaffSession();};
+  window.addEventListener('pageshow',resume);
+  window.addEventListener('focus',resume);
+  document.addEventListener('visibilitychange',resume);
+  window.addEventListener('online',resume);
 }
 async function restoreFlameChickStaffSession(){
   if(!flameChickStaffSession?.access_token){showStaffLoginGate();return false;}
+  const savedSession=flameChickStaffSession;
   try{
-    const refreshed=await flameChickRefreshSessionIfNeeded(flameChickStaffSession);
-    if(!refreshed){saveFlameChickStaffSession(null);flameChickStaffProfile=null;showStaffLoginGate('Your staff session expired. Please sign in again.');return false;}
-    const user=await flameChickAuthFetchUser(refreshed.access_token);
+    let refreshed=await flameChickRefreshSessionIfNeeded(savedSession);
+    if(!refreshed)throw new Error('The saved POS staff session is no longer available.');
+    let user;
+    try{user=await flameChickAuthFetchUser(refreshed.access_token);}
+    catch(error){
+      if(error.status!==401)throw error;
+      refreshed=await flameChickRefreshSessionIfNeeded(refreshed,{force:true});
+      if(!refreshed)throw error;
+      try{user=await flameChickAuthFetchUser(refreshed.access_token);}
+      catch(retryError){
+        if(retryError.status===401)retryError.invalidSession=true;
+        throw retryError;
+      }
+    }
     const role=await flameChickFetchStaffRole(user.id,refreshed.access_token);
     saveFlameChickStaffSession({...refreshed,user:{id:user.id,email:user.email}});
     flameChickStaffProfile={...role,email:user.email};
-    hideStaffLoginGate();$('staffLoginBtn').textContent='Sign out';
+    hideStaffLoginGate();$('staffLoginBtn').textContent='Sign out · '+role.role;
     return true;
-  }catch(e){saveFlameChickStaffSession(null);flameChickStaffProfile=null;showStaffLoginGate(e.message);return false;}
+  }catch(error){
+    flameChickStaffProfile=null;
+    if(error?.invalidSession){
+      saveFlameChickStaffSession(null);
+      showStaffLoginGate('Your staff session has expired. Please sign in again.');
+      return false;
+    }
+    flameChickScheduleSessionRefresh(flameChickStaffSession,FLAME_CHICK_SESSION_REFRESH_RETRY_MS);
+    showStaffLoginGate('Could not verify the saved staff session. Your login has been kept; check the connection and try again.');
+    return false;
+  }
 }
 async function flameChickStaffSignIn(event){
   if(event)event.preventDefault();
@@ -1766,27 +1946,49 @@ async function flameChickStaffSignIn(event){
   finally{if(btn){btn.disabled=false;btn.textContent='Sign in';}}
 }
 function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;inboxOrders.clear();setOnlineInboxStatus('signed-out','Sign in','Staff session signed out.');renderKanban();showStaffLoginGate();showToast('Signed out');}
+async function flameChickStaffApiFetch(url,method,body){
+  await flameChickEnsureFreshStaffSession();
+  const send=()=>fetch(url,{
+    method,
+    headers:flameChickAuthHeaders(),
+    body:method==='GET'?undefined:JSON.stringify(body||{}),
+    cache:'no-store'
+  });
+  const read=async response=>{let data={};try{data=await response.json();}catch(e){}return data;};
+  let r=await send();
+  let data=await read(r);
+  if(r.status===401&&data?.error?.code==='STAFF_AUTH_REQUIRED'){
+    try{
+      await flameChickRefreshSessionIfNeeded(flameChickStaffSession,{force:true});
+    }catch(error){
+      flameChickHandleSessionRefreshFailure(error);
+      if(error?.invalidSession)throw new Error('Your staff session has expired. Please sign in again.');
+      throw new Error('Your POS login has been kept, but the session could not be renewed. Reconnect and retry.');
+    }
+    // Both existing staff APIs authenticate and return STAFF_AUTH_REQUIRED before
+    // reaching any write branch, so this exact request is safe to retry once.
+    r=await send();
+    data=await read(r);
+  }
+  return {response:r,data};
+}
 async function flameChickOrderRequest(method,query,body){
-  if(!flameChickStaffSession?.access_token)throw new Error('Please sign in with your Flame Chick staff account.');
   const url=API_URL+(method==='GET'?'?'+new URLSearchParams(query||{}).toString():'');
-  const r=await fetch(url,{method,headers:flameChickAuthHeaders(),body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});
-  let data={};try{data=await r.json()}catch(e){}
-  if(r.status===401){flameChickStaffSignOut();throw new Error('Your staff session expired. Please sign in again.');}
+  const {response:r,data}=await flameChickStaffApiFetch(url,method,body);
+  if(r.status===401)throw new Error(data?.error?.message||'The POS service did not accept the staff session. Your saved login has been retained.');
   if(r.status===403){const e=new Error(data?.error?.message||'Your Flame Chick account does not have permission to view or manage orders.');e.status=r.status;e.code=data?.error?.code||'FORBIDDEN';throw e;}
   if(!r.ok||data.ok===false){const e=new Error(data?.error?.message||'Flame Chick order request failed.');e.status=r.status;e.code=data?.error?.code||'ORDER_API_ERROR';throw e;}
   return data;
 }
 async function flameChickDeliveryRequest(method,query,body){
-  if(!flameChickStaffSession?.access_token)throw new Error('Please sign in with your Flame Chick staff account.');
   const url=FLAME_CHICK_DELIVERY_API+(method==='GET'?'?'+new URLSearchParams(query||{}).toString():'');
-  const r=await fetch(url,{method,headers:flameChickAuthHeaders(),body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});
-  let data={};try{data=await r.json()}catch(e){}
-  if(r.status===401){flameChickStaffSignOut();throw new Error('Your staff session expired. Please sign in again.');}
+  const {response:r,data}=await flameChickStaffApiFetch(url,method,body);
+  if(r.status===401)throw new Error(data?.error?.message||'The delivery service did not accept the staff session. Your saved login has been retained.');
   if(r.status===403)throw new Error(data?.error?.message||'Your Flame Chick account does not have permission to access dispatch.');
   if(!r.ok||data.ok===false)throw new Error(data?.error?.message||'Flame Chick delivery request failed.');
   return data;
 }
-let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;
+let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;
 function scheduleFlameChickRealtimeRefresh(scope='all'){
   if(scope==='all'||scope==='orders')flameChickRealtimePendingOrders=true;
   if(scope==='all'||scope==='delivery')flameChickRealtimePendingDelivery=true;
@@ -5550,6 +5752,53 @@ async function finalizeReceiptOrder(order){
   }
   await put(STORES.orders,current);
   await put(STORES.queue,current);
+  if(type==='dine-in'){
+    // Payment confirmation and table release are database operations. Do not
+    // let an unconfirmable browser/QZ print result prevent Production sync.
+    if(navigator.onLine&&flameChickStaffSession?.access_token){
+      try{await syncPending();}
+      catch(syncError){console.warn('Dine-in payment sync could not be confirmed yet; the table remains open.',syncError);}
+    }
+    const latest=await get(STORES.orders,current.localOrderId)||current;
+    const paymentConfirmed=latest.syncStatus==='synced'&&!!latest.serverOrderId&&
+      String(latest.serverStatus||'').toLowerCase()==='completed'&&
+      String(latest.paymentStatus||'').toLowerCase()==='paid'&&
+      Number(latest.balanceDue)===0&&!latest.pendingPayment;
+    if(!paymentConfirmed){
+      openLocalReceipt(latest,{editable:true});
+      const detail=String(latest.lastSyncError||'').trim();
+      setReceiptPrintError(
+        'Production has not confirmed full payment. This table remains open and the payment stays safely queued.'+
+        (detail?' '+detail:' Reconnect to the internet and retry.'),
+        'receiptStatusText'
+      );
+      await updateSyncBox();
+      return false;
+    }
+
+    // Production has recorded the full payment and moved this order to
+    // completed. Clear the local open check before attempting to print.
+    window.editingLocalOrderId='';
+    receiptEditContext=null;
+    resetNewOrderMode();
+    openLocalReceipt(latest,{editable:false});
+    const printOpened=await printThermalReceipt(latest);
+    if(!printOpened){
+      setReceiptPrintError(
+        (lastReceiptPrintError||'The printer did not confirm completion.')+
+        ' Production has confirmed payment and closed the table. Reprint this receipt from Order History.',
+        'receiptStatusText'
+      );
+      await updateSyncBox();
+      showToast('Payment confirmed · table closed. Receipt printing can be retried from Order History.');
+      return true;
+    }
+    closeModal('receiptModal');
+    resetNewOrderMode();
+    showToast('Payment confirmed. Table closed and moved to Order History.');
+    await updateSyncBox();
+    return true;
+  }
   const printOpened=await printThermalReceipt({
     ...current,
     paymentStatus:current.pendingPayment?'Paid':'Unpaid',
@@ -6104,7 +6353,7 @@ orderFieldIds.forEach(id=>{
     focusNextOrderField(id);
   });
 });
-document.addEventListener('DOMContentLoaded',async()=>{loadFlameChickStaffSession();showStaffLoginGate();bindStaticControls();await restoreFlameChickStaffSession();await init();if(flameChickStaffSession?.access_token){await startFlameChickRealtime();await loadInitialOnlineInbox();await syncPending();}else{showStaffLoginGate();}});
+document.addEventListener('DOMContentLoaded',async()=>{loadFlameChickStaffSession();showStaffLoginGate();bindFlameChickStaffSessionLifecycle();bindStaticControls();await restoreFlameChickStaffSession();await init();if(flameChickStaffSession?.access_token){await startFlameChickRealtime();await loadInitialOnlineInbox();await syncPending();}else{showStaffLoginGate();}});
 </script>
 </body>
 </html>
