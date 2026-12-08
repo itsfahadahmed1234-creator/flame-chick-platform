@@ -216,7 +216,7 @@ function createCategoryBurgerSnapshot({ quantity = 1, allowRepeat = false, maxPe
   ];
   for (const item of products) {
     snapshot.products.push({
-      productId: item.productId, categoryId: IDS.menuCategory, subcategoryId: null,
+      productId: item.productId, productKind: 'BURGER', categoryId: IDS.menuCategory, subcategoryId: null,
       legacyId: null, nameEn: item.nameEn, nameUr: null, descriptionEn: null, descriptionUr: null,
       imageFolderKey: null, imageGroupId: null, imagePublished: false, imageExtension: null,
       imageCurrentPath: null, imagePreviousPath: null, imagePreviousExtension: null,
