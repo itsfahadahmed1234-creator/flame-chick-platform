@@ -1,20 +1,26 @@
 # POS Dine-in Revision Persistence and Flame Hour Checkout — 2026-12-08
 
-**Status: Production migration `20261208110756` applied and verified; PR #57 remains open and not deployed. Final CI is being rerun after aligning the migration filename and its regression-test reference. Production POS remains Cloudflare Worker v26.**
+**Status: PR #57 merged; Production migration `20261208110756` applied and verified; Cloudflare POS Worker v27 deployed at 100% traffic. Authorised live browser acceptance of Flame Hour and normal Dine-in settlement remains pending.**
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Release/base branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Working branch: `fix/pos-dinein-flame-hour-2026-12-08`
 - PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/57
-- Current application/test head at validation: `22368b5afeaebabc0404cf6a2dfbb7ac2a5efcb6`
+- Final PR head: `27bc937e53b85f43b7406ef3622acf9894bad56d`; merge commit: `6f32de699874254c84174b5199f6349c0c3b1b82`
 - Migration: `supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql`
-- Current production baseline: `flamechickpos` Worker v26, 100% traffic. No Worker deployment was triggered by this PR.
+- Current Production: `flamechickpos` Worker v27, version ID `f3d6a8bb-ef3f-47cb-9045-ff54a2a3eba0`, deployment `54f5d8b2-c6c1-4f93-9237-6311bf52f2b3`, 100% traffic.
 
-## Final CI rerun note — 2026-12-08
+## Final validation and Production release — 2026-12-08
 
-- Production migration version and repository filename are synchronized as `20261208110756_flame_chick_pos_order_revision_insert_v1.sql`.
-- The first post-synchronization run exposed one stale filename reference in `tests/pos-dinein-completion.test.mjs`; the reference was corrected in commit `1f3575ef595e39b4003ca818639c13cc82eaae11`. This is a regression-test path correction only; application runtime code and migration SQL are unchanged.
-- Do not merge until all required workflows pass on the final PR head after this test-path correction.
+- Final PR head: `27bc937e53b85f43b7406ef3622acf9894bad56d`; merge commit: `6f32de699874254c84174b5199f6349c0c3b1b82`.
+- PR #57 merged into `release/pos-rider-delivery-optimization-2026-11-28`. GitHub `main` was not modified.
+- PR checks all passed: local disposable Supabase regression [48047309072](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047309072), POS promotion [48047309075](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047309075), POS arrival/layout [48047309079](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047309079), and POS offline-history [48047309130](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047309130).
+- Post-merge release checks all passed: isolated POS Worker production release [48047683053](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047683053), release-branch POS/Rider check [48047683295](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047683295), POS offline-history [48047683150](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047683150), POS arrival/layout [48047683187](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047683187), and Rider heartbeat/offer regression [48047683276](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48047683276).
+- The release workflow passed the full POS Worker suite, allowlisted asset build, Wrangler production-bundle dry run, and deploy step.
+- Cloudflare Production Worker `flamechickpos`: **version 27**, version ID `f3d6a8bb-ef3f-47cb-9045-ff54a2a3eba0`, deployment ID `54f5d8b2-c6c1-4f93-9237-6311bf52f2b3`, **100% traffic**. Cloudflare API readback confirms the deployment and version.
+- Supabase migration ledger contains `20261208110756 flame_chick_pos_order_revision_insert_v1`; read-only post-apply RPC check confirmed the revision column/value fragments and preserved postgres ownership, SECURITY DEFINER, empty search_path, and service_role-only execute.
+- Live browser acceptance remains pending: an authorised POS user should verify Flame Hour outside scheduled hours on an eligible branch, then confirm a normal operational Dine-in payment reaches `completed` / `paid` / zero balance, releases the table, and appears in History. Do not create synthetic Production orders/payments or collect again on an already paid order.
+- No Edge Function deployment, secret change, Production order/payment/table/staff data mutation, Website/Admin/Rider code change, or Supabase log/log-ingestion access occurred.
 
 ## Verified Dine-in database defect
 
@@ -84,10 +90,10 @@ The POS adapter test verifies that all four authorised roles can construct an ou
 
 ## Production safety and exact next steps
 
-- PR #57 is open and targets only the existing POS release branch. Do not merge to `main`.
+- PR #57 is merged into the existing POS release branch as `6f32de699874254c84174b5199f6349c0c3b1b82`. GitHub `main` remains untouched.
 - The reviewed Production migration `20261208110756` was applied and verified. No Edge Function deployment has been performed. No Production order/payment/table/staff record, secret, Website, Admin or Rider code was modified.
 - No Supabase Logs Explorer, log-query API or Log Ingestion surface was accessed.
-- **Completed:** (1) applied migration `20261208110756` to Production; (2) verified the live RPC and migration ledger read-only. **Remaining:** merge PR #57 only after its final checks pass; the existing isolated release workflow will then deploy the POS Worker. After deployment, browser-accept Flame Hour checkout with an authorised role and confirm an ordinary operational Dine-in payment reaches completed/paid/zero balance, table release and History.
+- **Completed:** migration `20261208110756` applied and verified; PR #57 merged; POS Worker v27 deployed at 100% traffic. **Remaining:** authorised browser acceptance of out-of-hours Flame Hour and an ordinary operational Dine-in payment, verifying completed/paid/zero balance, table release and History.
 - Do not create artificial Production orders or payments for acceptance. Do not charge a previously completed order again. Keep a table open whenever full settlement is not positively confirmed.
 
 ---
