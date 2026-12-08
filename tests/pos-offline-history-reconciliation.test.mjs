@@ -99,3 +99,11 @@ test("published-menu Order API fixture includes the required database productKin
   assert.ok(snapshot.products.length > 0);
   assert.ok(snapshot.products.every(product => product.productKind === "STANDARD"));
 });
+
+test("category-driven burger fixture populates the required productKind on every generated burger row", () => {
+  const fixtureRequire = createRequire(import.meta.url);
+  const burgerFixture = fixtureRequire("./fixtures/catalog-v3-fixture.cjs");
+  const snapshot = burgerFixture.createCategoryBurgerSnapshot({ quantity: 3, allowRepeat: true, maxPerChoice: 3 });
+  assert.ok(snapshot.products.length >= 4);
+  assert.ok(snapshot.products.every(product => product.productKind === "BURGER"));
+});
