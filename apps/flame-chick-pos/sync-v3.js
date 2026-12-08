@@ -12,6 +12,7 @@
   'use strict';
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const POS_SCHEDULE_OVERRIDE_ROLES = new Set(['admin', 'owner', 'cashier', 'manager']);
   const FULFILMENT = Object.freeze({
     delivery: 'delivery', pickup: 'pickup', takeaway: 'pickup',
     dinein: 'dine_in', 'dine-in': 'dine_in', dine_in: 'dine_in'
@@ -96,11 +97,21 @@
       modifiers
     };
   }
-  function dealLine(line, dealViewModel) {
+  function dealLine(line, dealViewModel, staffPosRole) {
     const quantity = Math.trunc(Number(line.quantity) || 1);
     const dealId = String(line.dealId || line.itemId || '').trim();
     const deal = (dealViewModel.collections || []).flatMap(collection => collection.deals || []).find(row => String(row.id) === dealId);
-    if (!UUID_RE.test(dealId) || !deal || deal.available !== true) {
+    const role = String(staffPosRole || '').trim().toLowerCase();
+    // This is a client-side gate only. The Order API independently resolves the
+    // authenticated staff role and revalidates the schedule against database time.
+    const canOverrideOutsideSchedule = !!deal &&
+      POS_SCHEDULE_OVERRIDE_ROLES.has(role) &&
+      deal.branchAvailable === true &&
+      deal.scheduleValid === true &&
+      deal.scheduleAvailable === false &&
+      ['branch', 'global', 'collection'].includes(String(deal.scheduleSource || '')) &&
+      UUID_RE.test(String(deal.scheduleSetId || ''));
+    if (!UUID_RE.test(dealId) || !deal || (deal.available !== true && !canOverrideOutsideSchedule)) {
       throw fail('This deal is not available in the saved V3 publication. Refresh the menu before syncing.', 'POS_DEAL_UNAVAILABLE');
     }
     const variantId = String(line.dealVariantId || (deal.variants && deal.variants.length === 1 ? deal.variants[0].id : '') || '').trim();
@@ -208,8 +219,9 @@
       staffPos: true
     }, contract);
     if (!dealModel || dealModel.ok !== true) throw fail('The V3 deal catalogue could not be validated for this order.', 'POS_DEAL_CATALOG_INVALID');
+    const staffPosRole = String(dependencies.staffRole || '').trim().toLowerCase();
     const items = localLines.map(line => line && line.dealId
-      ? dealLine(line, dealModel)
+      ? dealLine(line, dealModel, staffPosRole)
       : productLine(line || {}, snapshot, contract, dealView));
     let delivery = null;
     if (fulfillment_type === 'delivery') {
