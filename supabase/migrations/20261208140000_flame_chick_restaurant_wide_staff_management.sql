@@ -770,6 +770,38 @@ DECLARE
   ) THEN
     RAISE EXCEPTION 'STAFF_CHANGE_ROLE_INTERNAL_SECURITY_INVALID';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname='flame_chick_staff_attest_invitation'
+      AND p.prosecdef=false AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'STAFF_INVITATION_ATTEST_WRAPPER_SECURITY_INVALID';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname='flame_chick_staff_change_role'
+      AND p.prosecdef=false AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'STAFF_CHANGE_ROLE_WRAPPER_SECURITY_INVALID';
+  END IF;
+  IF pg_catalog.strpos(
+       pg_catalog.pg_get_functiondef('app_private.flame_chick_staff_admin_command_internal(text,jsonb)'::regprocedure),
+       'identity_attested_at'
+     )=0 THEN
+    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_ATTESTATION_MISSING';
+  END IF;
   IF pg_catalog.has_table_privilege('authenticated','app_private.staff_invitation_requests','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.user_roles','SELECT')
      OR pg_catalog.has_table_privilege('authenticated','public.user_profiles','SELECT') THEN
@@ -825,11 +857,11 @@ BEGIN
   v_def:=pg_catalog.pg_get_functiondef(
     'app_private.flame_chick_staff_admin_command_internal(text,jsonb)'::regprocedure
   );
-  IF pg_catalog.strpos(v_def,v_old)=0 OR pg_catalog.strpos(v_def,v_old)<>pg_catalog.strpos(v_def,pg_catalog.reverse(v_old)) THEN
-    -- The marker must exist in the current, single invitation projection only.
-    IF pg_catalog.strpos(v_def,v_old)=0 THEN
-      RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_NOT_FOUND';
-    END IF;
+  IF pg_catalog.strpos(v_def,v_old)=0 THEN
+    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_NOT_FOUND';
+  END IF;
+  IF pg_catalog.strpos(pg_catalog.replace(v_def,v_old,''),v_old)>0 THEN
+    RAISE EXCEPTION 'STAFF_LIST_PROJECTION_PATCH_POINT_AMBIGUOUS';
   END IF;
   IF pg_catalog.strpos(v_def,v_new)>0 THEN
     RAISE EXCEPTION 'STAFF_LIST_PROJECTION_ALREADY_PATCHED';
