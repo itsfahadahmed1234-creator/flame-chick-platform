@@ -138,6 +138,34 @@ function authLinkIsSafe(actionLink:string,redirect:string,type:string):boolean{
    && isSafeInviteRedirect(redirect,ORIGINS);
  }catch{return false;}
 }
+async function confirmAttestedExistingEmail(email:string,userId:string):Promise<void>{
+ const updated=await authAdminRequest(
+  "/auth/v1/admin/users/"+encodeURIComponent(userId),
+  "PUT",
+  {email_confirm:true}
+ );
+ const updatedUser=obj(updated)&&obj(updated.user)?updated.user:updated;
+ let verified=obj(updatedUser)
+  &&updatedUser.id===userId
+  &&typeof updatedUser.email==="string"
+  &&updatedUser.email.trim().toLowerCase()===email
+  &&typeof updatedUser.email_confirmed_at==="string"
+  &&updatedUser.email_confirmed_at.length>0;
+ if(!verified){
+  const readBack=await findExistingAuthUser(email);
+  verified=!!readBack
+   &&readBack.id===userId
+   &&typeof readBack.email==="string"
+   &&readBack.email.trim().toLowerCase()===email
+   &&typeof readBack.email_confirmed_at==="string"
+   &&readBack.email_confirmed_at.length>0;
+ }
+ if(!verified)throw new ApiError(
+  "STAFF_EMAIL_ATTESTATION_UNVERIFIED",502,
+  "Supabase Auth did not confirm the exact email address after the recorded in-person identity attestation. No setup link was issued."
+ );
+}
+
 async function createStaff(t:string,b:Obj):Promise<Obj>{
  if(Object.keys(b).some(key=>!["action","email","display_name","phone","role_key","branch_ids","reason","request_id","identity_attested"].includes(key)))
   throw new ApiError("STAFF_CREATE_REQUEST_INVALID",400,"The staff request contains unsupported fields.");
@@ -203,7 +231,26 @@ async function createStaff(t:string,b:Obj):Promise<Obj>{
  const emailConfirmed=!!existing
   &&typeof existing.email_confirmed_at==="string"
   &&existing.email_confirmed_at.length>0;
- const linkType=emailConfirmed?"recovery":"invite";
+ // The operator attestation is recorded before this point. For an existing
+ // unconfirmed identity, verify that exact Auth user and explicitly confirm only
+ // after the Admin/Owner has attested in-person email access. This does not send
+ // a confirmation email. A brand-new identity is created only by the invite link.
+ if(existing&&!emailConfirmed){
+  try{
+   await confirmAttestedExistingEmail(email,existingUserId!);
+   emailConfirmed=true;
+  }catch(error){
+   try{
+    await systemRpc("fail_invitation",{
+     invitation_id:invitationId,
+     auth_user_id:existingUserId!,
+     failure_code:"EMAIL_ATTESTATION_FAILED"
+    });
+   }catch{}
+   throw error;
+  }
+ }
+ const linkType=existing?"recovery":"invite";
  let generated:unknown;
  try{
   generated=await authAdminRequest("/auth/v1/admin/generate_link","POST",{
