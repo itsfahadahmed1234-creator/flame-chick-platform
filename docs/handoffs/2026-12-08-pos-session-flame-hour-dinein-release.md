@@ -1,0 +1,54 @@
+# POS Session, Flame Hour and Dine-in Checkout Release — 2026-12-08
+
+## Intended source baseline
+
+- Work from `release/pos-rider-delivery-optimization-2026-11-28`, the isolated production release branch that produced restored POS Worker v22.
+- Do not use the stale `cloudflare/rider-production` POS page, rejected Worker v23, or Worker v24 as a source baseline. The user confirmed v23/v24 were the build rolled back the previous night.
+- Current recorded pre-change working POS Worker v22: `1c6bd9ed-80b4-4f5e-8edf-11bd3c379a0b`; active deployment before this candidate: `f0a777e7-e12e-475d-bfc7-0f8d553475e0`.
+
+## Diagnosed regressions
+
+### Flame Hour override absent in the mistaken Worker
+
+- POS release branch contains merged PR #21 and #29, which include POS Manager/Cashier/Admin/Owner override UI outside scheduled Flame Hour hours.
+- The release branch renders an “Outside Flame Hour · POS only” indication and permits authorised staff to add the item when the branch is available, while public Website ordering remains time-restricted.
+- Supabase Order API v20 already contains the matching server-side staff role/time override validation and audit snapshot (`OUTSIDE_DEAL_HOURS`, `staffPosRole`, `posScheduleOverride`).
+- The prior wrong build used the stale Cloudflare branch which lacked these UI changes. This correction retains the correct release-branch POS UI; no new Supabase rule is needed.
+
+### Dine-in payment / table not released
+
+- Existing Dine-in completion attached an idempotent `pendingPayment` and wrote the order into the local queue, then called `printThermalReceipt` before `syncPending`.
+- Browser printing may return “completion cannot be confirmed”, especially without a connected QZ Tray direct printer. The early return then prevented the POS from sending the queued order/payment to Production. The local check remained Open and was not written/settled in the database.
+- Unified POS sync RPC in `20261124082809_flame_chick_unified_pos_order_sync_v1.sql` already accepts Dine-in payment and on full payment updates the order to `completed`, `paid`, records payment and status history. Tables view already excludes completed status from occupancy.
+- Correction: Dine-in completion now syncs first and verifies the server response reflected completed/paid/zero-balance before freeing the local table. Only then does it print. If printing fails, the completed payment/table closure stays committed and the receipt can be retried from history. If server confirmation is missing, the open table remains open and the idempotent payment remains queued for retry. No payment request ID is rotated on an existing pending payment because the helper preserves the saved request ID.
+
+## Changes in this release candidate
+
+- Ported PR #52 session-reliability changes to this release source rather than replacing the POS page wholesale:
+  - 2-minute pre-expiry refresh, single in-flight refresh, rotated access/refresh pair saved together.
+  - Realtime `setAuth` updated after rotation.
+  - pageshow/focus/visibility/online resume and 30-second transient retry.
+  - Preserve saved login on temporary Auth/network failure; sign out only for clearly invalid/revoked refresh token.
+  - Safe one-time retry after explicit pre-write `STAFF_AUTH_REQUIRED` only.
+  - Continue tab-scoped `sessionStorage` and Owner/Admin/Manager/Cashier allowlist.
+- Added early URL guard that strips legacy email/password query params and form POST/native-submit safeguards.
+- Dine-in print/commit ordering corrected as described above.
+- Flame Hour override UI and the established receipt workflow remain present.
+- New regression tests: `tests/pos-session-refresh.test.mjs` and `tests/pos-dinein-completion.test.mjs`.
+- The production release workflow remains unchanged: test, build allowlisted static assets, Wrangler dry-run, then deploy existing `flamechickpos` Worker on merge into this release branch.
+- A new PR/push promotion workflow runs the full POS/catalog/test suite and dry-run without production deployment.
+
+## Scope/safety
+
+- No Supabase deploy, database migration/schema change, production data mutation, staff mutation, order/payment/table/rider action, or payment test has been performed by the code changes.
+- Edge Function `flame-chick-order-api` v20 already contains the Flame Hour override and the current unified POS Dine-in payment sync logic.
+- QZ signer module and secret binding are preserved; the private key was not read/altered.
+- GitHub `main`, Website, Admin and Rider remain untouched.
+- No Supabase Logs Explorer/log-query/log-ingestion surface was accessed.
+
+## Release validation
+
+- Pre-merge promotion CI: pending.
+- Post-merge existing isolated POS release workflow: pending.
+- Final Worker version/deployment ID: pending.
+- User browser acceptance (normal POS login, Flame Hour override, Dine-in completed/table release/history, and background-tab session resume): pending. No synthetic orders/payments to be created by automated release checks.

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
+const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
+
+function sourceBetween(source, startMarker, endMarker) {
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, "expected source section: " + startMarker);
+  return source.slice(start, end);
+}
+
+test("Flame Hour remains visible and Manager/Cashier/Admin/Owner can add it outside scheduled hours in POS", () => {
+  assert.match(html, /function posDealScheduleOverrideAvailable\(deal\)/);
+  assert.match(html, /\['admin','owner','cashier','manager'\]\.includes\(role\)/);
+  assert.match(html, /Outside Flame Hour · POS only/);
+  assert.match(html, /Outside Flame Hour\.<\/strong> This deal is outside its scheduled hours/);
+  assert.match(html, /Website ordering remains time-restricted/);
+  assert.match(pricing, /OUTSIDE_DEAL_HOURS/);
+  assert.match(pricing, /posScheduleOverride/);
+  assert.match(pricing, /staffPosRole/);
+});
+
+test("Dine-in completion syncs and confirms full Production payment before attempting receipt printing", () => {
+  const finalize = sourceBetween(
+    html,
+    "async function finalizeReceiptOrder(order){",
+    "async function printThermalReceipt(order){"
+  );
+  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
+  const dineInBranch = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
+  const dineInEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
+  assert.ok(paymentMarker >= 0 && dineInBranch >= 0 && dineInEnd > dineInBranch);
+  const dineIn = finalize.slice(dineInBranch, dineInEnd);
+  const syncIndex = dineIn.indexOf("await syncPending();");
+  const printIndex = dineIn.indexOf("await printThermalReceipt(latest)");
+  assert.ok(syncIndex >= 0, "Dine-in payment must be submitted to Production");
+  assert.ok(printIndex > syncIndex, "Printer confirmation must not block Production payment sync");
+  assert.match(dineIn, /const paymentConfirmed=latest\.syncStatus==='synced'/);
+  assert.match(dineIn, /latest\.serverStatus\|\|''\)\.toLowerCase\(\)==='completed'/);
+  assert.match(dineIn, /latest\.paymentStatus\|\|''\)\.toLowerCase\(\)==='paid'/);
+  assert.match(dineIn, /Number\(latest\.balanceDue\)===0&&!latest\.pendingPayment/);
+  assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?This table remains open and the payment stays safely queued/);
+  assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
+});
+
+test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
+  const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
+  assert.match(tables, /\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);
+  assert.match(tables, /\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
+});
+
+test("A browser printer failure cannot skip payment synchronization or falsely close an unpaid table", () => {
+  const finalize = sourceBetween(
+    html,
+    "async function finalizeReceiptOrder(order){",
+    "async function printThermalReceipt(order){"
+  );
+  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
+  const branchStart = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
+  const branchEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
+  const branch = finalize.slice(branchStart, branchEnd);
+  assert.ok(branch.indexOf("await syncPending();") < branch.indexOf("if(!paymentConfirmed)"));
+  assert.ok(branch.indexOf("if(!paymentConfirmed)") < branch.indexOf("await printThermalReceipt(latest)"));
+  assert.match(branch, /if\(!paymentConfirmed\)[\s\S]*return false;/);
+});

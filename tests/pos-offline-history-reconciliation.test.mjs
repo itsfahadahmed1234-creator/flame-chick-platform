@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { createRequire } from "node:module";
 
 const pos = fs.readFileSync(new URL("../apps/flame-chick-pos/index.html", import.meta.url), "utf8");
 const api = fs.readFileSync(new URL("../supabase/functions/flame-chick-order-api/index.ts", import.meta.url), "utf8");
@@ -88,4 +89,21 @@ test("history summary refresh reconciles POS rows without replacing newer local 
   assert.match(load, /await reconcileLocalHistoryOrders\(page\.rows\)/);
   assert.match(loadMore, /await reconcileLocalHistoryOrders\(result\.rows\)/);
   assert.match(pos, /pendingPayment\)continue/);
+});
+
+
+test("published-menu Order API fixture includes the required database productKind field", () => {
+  const fixtureRequire = createRequire(import.meta.url);
+  const publishedMenuFixture = fixtureRequire("./fixtures/flame-chick-published-menu-v3-fixture.cjs");
+  const snapshot = publishedMenuFixture.createPublishedMenuSnapshot();
+  assert.ok(snapshot.products.length > 0);
+  assert.ok(snapshot.products.every(product => product.productKind === "STANDARD"));
+});
+
+test("category-driven burger fixture populates the required productKind on every generated burger row", () => {
+  const fixtureRequire = createRequire(import.meta.url);
+  const burgerFixture = fixtureRequire("./fixtures/catalog-v3-fixture.cjs");
+  const snapshot = burgerFixture.createCategoryBurgerSnapshot({ quantity: 3, allowRepeat: true, maxPerChoice: 3 });
+  assert.ok(snapshot.products.length >= 4);
+  assert.ok(snapshot.products.every(product => product.productKind === "BURGER"));
 });
