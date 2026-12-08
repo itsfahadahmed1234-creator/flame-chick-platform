@@ -39,8 +39,8 @@ test("Dine-in completion syncs and confirms full Production payment before attem
   assert.ok(syncIndex >= 0, "Dine-in payment must be submitted to Production");
   assert.ok(printIndex > syncIndex, "Printer confirmation must not block Production payment sync");
   assert.match(dineIn, /const paymentConfirmed=latest\.syncStatus==='synced'/);
-  assert.match(dineIn, /latest\.serverStatus\|\|''\)\)\.toLowerCase\(\)==='completed'/);
-  assert.match(dineIn, /latest\.paymentStatus\|\|''\)\)\.toLowerCase\(\)==='paid'/);
+  assert.match(dineIn, /latest\.serverStatus\|\|''\)\.toLowerCase\(\)==='completed'/);
+  assert.match(dineIn, /latest\.paymentStatus\|\|''\)\.toLowerCase\(\)==='paid'/);
   assert.match(dineIn, /Number\(latest\.balanceDue\)===0&&!latest\.pendingPayment/);
   assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?The table remains open and the payment stays safely queued/);
   assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
