@@ -5,7 +5,7 @@ Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 Production source branch: `cloudflare/admin-production`
 Production source baseline: `f96ef38df949e4d2ab7a6de866819e8ce8573b57`
 Working branch: `feature/restaurant-wide-staff-account-management-2026-12-08`
-Working branch checkpoint before this handoff update: `c4001a4522c4146d542724a212f63782036404b3`
+Latest code/test checkpoint before this handoff refresh: `29e3a4fac0b78f9ec7380a7e8d050161a97a41de`
 Supabase Production project: `adkrxfnawdiljhjaavnj` (Mumbai, Free)
 Admin production URL: https://flamechickadmin.pages.dev/
 
@@ -68,7 +68,7 @@ Files:
 Changes:
 - The existing Staff & Riders workspace now presents a no-email **Add staff** flow.
 - Role choices are limited by the logged-in actor: Admin sees Owner and operational roles; Owner sees operational roles only.
-- The operator must affirm that the intended person was identified in person, the exact email address was authorized for that person, and the setup link will be handed to them privately.
+- The operator must affirm that the intended person was identified in person, can access this exact email account, and will receive the setup link privately.
 - The one-time setup link appears in a short-lived dialog and can be copied. It is cleared when the dialog closes; the Admin app does not save it in localStorage or sessionStorage.
 - Active staff rows show permitted Change role controls. A reason and explicit confirmation are required before a role change.
 - Legacy invitation rows are identified as legacy. The old Confirm existing email UI has been removed from the new workflow.
@@ -83,11 +83,11 @@ File: `supabase/functions/flame-chick-staff-admin/index.ts`
 - New `create_staff` action (and the legacy `invite` action name mapped to it) validates the authenticated actor using the existing list/context RPC.
 - It exact-matches the normalized email against existing Auth users using the existing server-side lookup.
 - It calls Supabase Auth `/auth/v1/admin/generate_link`, not the email-sending invite endpoint.
-- A confirmed existing Auth identity uses a `recovery` action link; a new or unconfirmed identity uses an `invite` action link. Only `email_confirmed_at` is treated as email confirmation; a phone-confirmation timestamp is not enough.
+- A brand-new Auth identity uses an `invite` action link. An already-confirmed Auth identity uses a `recovery` action link. If the exact Auth identity already exists but is not email-confirmed, the recorded Admin/Owner attestation is checked first; only then does the function explicitly set `email_confirm: true` for that exact Auth user and verify the same user's exact email and `email_confirmed_at` by read-back before generating a recovery link. This sends no confirmation email. A phone-confirmation timestamp is not treated as email confirmation, and typing an email address alone never triggers this mutation.
 - The action link is checked for the exact Supabase Auth origin, expected verify path, token, type and configured redirect.
 - The authenticated actor's identity attestation is stored before link issuance, and the existing service-only invitation finalizer links the Auth identity to the pending invitation.
 - A new `change_role` action calls the new public invoker RPC.
-- The old `confirm_existing_email` action now fails closed; it is not available through the new Admin UI.
+- The old standalone `confirm_existing_email` action now fails closed; the only email-confirmation operation is embedded in the new create flow after the identity attestation has been recorded and is verified against the exact Auth user ID/email. It is not available as a separate action in the new Admin UI.
 - Staff Admin responses include `Cache-Control: no-store` and `Pragma: no-cache` to prevent caching a bearer setup link.
 
 Supabase's current Auth documentation describes generated links as a custom/manual link flow rather than the email-sending invitation endpoint:
@@ -147,13 +147,13 @@ The Website/POS/Rider application files were not modified, and no deployment was
 
 The following source checks were run through GitHub Actions on the feature branch:
 
-- **Admin Static Checks:** passed on final code/test checkpoint `c4001a4522c4146d542724a212f63782036404b3`, GitHub Actions run `48017581336`. Node 22 syntax checks passed; **237/237 tests passed**; Admin static asset/invitation wiring passed; POS and Rider inline browser scripts parsed successfully.
-- The first Admin CI attempt exposed one malformed test-file newline; that typo was corrected, the invitation acceptance `sent_at` invariant was restored in the draft migration, a regression assertion was added, and the subsequent full Admin workflow passed.
-- **Edge Function Static Checks:** passed on commit `92e847ed00ca4394212830db3dbb8af40931d848`, GitHub Actions run `48017093165`. Deno checked all configured Edge Functions; the existing synthetic Website Order API checkout tests and RPC/catalog contract tests also passed.
+- **Admin Static Checks:** passed on code/test checkpoint `29e3a4fac0b78f9ec7380a7e8d050161a97a41de`, GitHub Actions run `48018379645` (run #555). Node 22 syntax checks passed; **237/237 tests passed**; Admin static asset/invitation wiring passed; POS and Rider inline browser scripts parsed successfully.
+- **Edge Function Static Checks:** passed on the same checkpoint, GitHub Actions run `48018379570` (run #155). Deno checked all configured Edge Functions; the existing synthetic Website Order API quote/checkout tests and RPC/catalog contract tests also passed.
+- Earlier CI attempts caught and corrected a malformed test-file newline, a stale static assertion, and a TypeScript const reassignment. The latest two workflows above are green after those corrections.
 - The SQL migration itself has not been applied or executed. Do not claim its runtime/transaction behavior has been proven by the static checks.
 - No live account-creation, setup-link consumption, password update, role promotion/demotion or stale-session acceptance test has been performed.
 
-The CI workflows run static tests/type checks only. They do not deploy applications, deploy Edge Functions, or apply database migrations. The final feature branch commit will move forward for documentation-only updates after this tested source checkpoint.
+The CI workflows run static tests/type checks only. They do not deploy applications, deploy Edge Functions, or apply database migrations. The handoff documents are being refreshed after this tested source checkpoint; application/function/SQL source is unchanged after the green runs.
 
 ## 8. Current file-change boundary
 
