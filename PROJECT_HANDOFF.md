@@ -188,3 +188,28 @@ The detailed file list, source architecture, live-state findings, CI status and 
 - Do not merge, apply the migration, deploy the Edge Function, or deploy Admin Pages without explicit user authorization.
 - Do not alter Website, POS or Rider source for this feature unless a concrete dependency is proven and separately approved.
 - **Never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternate Supabase log interface.** No Supabase logs were accessed in this work.
+
+
+## 2026-12-08 — Restaurant-wide Staff Management — PRODUCTION RELEASED
+
+The user explicitly authorized applying the migration and deploying the staff-management feature in the current Production database. This release is complete.
+
+- PR #54 merged to `cloudflare/admin-production` at `043b4f71215c36f8202976825524461fa64fec0d`.
+- Production migration `flame_chick_restaurant_wide_staff_management` applied successfully; Supabase migration ledger version `20261208083716`.
+- Existing Edge Function `flame-chick-staff-admin` deployed as **v26 ACTIVE**, `verify_jwt=true`; all five deployed function source files were read back and matched the merged source.
+- Existing Cloudflare Pages project `flamechickadmin` deployed the exact merge commit as deployment `b55288e0-32fb-45d8-b026-43f0f61cd6ce`; every deployment stage succeeded. Production alias remains https://flamechickadmin.pages.dev. Project root and production branch settings were unchanged.
+- Post-merge Admin Static Checks run `48021421212` (#561) passed; Edge Function Static Checks run `48021422025` (#157) passed.
+- Database post-migration checks confirmed new RPCs exist, only authenticated callers can execute the public wrappers, anon/service_role cannot, and no direct SELECT access was added to private invitation or role tables.
+- Counts after migration: 10 historical invitation rows, 0 open invitations, 4 staff profiles and 4 role rows. No user, invitation, profile, role, order, customer, catalog item, Storage object or secret was created or changed by this release.
+- Website, POS and Rider source and deployments were not touched.
+
+### Next operator step
+The Admin browser tab that was already open still showed the pre-release loaded page and old **Invite team member** dialog. The deployment is current; the tab is simply stale. Hard-refresh https://flamechickadmin.pages.dev/ with **Ctrl+F5**, then reopen Staff & Riders. Do not submit an old/stale invitation dialog.
+
+The new staff-management UI/API is deployed, but no real staff account has been created and no role change has been exercised against a production identity. For the intended Owner, the previously cancelled email already has a confirmed Auth identity but no active profile/role. Do not create a duplicate or automatically grant Owner. An Admin must verify the intended person can access the exact email account in person, attest this in the new UI, and give the private one-time recovery link directly to them. Do not test by creating a disposable production staff identity or order.
+
+Post-migration Supabase security checks still show one Auth warning for leaked-password protection being disabled and 52 informational RLS-enabled/no-policy lint findings; the informational count was the same before and after the migration. No unrelated Auth or RLS settings were changed.
+
+The detailed deployment and migration record is in `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`.
+
+**Absolute logs restriction remains:** never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternative Supabase log interface. Do not modify `main`, rebuild, or deploy Website/POS/Rider for this feature.
