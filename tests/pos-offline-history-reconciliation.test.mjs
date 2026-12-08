@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { createRequire } from "node:module";
 
 const pos = fs.readFileSync(new URL("../apps/flame-chick-pos/index.html", import.meta.url), "utf8");
 const api = fs.readFileSync(new URL("../supabase/functions/flame-chick-order-api/index.ts", import.meta.url), "utf8");
@@ -92,7 +93,6 @@ test("history summary refresh reconciles POS rows without replacing newer local 
 
 
 test("published-menu Order API fixture includes the required database productKind field", () => {
-  const { createRequire } = require("node:module");
   const fixtureRequire = createRequire(import.meta.url);
   const publishedMenuFixture = fixtureRequire("./fixtures/flame-chick-published-menu-v3-fixture.cjs");
   const snapshot = publishedMenuFixture.createPublishedMenuSnapshot();
