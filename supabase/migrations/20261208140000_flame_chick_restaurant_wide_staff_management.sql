@@ -345,7 +345,8 @@ BEGIN
   END IF;
 
   IF NEW.status='accepted' AND (
-       NEW.auth_user_id IS NULL OR NEW.accepted_at IS NULL OR v_auth_confirmed IS NULL
+       NEW.auth_user_id IS NULL OR NEW.sent_at IS NULL OR NEW.accepted_at IS NULL
+       OR v_auth_confirmed IS NULL
        OR OLD.expires_at<=pg_catalog.transaction_timestamp()
   ) THEN
     RAISE EXCEPTION 'STAFF_INVITATION_ACCEPTANCE_NOT_VERIFIED' USING ERRCODE='23514';
