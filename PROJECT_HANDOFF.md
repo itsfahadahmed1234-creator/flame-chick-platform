@@ -5753,3 +5753,11 @@ This section supersedes the previous PR #49 draft / not-deployed status above.
 - Detailed handoff: [docs/handoffs/2026-12-07-pos-session-refresh-reliability.md](docs/handoffs/2026-12-07-pos-session-refresh-reliability.md).
 - Release boundary: not merged or deployed. Existing known-good live POS Worker version 22 is unchanged. Do not merge/deploy until review and controlled browser validation. No Supabase settings, database data, Edge Functions, or secrets changed; no production business actions were performed.
 - Safety: no Supabase Logs Explorer, log-query API, or log-ingestion surface was accessed.
+
+
+### Credential query-string protection — 2026-12-08
+- Found a native form fallback risk: the staff login form had named email/password inputs but no explicit method, so browser HTML behavior defaulted to GET if the JS submit handler failed to intercept it. The normal POS sign-in handler itself uses a JSON POST to Supabase Auth and does not construct a credential-bearing redirect.
+- Added an early page-head guard that removes legacy email/password query parameters case-insensitively from the current address/history entry with history.replaceState; the normal POS route, other query parameters and hash are preserved.
+- The staff login form now explicitly specifies POST and cancels native submit fallback while retaining its existing JS handler and field IDs. Two regression tests cover URL cleanup and the no-GET form contract.
+- CI after the test-selector correction is pending. Do not claim the new tests have passed until verified.
+- Source-only on draft PR #52 / branch fix/pos-session-refresh-2026-12-07; no merge, deployment, Worker upload, Supabase change or business-data action. Live POS Worker v22 remains unchanged. Passwords previously exposed in a URL should be rotated; URL cleanup cannot undo earlier exposure.
