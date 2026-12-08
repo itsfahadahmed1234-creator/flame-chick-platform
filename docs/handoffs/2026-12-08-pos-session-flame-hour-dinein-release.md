@@ -70,7 +70,7 @@ The reported receipt state was traced to an in-flight POS sync race, not to rece
 https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/56
 
 - Continuation branch: `fix/pos-dinein-payment-queue-2026-12-08`
-- PR head at this handoff: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`
+- Latest PR head including handoff updates: `70427ab48691b44ccd182bab1b58da7fb5bf5c75`; application code/test head validated by CI: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`.
 - Payment-only intent does not bump the immutable order revision.
 - The single-flight coordinator waits for follow-up sync passes.
 - Queue deletion now requires exact payment intent acknowledgement (request ID, amount, method) and Production `completed` / `paid` / zero balance.
