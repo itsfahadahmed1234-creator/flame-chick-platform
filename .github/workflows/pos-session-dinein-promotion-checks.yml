@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - fix/pos-session-dinein-release-2026-12-08
+      - fix/pos-dinein-payment-queue-2026-12-08
     paths:
       - "apps/flame-chick-pos/**"
       - "tests/pos-session-refresh.test.mjs"
       - "tests/pos-dinein-completion.test.mjs"
+      - "tests/pos-payment-collection.test.mjs"
       - ".github/workflows/pos-session-dinein-promotion-checks.yml"
   pull_request:
     branches:
@@ -16,6 +18,7 @@ on:
       - "apps/flame-chick-pos/**"
       - "tests/pos-session-refresh.test.mjs"
       - "tests/pos-dinein-completion.test.mjs"
+      - "tests/pos-payment-collection.test.mjs"
       - ".github/workflows/pos-session-dinein-promotion-checks.yml"
 
 permissions:

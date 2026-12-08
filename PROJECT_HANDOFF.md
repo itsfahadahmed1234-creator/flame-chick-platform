@@ -1,3 +1,47 @@
+# CURRENT CONTINUATION — POS DINE-IN PAYMENT QUEUE ACKNOWLEDGEMENT (2026-12-08)
+
+**Status: implementation and automated validation complete in PR #56; not yet merged or deployed.**
+PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/56
+
+- Repository: `itsfahadahmed1234-creator/flame-chick-platform`
+- Base/release branch: `release/pos-rider-delivery-optimization-2026-11-28`
+- Continuation branch: `fix/pos-dinein-payment-queue-2026-12-08`
+- Latest PR head including handoff updates: `70427ab48691b44ccd182bab1b58da7fb5bf5c75`; application code/test head validated by CI: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`.
+- The already-deployed baseline remains Cloudflare POS Worker v25 until PR #56 is merged and the existing release workflow deploys the next version.
+
+## Diagnosis
+
+The Dine-in finalizer correctly refuses to release a table until Production reports `completed`, `paid`, and zero balance. The defect was in how the local POS sync queue handled an overlapping sync:
+
+1. A regular unpaid order sync could already be in flight when the cashier queued payment.
+2. The previous sync re-entry guard returned immediately to later callers rather than waiting for the active pass and a follow-up pass.
+3. Because a payment-only intent must not advance the canonical order revision after a Dine-in check has progressed to Served, the older unpaid acknowledgement could still match the order revision and remove the local queue row even though that request had not included the newer payment intent.
+
+The database's dedicated `collect_payment` RPC is Delivery-only. Dine-in payment remains in the existing unified `flame_chick_sync_pos_order` RPC, which records the payment and completes the order atomically. No database migration or Edge Function change is required for the queue race correction.
+
+## PR #56 correction
+
+- Adds a single-flight POS sync coordinator. Concurrent callers await a second sync pass instead of returning before the active request finishes.
+- Keeps payment-only state separate from `localRevision`, preserving the database's rule that an already-progressed order cannot be edited with a newer order revision.
+- The queue is cleared only when the exact pending payment request ID, amount and method are acknowledged and Production returns `completed`, `paid`, and `balance_due = 0`. An older unpaid acknowledgement leaves the payment and order in the local queue for the follow-up pass.
+- The existing receipt/table safety rule remains: table release and receipt print flow happen only after Production confirms full settlement.
+
+## Validation — completed on current PR head
+
+- Push promotion workflow [run 48032334355](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48032334355): **success**. Full POS regression suite, allowlisted asset build and Wrangler production-bundle dry-run all passed.
+- Pull-request checks on the same code head: POS session/Dine-in promotion, POS offline-history reconciliation, and POS arrival/inbox layout checks all **success**.
+- Regression coverage includes concurrent sync waiting/coalescing, a queued follow-up after transient failure, exact payment-intent acknowledgement, stale unpaid acknowledgement retention, mismatched ID/amount rejection, zero-balance completion requirements and order-revision preservation.
+
+## Scope and next step
+
+- PR #56 is open and targets the existing POS release branch. Do not merge to `main`; do not deploy from the continuation branch.
+- No Production order/payment/table was created or modified. No Supabase migration, schema mutation, Edge Function deployment, staff mutation, Rider/Website/Admin change, or secret change was made.
+- The actual reported browser failure is not yet accepted as resolved until a normal authorised Dine-in transaction confirms the Production completed/paid state, table release and History entry. Do not create artificial orders or payments for this acceptance.
+- Merging PR #56 into the release branch triggers the existing isolated POS production deployment workflow. Perform that only after the user approves the production-impacting merge.
+- The generic browser error does not by itself reveal whether an independent Postgres RPC exception also occurred. Do not use Supabase Logs Explorer, log-query APIs or Log Ingestion to investigate; those surfaces are prohibited. Keep the payment queued and the table open if Production does not confirm full settlement.
+
+---
+
 # 🚫 ABSOLUTE FLAME CHICK RESTRICTION — ZERO SUPABASE LOG QUERIES / ZERO LOG INGESTION ACCESS
 
 **This is an explicit user instruction for every branch, new chat, assistant/agent and Flame Chick task. It overrides any older or narrower logging instructions below.**

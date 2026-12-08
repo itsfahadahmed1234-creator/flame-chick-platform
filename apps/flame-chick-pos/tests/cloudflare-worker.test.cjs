@@ -25,7 +25,7 @@ test('public asset build includes only the approved POS browser assets', () => {
     'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg',
     'catalog-v3-adapter.js','catalog-v3-deal-view.js','catalog-v3.js',
     'index.html','media-url.js','payment-collection.js','qz-printing.js',
-    'qz/digital-certificate.txt','sync-v3.js'
+    'qz/digital-certificate.txt','sync-coordinator.js','sync-v3.js'
   ].sort());
   assert.equal(files.some((file) => file.startsWith('api/') || file.startsWith('tests/')), false);
 });

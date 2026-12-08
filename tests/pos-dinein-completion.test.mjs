@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
+const paymentCollection = readFileSync("apps/flame-chick-pos/payment-collection.js", "utf8");
+const syncCoordinator = readFileSync("apps/flame-chick-pos/sync-coordinator.js", "utf8");
 
 function sourceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -44,6 +46,19 @@ test("Dine-in completion syncs and confirms full Production payment before attem
   assert.match(dineIn, /Number\(latest\.balanceDue\)===0&&!latest\.pendingPayment/);
   assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?This table remains open and the payment stays safely queued/);
   assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
+});
+
+test("payment intents stay separate from order revisions and require their own Production acknowledgement", () => {
+  assert.match(paymentCollection, /pendingPayment:\s*\{/);
+  assert.doesNotMatch(paymentCollection, /localRevision:\s*syncRevision/);
+  assert.match(syncCoordinator, /function paymentIntentAcknowledged\(/);
+  assert.match(syncCoordinator, /function canClearSyncQueue\(/);
+  assert.match(syncCoordinator, /while\s*\(rerunRequested\)/);
+  assert.match(html, /createSyncCoordinator\(\(\)=>syncPendingUnifiedPosOrderPass\(\)\)/);
+  assert.match(html, /paymentIntentAcknowledged\(\s*payload\.payment,latest\.pendingPayment,response\s*\)/);
+  assert.match(html, /if\(window\.FlameChickPosSyncCoordinator\.canClearSyncQueue\(payload,latest,response\)\)/);
+  assert.match(html, /async function syncPendingUnifiedPosOrders\(\)\{return syncPendingCoordinator\.request\(\);\}/);
+  assert.match(html, /<script src="\.\/sync-coordinator\.js"><\/script>/);
 });
 
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {

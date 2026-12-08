@@ -47,6 +47,10 @@
     if (!Number.isFinite(savedAmount) || savedAmount <= 0 || savedAmount !== amount || savedMethod !== method) {
       throw new Error('An existing payment request cannot be reused with different payment details.');
     }
+    // A payment-only intent must not bump localRevision: Production freezes
+    // editable order revisions once a Dine-in check has progressed to Served.
+    // The sync queue independently verifies this exact payment request before
+    // it can discard the local pending-payment record.
     return {
       ...order,
       pendingPayment: {

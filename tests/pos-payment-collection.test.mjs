@@ -4,6 +4,7 @@ import payment from '../apps/flame-chick-pos/payment-collection.js';
 
 const ORDER='99000000-0000-4000-8000-000000000001';
 const REQUEST='aa000000-0000-4000-8000-000000000001';
+const OTHER_REQUEST='bb000000-0000-4000-8000-000000000001';
 
 test('offers exactly COD, Card and Online/bank transfer',()=>{
   assert.deepEqual(payment.METHODS.map(x=>x.label),['COD','Card','Online/bank transfer']);
@@ -35,8 +36,7 @@ test('creates a full-balance idempotent collection request without accepting a p
   }));
 });
 
-
-test('attaches a payment-only request without changing the server order identity or revision',()=>{
+test('a new queued payment preserves the server order revision and identity',()=>{
   const order={localOrderId:'LOCAL-1',syncOrderId:ORDER,localRevision:7,total:599,status:'Open'};
   const next=payment.attachPendingPayment(order,{
     requestId:REQUEST,amount:599,method:'Online',createdAt:'2026-11-27T02:00:00.000Z'
@@ -44,35 +44,25 @@ test('attaches a payment-only request without changing the server order identity
   assert.equal(next.localOrderId,'LOCAL-1');
   assert.equal(next.syncOrderId,ORDER);
   assert.equal(next.localRevision,7);
-  assert.deepEqual(next.pendingPayment,{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'});
-  assert.equal(Object.hasOwn(order,'pendingPayment'),false);
-});
-
-test('retries reuse the existing payment request ID and reject changed amount or method',()=>{
-  const order={syncOrderId:ORDER,localRevision:4,total:599,pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'}};
-  const retry=payment.attachPendingPayment(order,{requestId:'bb000000-0000-4000-8000-000000000001',amount:599,method:'bank'});
-  assert.equal(retry.pendingPayment.requestId,REQUEST);
-  assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:600,method:'bank'}),/different payment details/);
-  assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:599,method:'cash'}),/different payment details/);
-});
-
-
-test('attaches a payment-only request without changing the server order identity or revision',()=>{
-  const order={localOrderId:'LOCAL-1',syncOrderId:ORDER,localRevision:7,total:599,status:'Open'};
-  const next=payment.attachPendingPayment(order,{
-    requestId:REQUEST,amount:599,method:'Online',createdAt:'2026-11-27T02:00:00.000Z'
+  assert.deepEqual(next.pendingPayment,{
+    requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'
   });
-  assert.equal(next.localOrderId,'LOCAL-1');
-  assert.equal(next.syncOrderId,ORDER);
-  assert.equal(next.localRevision,7);
-  assert.deepEqual(next.pendingPayment,{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'});
   assert.equal(Object.hasOwn(order,'pendingPayment'),false);
+  assert.equal(order.localRevision,7);
 });
 
-test('retries reuse the existing payment request ID and reject changed amount or method',()=>{
-  const order={syncOrderId:ORDER,localRevision:4,total:599,pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'}};
-  const retry=payment.attachPendingPayment(order,{requestId:'bb000000-0000-4000-8000-000000000001',amount:599,method:'bank'});
+test('a retry reuses the immutable payment ID and rejects changed amount or method',()=>{
+  const order={
+    syncOrderId:ORDER,localRevision:8,total:599,
+    pendingPayment:{requestId:REQUEST,amount:599,method:'bank',createdAt:'2026-11-27T02:00:00.000Z'}
+  };
+  const retry=payment.attachPendingPayment(order,{
+    requestId:OTHER_REQUEST,amount:599,method:'bank'
+  });
   assert.equal(retry.pendingPayment.requestId,REQUEST);
+  assert.equal(retry.localRevision,8);
+  assert.deepEqual(retry.pendingPayment,order.pendingPayment);
   assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:600,method:'bank'}),/different payment details/);
   assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:599,method:'cash'}),/different payment details/);
 });
+
