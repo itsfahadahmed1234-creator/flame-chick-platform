@@ -56,6 +56,7 @@ function createPublishedMenuSnapshot() {
     });
     return {
       productId,
+      productKind: 'STANDARD',
       categoryId: categoryIds.get(product.categoryKey),
       subcategoryId: null,
       legacyId: null,
