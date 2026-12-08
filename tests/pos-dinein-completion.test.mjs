@@ -6,6 +6,10 @@ const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
 const paymentCollection = readFileSync("apps/flame-chick-pos/payment-collection.js", "utf8");
 const syncCoordinator = readFileSync("apps/flame-chick-pos/sync-coordinator.js", "utf8");
+const syncV3 = readFileSync("apps/flame-chick-pos/sync-v3.js", "utf8");
+const posPricingApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
+const revisionMigration = readFileSync("supabase/migrations/20261208104048_flame_chick_pos_order_revision_insert_v1.sql", "utf8");
+const posSyncSqlTest = readFileSync("supabase/tests/flame_chick_pos_order_sync_v1.sql", "utf8");
 
 function sourceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -59,6 +63,32 @@ test("payment intents stay separate from order revisions and require their own P
   assert.match(html, /if\(window\.FlameChickPosSyncCoordinator\.canClearSyncQueue\(payload,latest,response\)\)/);
   assert.match(html, /async function syncPendingUnifiedPosOrders\(\)\{return syncPendingCoordinator\.request\(\);\}/);
   assert.match(html, /<script src="\.\/sync-coordinator\.js"><\/script>/);
+});
+
+test("initial POS INSERT persists the requested local revision instead of relying on the database default", () => {
+  assert.match(revisionMigration, /request_hash,local_revision,source,fulfillment_type,status/);
+  assert.match(revisionMigration, /v_request_hash,v_revision,'pos',v_fulfillment,'new'/);
+  assert.match(revisionMigration, /FLAME_CHICK_POS_ORDER_REVISION_INSERT_COLUMNS_MISMATCH/);
+  assert.match(revisionMigration, /FLAME_CHICK_POS_ORDER_REVISION_INSERT_VALUES_MISMATCH/);
+  assert.match(posSyncSqlTest, /'request_hash',repeat\('1',64\),'local_revision',2/);
+  assert.match(posSyncSqlTest, /SELECT local_revision FROM public\.orders WHERE local_order_id=dine_local::text\)<>2/);
+});
+
+test("a Served Dine-in full payment is atomic and exact payment retries cannot duplicate ledger or completion history", () => {
+  assert.match(posSyncSqlTest, /A served Dine-in payment is allowed at the same immutable order revision/);
+  assert.match(posSyncSqlTest, /POS_DINE_IN_SERVED_PAYMENT_FAILED/);
+  assert.match(posSyncSqlTest, /POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
+  assert.match(posSyncSqlTest, /payment_collection_completed/);
+  assert.match(posSyncSqlTest, /idempotency_key=dine_payment_request::text/);
+});
+
+test("the POS sync adapter forwards authorised roles to the server-side Flame Hour validator", () => {
+  assert.match(syncV3, /POS_SCHEDULE_OVERRIDE_ROLES/);
+  assert.match(syncV3, /deal\.scheduleAvailable === false/);
+  assert.match(syncV3, /dealLine\(line, dealModel, staffPosRole\)/);
+  assert.match(html, /staffRole:flameChickStaffProfile\.role/);
+  assert.match(posPricingApi, /staffPos:true,staffPosRole:context\.role/);
+  assert.match(posPricingApi, /posScheduleOverride/);
 });
 
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
