@@ -92,6 +92,18 @@ export function getStaffInviteRedirect(role) {
   throw new TypeError("Unsupported staff invitation role.");
 }
 
+/** Route every private one-time setup link through the existing acceptance flow.
+ * Role activation is completed by the Staff Admin command before the person enters
+ * the role-specific portal. This keeps the Rider app unchanged.
+ */
+export function getStaffSetupRedirect(role) {
+  const normalized = typeof role === "string" ? role.trim().toLowerCase() : "";
+  if (!["owner", "manager", "cashier", "rider"].includes(normalized)) {
+    throw new TypeError("Unsupported staff setup role.");
+  }
+  return ADMIN_INVITATION_REDIRECT;
+}
+
 /** Only the exact Cloudflare role-specific callback URLs may receive Auth tokens. */
 export function isSafeInviteRedirect(value, allowedOrigins) {
   if (typeof value !== "string" || value.trim() === "") return false;

@@ -11,6 +11,7 @@ import {
   ADMIN_INVITATION_REDIRECT,
   RIDER_INVITATION_REDIRECT,
   getStaffInviteRedirect,
+  getStaffSetupRedirect,
   PRODUCTION_STAFF_ADMIN_ORIGIN,
   PREVIEW_STAFF_ADMIN_ORIGINS,
   staffCorsHeaders
@@ -209,6 +210,17 @@ test("staff invitations route Riders to Cloudflare Rider and other staff to Clou
   assert.equal(isSafeInviteRedirect(RIDER_INVITATION_REDIRECT, configured), true);
   assert.equal(isSafeInviteRedirect(ADMIN_INVITATION_REDIRECT, configured), true);
   assert.equal(isSafeInviteRedirect(PRODUCTION_STAFF_ADMIN_ORIGIN + "/accept-invitation.html", configured), false);
+});
+
+test("new private setup links use the shared Admin acceptance page for every role", () => {
+  const configured = parseStaffAdminOrigins("");
+  for (const role of ["owner", "manager", "cashier", "rider"]) {
+    const redirect = getStaffSetupRedirect(role);
+    assert.equal(redirect, ADMIN_INVITATION_REDIRECT, role);
+    assert.equal(isSafeInviteRedirect(redirect, configured), true, role);
+  }
+  assert.throws(() => getStaffSetupRedirect("admin"), /Unsupported staff setup role/);
+  assert.throws(() => getStaffSetupRedirect("unknown"), /Unsupported staff setup role/);
 });
 
 test("Rider Cloudflare origin is included in exact CORS allowlist", () => {

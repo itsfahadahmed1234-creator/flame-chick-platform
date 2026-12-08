@@ -132,12 +132,12 @@
       </section>
 
       <section class="page" id="page-staff" hidden>
-        <div class="page-intro"><div><h2>Staff & riders</h2><p class="muted">Invite the team and choose their role. Branch-based roles are automatically assigned to Main.</p></div><button class="btn btn-primary" id="inviteStaffButton">＋ Add team member</button></div>
+        <div class="page-intro"><div><h2>Staff & riders</h2><p class="muted">Create staff access and manage roles. No invitation emails are sent; setup links are handed to staff privately.</p></div><button class="btn btn-primary" id="inviteStaffButton">＋ Add staff</button></div>
         <div id="staffPageNote" class="data-note">Loading secured staff records…</div>
         <div class="surface"><div class="surface-head"><div><h3>Staff roles</h3><p class="muted">Admin and Owner are restaurant-wide. Manager, Cashier and Rider are assigned to Main automatically. Deactivation preserves accounts and order history.</p></div></div>
           <div class="table-wrap"><table><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>BRANCH SCOPE</th><th>ACCOUNT / ROLE STATUS</th><th></th></tr></thead><tbody id="staffTable"><tr><td colspan="5" class="empty-cell">Loading staff…</td></tr></tbody></table></div>
         </div>
-        <div class="surface staff-invitation-surface"><div class="surface-head"><div><h3>Invitations</h3><p class="muted">Retry Finalize only completes an invitation when its Auth account already exists. If a failed invite has no linked Auth user, cancel it and create a new invitation after verifying the email address.</p></div></div>
+        <div class="surface staff-invitation-surface"><div class="surface-head"><div><h3>Staff setup requests</h3><p class="muted">A setup link is shown once when created. Give it only to the named staff member through a private channel. Cancel and recreate a request if the link is lost.</p></div></div>
           <div class="table-wrap"><table><thead><tr><th>INVITEE</th><th>ROLE</th><th>BRANCH SCOPE</th><th>STATUS</th><th></th></tr></thead><tbody id="staffInvitations"><tr><td colspan="5" class="empty-cell">No invitations loaded.</td></tr></tbody></table></div>
         </div>
         <div class="staff-audit-wrap"><div class="section-head"><div><h3>Recent staff activity</h3><p class="muted">Role assignments, deactivations and invitation actions.</p></div></div><div id="staffAudit" class="staff-audit-list"><div class="empty-state">No staff activity loaded.</div></div></div>
@@ -156,18 +156,36 @@
   </dialog>
   <dialog id="staffDialog" class="editor-dialog staff-dialog">
     <form id="staffForm" method="dialog">
-      <div class="dialog-head"><div><span class="eyebrow">TEAM ACCESS</span><h2 id="staffDialogTitle">Invite team member</h2></div><button type="button" class="close-btn" id="staffDialogClose" aria-label="Close">×</button></div>
+      <div class="dialog-head"><div><span class="eyebrow">TEAM ACCESS</span><h2 id="staffDialogTitle">Add staff member</h2></div><button type="button" class="close-btn" id="staffDialogClose" aria-label="Close">×</button></div>
       <div class="dialog-body"><div class="form-grid">
         <label>Display name<input id="staffFullName" name="display_name" required maxlength="120"></label>
         <label>Work email<input id="staffEmail" name="email" type="email" required maxlength="254"></label>
         <label>Phone (optional)<input id="staffPhone" name="phone" type="tel" maxlength="32"></label>
-        <label>Role<select id="staffRoleSelect" name="role_key" required><option value="cashier">Cashier</option><option value="rider">Rider</option><option value="manager">Manager</option><option value="admin">Admin</option><option value="owner">Owner</option></select></label>
+        <label>Role<select id="staffRoleSelect" name="role_key" required><option value="cashier">Cashier</option><option value="rider">Rider</option><option value="manager">Manager</option><option value="owner">Owner</option></select></label>
         <div class="full-field staff-branch-note" id="staffBranchField"><strong id="staffBranchLabel">Branch scope: Main (automatic)</strong><small class="subtle-line" id="staffBranchHint">Main branch is assigned automatically. No branch selection is needed.</small></div>
       </div>
-      <p class="data-note">The secured Staff Admin service sends invitations. The invited person must open <a href="accept-invitation.html" target="_blank" rel="noopener">the invitation acceptance page</a> and sign in with the exact invited email. Admin and Owner receive restaurant-wide access. Manager, Cashier and Rider are assigned to Main automatically.</p>
+      <p class="data-note">No email is sent. After verifying the intended person's identity in person, issue the one-time setup link and give it to that person privately. They open <a href="accept-invitation.html" target="_blank" rel="noopener">the secure staff setup page</a> and choose their own password. Admin and Owner are restaurant-wide; Manager, Cashier and Rider are assigned to Main automatically.</p>
+        <label class="full-field check-row" style="margin-top:10px"><input id="staffIdentityAttestation" type="checkbox" required><span>I have verified this person's identity in person, confirmed they can access this exact email account, and will hand the setup link directly to them.</span></label>
       <div id="staffFormError" class="error-text" role="alert"></div></div>
-      <div class="dialog-actions"><button type="button" class="btn btn-outline" id="staffDialogCancel">Cancel</button><button type="submit" class="btn btn-primary" id="staffDialogSave">Send invitation</button></div>
+      <div class="dialog-actions"><button type="button" class="btn btn-outline" id="staffDialogCancel">Cancel</button><button type="submit" class="btn btn-primary" id="staffDialogSave">Create setup link</button></div>
     </form>
+  </dialog>
+
+  <dialog id="staffSetupDialog" class="editor-dialog staff-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">PRIVATE ACCOUNT SETUP</span><h2>One-time setup link ready</h2></div><button type="button" class="close-btn" id="staffSetupClose" aria-label="Close">×</button></div>
+    <div class="dialog-body">
+      <p class="data-note">No email was sent. Give this link only to the named staff member through a private channel. The link is a bearer credential: anyone who receives it may be able to activate this account.</p>
+      <p id="staffSetupIdentity" class="order-name"></p>
+      <label class="full-field">Private setup link
+        <input id="staffSetupLink" type="url" readonly autocomplete="off" spellcheck="false">
+      </label>
+      <p class="subtle-line">The link is not stored in the browser or staff history. Close this window after securely handing it to the intended person.</p>
+      <p id="staffSetupCopyStatus" class="muted" role="status"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-outline" id="staffSetupCloseSecondary">Close and clear link</button>
+      <button type="button" class="btn btn-primary" id="staffSetupCopyButton">Copy private link</button>
+    </div>
   </dialog>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
   <script src="config.js"></script>

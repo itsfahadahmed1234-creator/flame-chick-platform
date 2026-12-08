@@ -183,7 +183,7 @@
       : "Your staff access is now active.";
     $("successMessage").textContent = result.idempotent
       ? "This invitation was already accepted. Your existing access remains active."
-      : "Your invitation has been accepted and your assigned role is now active.";
+      : "Your staff access is active. You can now sign in to the portal assigned to your role.";
     session = null;
     currentUser = null;
     $("newPassword").value = "";
@@ -216,7 +216,7 @@
       await ensureFreshSession();
       const user = await getAuthenticatedUser();
       if (!emailIsConfirmed(user)) {
-        throw new Error("The invitation email has not been confirmed. Please use the latest invitation link.");
+        throw new Error("This staff setup link has not confirmed the email address. Ask an Admin or Owner for a new private setup link.");
       }
       await authRequest("user", "PUT", { password }, session.access_token);
       passwordWasSet = true;
@@ -288,17 +288,17 @@
       ensureConfigured();
       const auth = readAuthRedirect();
       if (auth.error || auth.error_code) {
-        const message = auth.error_description || auth.error_code || auth.error || "The invitation link could not be verified.";
+        const message = auth.error_description || auth.error_code || auth.error || "The staff setup link could not be verified.";
         show("signinState");
         showError("signinError", message + " If you already have a confirmed Flame Chick account, sign in below to accept the recorded invitation.");
         return;
       }
 
-      if (auth.access_token && auth.refresh_token && auth.type === "invite") {
+      if (auth.access_token && auth.refresh_token && ["invite","recovery"].includes(auth.type)) {
         session = normalizeSession(auth);
         const user = await getAuthenticatedUser();
         if (!emailIsConfirmed(user)) {
-          throw new Error("The invitation link did not confirm this email address. Please ask an Admin or Owner to issue a fresh invitation.");
+          throw new Error("The setup link did not confirm this email address. Please ask an Admin or Owner to issue a new private setup link.");
         }
         $("inviteEmail").textContent = String(user.email || "");
         show("inviteState");

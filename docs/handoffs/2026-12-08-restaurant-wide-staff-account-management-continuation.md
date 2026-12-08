@@ -1,165 +1,202 @@
 # Flame Chick — Restaurant-wide staff account management continuation
 
-Date: 2026-12-08
+Updated: 2026-12-08
 Repository: `itsfahadahmed1234-creator/flame-chick-platform`
-Production Admin branch: `cloudflare/admin-production`
-Current Admin source baseline: PR #51 merge `127edc458b60b9dce46086e6e69b7acbc94088ae`
-Branch tip before this documentation checkpoint: `3c4fba46f3a156de1c09fb4f32e0b0470de13aa6`
+Production source branch: `cloudflare/admin-production`
+Production source baseline: `f96ef38df949e4d2ab7a6de866819e8ce8573b57`
+Working branch: `feature/restaurant-wide-staff-account-management-2026-12-08`
+Latest code/test checkpoint before this handoff refresh: `29e3a4fac0b78f9ec7380a7e8d050161a97a41de`
 Supabase Production project: `adkrxfnawdiljhjaavnj` (Mumbai, Free)
 Admin production URL: https://flamechickadmin.pages.dev/
 
-## 1. Exact point to resume from
+## 1. Current checkpoint and scope
 
-The user has approved the **goal and high-level direction** for a restaurant-wide staff account-management system. They have **not** approved or requested implementation to begin blindly. The next session must resume at the **read-only source audit and implementation design step**, then implement by extending the existing Staff & Riders feature.
+The user approved the staff-account architecture and instructed the work to proceed carefully without affecting the other applications. Implementation has begun only on the isolated feature branch above.
 
-The user explicitly cancelled the previous Owner invitation. Treat that invitation as cancelled. Do not ask the intended Owner to accept it, recreate it, or continue the old existing-password acceptance procedure.
+**This is source work only. It is not merged, deployed, or applied to Production.**
+- No production migration has been applied.
+- No Edge Function has been deployed or replaced.
+- No Admin, Website, POS or Rider deployment has been triggered.
+- No Auth user, invitation, profile, role, order, customer, catalog row, Storage object, secret or project setting has been modified.
+- The new account-creation flow has not been used against a real staff member.
+- The two preserved identities remain untouched.
+- No test staff identity or test order has been created.
 
-No new Owner account has been created through the proposed new flow. Do not assume that cancelling the invitation also deleted an Auth user or removed any historical invitation row. Before any future account creation, inspect the exact email's Auth identity and related pending/cancelled invitation state through safe, authorized server-side means. Reuse or safely resolve an existing identity; never create a duplicate or delete an account merely to clear an invitation.
+The feature branch was created from the exact audited `cloudflare/admin-production` source SHA above. `main` was not modified. Do not merge this branch or deploy it until the user has reviewed the changes and explicitly approves the production release.
 
-**Do not rebuild any application.** Extend:
-- the existing static Admin app at `apps/flame-chick-admin`;
-- the existing Staff & Riders screen and its existing role/account UI;
-- the existing JWT-protected Supabase Edge Function `flame-chick-staff-admin`;
-- the existing private invitation, staff-role, branch-assignment and audit/RPC model, after inspecting its real current schema and contracts.
+## 2. Critical log restriction
 
-Do not create a new Admin app, authentication service, parallel staff database, or separate Edge Function unless a source-level finding demonstrates that the existing design cannot support the requirement and the user approves that change.
+The user explicitly prohibits Supabase log queries. **Never access Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains, or any alternative Supabase log interface.** This restriction is absolute. No Supabase logs have been accessed during this work.
 
-## 2. User's actual objective
+All Production inspection was limited to read-only database schema/function metadata, staff/Auth identity metadata and migration history. GitHub Actions checks were used for source validation; those are not Supabase logs.
 
-The objective is **very easy staff administration with tight backend security**:
+## 3. Read-only Production identity check
 
-- The Admin (the user) must be able to create an Owner and create/manage operational roles.
-- An Owner must be able to create staff and promote/demote Riders, Cashiers and Managers without a long invitation or SMTP process.
-- No automatic invitation, confirmation, or password-reset email should be required.
-- Staff should have a quick, understandable first-login/account-activation experience.
-- Staff credentials must remain private; the Admin/Owner should not need to know or store staff passwords.
-- The same restaurant staff identity/role model must serve the existing Flame Chick apps. Do not create app-specific duplicate identities.
-- The experience should be a short email + role selection, with optional existing branch assignment where the current role model requires it. Technical Auth, token, and database steps remain invisible to the operator.
+The following state was checked before implementation, and no changes were made:
 
-## 3. Agreed role authority matrix
+| Identity | Auth state | Staff profile | Active role |
+|---|---|---|---|
+| Preserved Admin `itsfahadahmed1234@gmail.com` | Confirmed, not deleted, non-anonymous | Active | Restaurant-wide Admin |
+| Preserved Rider `befahad1234@gmail.com` | Confirmed, not deleted, non-anonymous | Active | Rider on Main |
+| Previously invited Owner email `hanzlaawanx@gmail.com` | Existing confirmed Auth identity, not deleted, non-anonymous | No active profile | No active role |
 
-| Actor | May create / assign / promote | Must not be allowed |
-|---|---|---|
-| Admin | Owner, Manager, Cashier, Rider; may manage existing staff roles and account status | Do not introduce another Admin role or elevate a second Admin unless the user explicitly approves that separate high-privilege action |
-| Owner | Manager, Cashier, Rider; may promote/demote among these three operational roles | Cannot create/promote/demote Admin or Owner; cannot grant self higher authority |
-| Manager | No staff account administration | Cannot manage roles or create staff accounts |
-| Cashier | No staff account administration | Cannot manage roles or create staff accounts |
-| Rider | No staff account administration | Cannot manage roles or create staff accounts |
+Two prior invitations for the Owner email exist and both are `cancelled`, with no linked Auth user. The Auth identity itself still exists. Do not create a duplicate Auth user and do not assume that cancelling an invitation deletes its Auth identity. A future approved Owner creation should reuse the exact existing Auth identity through the new recovery-link path after an Admin performs the new identity attestation. No role has been granted to it.
 
-Owner may promote a Rider or Cashier to Manager, promote/demote among all three operational roles, and create a new operational staff identity. The backend must enforce the same matrix even if a client crafts a request manually.
+## 4. Approved authority matrix
 
-Preserve current restaurant/branch scoping. Do not silently turn branch-scoped operational roles into unrestricted restaurant-wide roles. Inspect the current branch-assignment rules and carry them through the new create/promote workflow.
+| Actor | Allowed staff actions |
+|---|---|
+| Admin | Create Owner, Manager, Cashier and Rider; change/deactivate existing Owner and operational roles |
+| Owner | Create Manager, Cashier and Rider; promote/demote only among Manager, Cashier and Rider |
+| Manager, Cashier, Rider | No staff account or role administration |
 
-## 4. Intended operator workflow
+No new Admin can be created through this workflow. No user can change their own role. Owners cannot create, promote, demote, or deactivate an Admin or Owner. The matrix is enforced in database triggers/RPCs and also reflected in the UI; hiding controls is not the security boundary.
 
-### Create staff
-1. Admin or Owner opens the existing **Staff & Riders** screen.
-2. Selects **Add staff**, enters the email, and chooses a role from only the roles that actor is permitted to assign.
-3. Supplies only required existing fields (for example display name or branch assignment if the current schema requires them).
-4. Confirms the action.
-5. The existing Staff Admin Edge Function validates the actor, role boundary, email/account state, branch scope and idempotency; then creates/reuses the Auth identity and records the pending staff assignment.
-6. No email is sent. The panel provides a secure, one-time account-setup handoff for the staff member through the approved out-of-band process. Staff sets their own password privately.
-7. Staff completes activation; only then is the role active.
+Manager, Cashier and Rider remain scoped to the existing Main branch. Admin and Owner remain restaurant-wide. Existing Rider profile provisioning, online/offline controls and unresolved-delivery checks are retained.
 
-### Promote or change role
-1. Admin or Owner opens the existing staff row and chooses **Change role**.
-2. The UI shows only roles that actor may grant.
-3. Backend verifies the actor's current trusted role and the target's current status/role, applies the permitted change, and writes an audit record.
-4. The change takes effect through server-side role checks, not stale client metadata or a user-editable JWT claim.
+## 5. Changes currently on the feature branch
 
-### Disable or restore access
-Prefer the existing audited deactivation/reactivation model if source review confirms it. Do not delete Auth users or historical staff/order/audit references as a shortcut. A role removal or deactivation must prevent further privileged actions even when the person still has a previously issued browser session. Verify session/token handling before deciding whether explicit session revocation is also required.
+### Existing Admin application
 
-## 5. No-email account setup — design requirements, not yet implemented
+Files:
+- `apps/flame-chick-admin/index.html`
+- `apps/flame-chick-admin/app.js`
+- `apps/flame-chick-admin/styles.css`
+- `apps/flame-chick-admin/accept-invitation.html`
+- `apps/flame-chick-admin/accept-invitation.js`
 
-Supabase Admin APIs provide server-side account creation and link generation without requiring the browser to possess a service-role key. Supabase documents:
-- `auth.admin.createUser()`: https://supabase.com/docs/reference/javascript/auth-admin-createuser
-- `auth.admin.generateLink()`: https://supabase.com/docs/reference/javascript/auth-admin-generatelink
+Changes:
+- The existing Staff & Riders workspace now presents a no-email **Add staff** flow.
+- Role choices are limited by the logged-in actor: Admin sees Owner and operational roles; Owner sees operational roles only.
+- The operator must affirm that the intended person was identified in person, can access this exact email account, and will receive the setup link privately.
+- The one-time setup link appears in a short-lived dialog and can be copied. It is cleared when the dialog closes; the Admin app does not save it in localStorage or sessionStorage.
+- Active staff rows show permitted Change role controls. A reason and explicit confirmation are required before a role change.
+- Legacy invitation rows are identified as legacy. The old Confirm existing email UI has been removed from the new workflow.
+- The existing acceptance page now accepts both `invite` and `recovery` callbacks, strips the token fragment from the URL, allows the user to set their own password (minimum 12 characters), and then calls the existing authenticated `accept_invitation` action.
+- Every staff role uses the existing Admin acceptance page. The Rider portal itself was not changed; after activation, Riders use the existing Rider portal as before.
 
-Use the existing server-only Supabase Auth Admin client inside `flame-chick-staff-admin`. Never expose the service-role/secret key in the Admin browser, local storage, client bundle, or responses.
+### Existing Staff Admin Edge Function
 
-A generated setup/recovery link may be the basis for the no-email bootstrap, but the exact supported sequence must be verified against the current Supabase Auth version and current app acceptance code before implementation. Specifically establish:
-- how a brand-new Auth identity is created without sending an email;
-- how a one-time, expiring setup link is generated for that identity without dispatching email;
-- how the existing `accept-invitation.html` or a carefully extended activation page safely consumes the link, removes token material from the URL, lets the staff member set their own password, and activates the correct pending staff assignment;
-- how an existing Auth identity is handled without duplicate creation or account takeover;
-- what happens when a setup link expires, is replayed, is used for a different email, or is issued by an actor who is later deactivated.
+File: `supabase/functions/flame-chick-staff-admin/index.ts`
 
-**Email ownership is a separate security decision.** Typing an email into Admin does not prove that the staff member controls that mailbox. Do not silently set `email_confirm: true` merely because an Admin/Owner entered an address. Do not disable global Supabase email-confirmation protections as a shortcut. Before implementation, define and document the approved restaurant identity-verification procedure for this no-email environment (for example a supervised in-person mailbox/control check), how it is attested by the authorized actor, and how that attestation is audited. The UI must state what is being attested. A setup link is a bearer secret and must be delivered only through a trusted private channel.
+- Reuses the existing JWT-protected Staff Admin function and its server-only Auth Admin secret.
+- New `create_staff` action (and the legacy `invite` action name mapped to it) validates the authenticated actor using the existing list/context RPC.
+- It exact-matches the normalized email against existing Auth users using the existing server-side lookup.
+- It calls Supabase Auth `/auth/v1/admin/generate_link`, not the email-sending invite endpoint.
+- A brand-new Auth identity uses an `invite` action link. An already-confirmed Auth identity uses a `recovery` action link. If the exact Auth identity already exists but is not email-confirmed, the recorded Admin/Owner attestation is checked first; only then does the function explicitly set `email_confirm: true` for that exact Auth user and verify the same user's exact email and `email_confirmed_at` by read-back before generating a recovery link. This sends no confirmation email. A phone-confirmation timestamp is not treated as email confirmation, and typing an email address alone never triggers this mutation.
+- The action link is checked for the exact Supabase Auth origin, expected verify path, token, type and configured redirect.
+- The authenticated actor's identity attestation is stored before link issuance, and the existing service-only invitation finalizer links the Auth identity to the pending invitation.
+- A new `change_role` action calls the new public invoker RPC.
+- The old standalone `confirm_existing_email` action now fails closed; the only email-confirmation operation is embedded in the new create flow after the identity attestation has been recorded and is verified against the exact Auth user ID/email. It is not available as a separate action in the new Admin UI.
+- Staff Admin responses include `Cache-Control: no-store` and `Pragma: no-cache` to prevent caching a bearer setup link.
 
-Do not expose passwords, raw Auth tokens, or full setup/recovery links in logs, database audit payloads, analytics, or persistent browser storage. If the approved design requires displaying a generated link, show/copy it only through the intended short-lived operator flow and do not persist the raw token.
+Supabase's current Auth documentation describes generated links as a custom/manual link flow rather than the email-sending invitation endpoint:
+- https://supabase.com/docs/reference/javascript/auth-admin-generatelink
+- https://supabase.com/docs/reference/rest/v1/generatelink
 
-## 6. Tight security requirements
+### Origin policy
 
-- Every account/role action goes through the existing `verify_jwt=true` Staff Admin Edge Function.
-- Derive the actor from the validated bearer JWT and trusted server/database state. Never trust a client-supplied actor ID, actor role, target Auth ID, or permission flag.
-- Enforce the Admin/Owner authority matrix server-side on every request, not only by hiding UI controls.
-- Use a finite action allow-list and strict input validation. Reject unknown fields and roles.
-- Normalize and exact-match emails consistently; handle duplicate/case-variant requests idempotently.
-- Check the existing Auth identity and all relevant invitation/staff states before create/reuse. Fail closed on ambiguity.
-- Preserve private-schema access boundaries and existing RPC authorization. Do not add direct browser CRUD to staff/role tables.
-- Preserve branch restrictions and prevent self-promotion, Owner-to-Admin elevation, or Owner-to-Owner creation.
-- Record who created a staff record, who changed a role, previous/new role, target identity, reason where required, and timestamps. Do not record passwords or secrets.
-- Ensure deactivation/role changes are enforced by fresh trusted server-side checks for sensitive operations; investigate and test session revocation where applicable.
-- Use idempotency to protect against double-clicks, browser retries and network timeouts.
-- Apply sensible per-actor limits and safe error messages that do not disclose whether arbitrary email addresses have Auth accounts to unauthorized callers.
-- Keep origin/CORS allow-lists exact and keep `verify_jwt=true`.
-- Preserve the existing Admin and Rider accounts. Do not delete, recreate, or alter their credentials.
-- Do not create test staff identities or production test orders without explicit authorization.
+File: `supabase/functions/flame-chick-staff-admin/origin-policy.mjs`
 
-## 7. Existing released baseline — reuse, do not rebuild
+- Adds `getStaffSetupRedirect()` for the allowed staff roles.
+- All new setup links route to the existing Admin acceptance page, which is the only current page that verifies the invitation and calls the activation RPC.
+- Existing exact-origin CORS policy remains unchanged. No broader wildcard or new production origin was added.
 
-PR #51: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/51
+### Additive database migration (not applied)
 
-- Squash merge to `cloudflare/admin-production`: `127edc458b60b9dce46086e6e69b7acbc94088ae`.
-- Admin static checks and Edge Function static checks passed after merge (workflow runs #547 and #152 respectively).
-- Production Supabase Edge Function `flame-chick-staff-admin`: version 25, ACTIVE, `verify_jwt=true`.
-- Existing PR #51 implementation performs exact-email Auth lookup server-side, has a pending-invitation flow for an existing Auth identity, and includes the narrowly scoped `confirm_existing_email` action with explicit acknowledgement and Auth read-back.
-- Production Admin Pages deployed the PR #51 merge commit successfully. Deployment ID: `dca53ec7-4432-40b0-96cf-fe6b1b126290`; production deploy stage: success. Canonical URL: https://flamechickadmin.pages.dev.
-- Production Admin origin remains https://flamechickadmin.pages.dev/.
-- No SMTP settings were changed by PR #51. No new Owner was provisioned by that deployment.
+File: `supabase/migrations/20261208140000_flame_chick_restaurant_wide_staff_management.sql`
 
-The PR #51 flow is the current released source baseline, not the desired end-state account UX. Reuse its secure server-side Auth Admin access, actor validation, exact-match checks, finite action allow-list, invitation acceptance contract, CORS and UI structure. Determine what can be extended and what legacy invite actions should be retired only after source review. Do not remove the existing path until replacement tests prove the new flow works.
+The migration:
+- Adds the one-time identity attestation actor/timestamp columns to the existing private invitation records.
+- Extends the existing staff-role trigger with the Admin/Owner role hierarchy and protects the Admin role from deactivation.
+- Extends the invitation trigger with the same hierarchy and one-time, immutable attestation rules.
+- Preserves invitation identity immutability, exact Auth-email matching, send/accept/failure metadata requirements, valid status transitions, expiry checks, cancellation authorization and hard-delete prevention.
+- Preserves the requirement for `sent_at` before an invitation can be accepted.
+- Adds a private attestation RPC and a public `SECURITY INVOKER` wrapper.
+- Adds an atomic, idempotent role-change RPC and public invoker wrapper. It deactivates the prior role and creates the new role in one transaction, using existing triggers for audit.
+- Resolves operational staff to Main, reuses the current Rider profile provisioning helper and prevents Rider role changes while unresolved active delivery work exists.
+- Patches the existing private staff command's acceptance branch to reactivate a previously inactive profile only when the Auth identity is still live.
+- Extends the existing invitation list projection with the attestation fields.
+- Checks that function wrappers have the intended ownership/security/search path and that no direct table SELECT access is added for anon, authenticated or service_role.
 
-## 8. Exact next work — start here in the next session
+Important implementation safeguards:
+- The role change uses row locks, request IDs and reason-bound replay checks.
+- A role-change transaction rolls back all changes if the new role or Rider profile cannot be safely provisioned.
+- The existing append-only staff role audit remains the audit mechanism for activation/deactivation. A role change appears as the paired deactivation and activation events with the same request ID/reason.
+- The new invitation attestation fields record who attested and when; they are not a password/token field.
+- The migration has **not** been run against Production. Static source review is not equivalent to executing it on a disposable database. A SQL parse/behavioral validation remains a release gate.
 
-**Do not start with implementation or a rebuild. Start with a read-only source audit.**
+## 6. Other application impact assessment
 
-1. Confirm `cloudflare/admin-production` current head and inspect the files at that exact commit. Do not use `main`.
-2. Read the existing Staff & Riders UI, role selection/promotion/deactivation handlers, `accept-invitation.html` and its JavaScript, and all relevant static tests.
-3. Read the complete `flame-chick-staff-admin` source bundle and identify the current actions for list, invite/create, cancel, retry/finalize, `confirm_existing_email`, accept, role changes and audit. Inspect exact server/client payload contracts.
-4. Inspect the current private schema, migrations and RPC implementations that govern staff invitations, role rows, restaurant and branch assignments, role lookup and audit. Use read-only schema/source inspection; do not modify production data or migrations.
-5. Map the existing account lifecycle and write a compact old-flow → proposed-flow diagram. Identify the smallest additive change to the existing function/UI. Resolve the email ownership attestation and no-email setup-link mechanics against current Supabase Auth behavior.
-6. Propose the exact action contract, permission matrix, state transitions, failure recovery, UI text and test plan before changing code.
-7. Only after the user approves that plan, create a fresh isolated implementation branch from the current `cloudflare/admin-production` head. Keep all edits limited to the existing Admin app, existing Staff Admin function and strictly necessary tests/migrations. Do not rebuild.
-8. Run static and mocked security tests first. Do not create Auth users, send email, alter a real staff role, apply production migrations, deploy the Edge Function, or deploy Admin Pages until explicitly authorized and reviewed.
+No source file under Website, POS or Rider was changed. The final source comparison against `cloudflare/admin-production` found 14 changed paths, limited to:
+- Admin application files;
+- the existing Staff Admin function and its origin-policy helper;
+- one new additive staff migration;
+- staff acceptance/role/origin tests;
+- two CI workflow branch allowlists; and
+- these handoff documents.
 
-### Minimum test matrix before release
+Read-only consumer review found:
+- POS order mutations use current database staff-role authorization.
+- Rider offer responses and delivery mutations check the live Rider role/profile through database functions; the Rider API's short-lived dispatch-read cache does not authorize those protected mutations.
+- The new role-change transaction disables the existing Rider profile and sets its availability/offers offline when a Rider is changed to a different role, and it rejects changes that would strand unresolved active deliveries.
 
-- Admin creates Owner and each operational role.
-- Owner creates Manager, Cashier and Rider.
-- Owner promotes Rider/Cashier to Manager and changes roles among the three operational roles.
-- Owner cannot create/promote Admin or Owner; Owner cannot self-promote.
-- Manager/Cashier/Rider cannot call any staff-management action.
-- Client-supplied actor role, actor ID and forged target IDs are ignored/rejected.
-- Duplicate email, case normalization, repeated request/idempotency and existing Auth identity.
-- Cancelled invitation and existing pending invitation recovery do not produce duplicate users/invitations.
-- Correct setup link, wrong identity, expiry, replay, revoked/deactivated inviter, and activation retry.
-- Email confirmation state follows the explicit approved verification procedure and is never silently inferred from a text field.
-- Role change/deactivation blocks subsequent privileged actions from an already-open/stale session.
-- No email dispatch, no service-role key exposure, no token/password persistence, exact CORS/origin behavior.
-- Existing Admin login, Rider login, POS and Rider app behavior remain unchanged.
+The Website/POS/Rider application files were not modified, and no deployment was triggered. Admin and Staff Admin are still the only application/function source components intended to change for this feature.
 
-## 9. Non-negotiable project guardrails
+## 7. Test status
 
-- Modify existing apps; do not rebuild them.
-- Do not modify `main`. Use isolated branches and reviewed changes.
-- No staging Supabase project, paid upgrade, new email provider or unnecessary Edge Function.
-- Never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternative log-query interface.
-- No production Auth user creation/deletion, invitation creation, role changes, migrations, secrets changes, catalog/order changes or deployment until explicitly approved.
-- No service-role/secret key in browser code.
-- Keep the production Admin site and the current Admin/Rider identities intact.
+The following source checks were run through GitHub Actions on the feature branch:
 
-## 10. Completion definition
+- **Admin Static Checks:** passed on code/test checkpoint `29e3a4fac0b78f9ec7380a7e8d050161a97a41de`, GitHub Actions run `48018379645` (run #555). Node 22 syntax checks passed; **237/237 tests passed**; Admin static asset/invitation wiring passed; POS and Rider inline browser scripts parsed successfully.
+- **Edge Function Static Checks:** passed on the same checkpoint, GitHub Actions run `48018379570` (run #155). Deno checked all configured Edge Functions; the existing synthetic Website Order API quote/checkout tests and RPC/catalog contract tests also passed.
+- Earlier CI attempts caught and corrected a malformed test-file newline, a stale static assertion, and a TypeScript const reassignment. The latest two workflows above are green after those corrections.
+- The SQL migration itself has not been applied or executed. Do not claim its runtime/transaction behavior has been proven by the static checks.
+- No live account-creation, setup-link consumption, password update, role promotion/demotion or stale-session acceptance test has been performed.
 
-This task is complete only when Admin/Owner can manage permitted staff roles quickly through the existing Staff & Riders experience, accounts are correctly represented in Supabase Auth and the existing private staff model, staff can securely establish/reset their own credentials without email delivery, server-side permission and activation tests pass, audit records are complete, and the user explicitly approves production release. No feature should be described as deployed until its exact production state is verified.
+The CI workflows run static tests/type checks only. They do not deploy applications, deploy Edge Functions, or apply database migrations. The handoff documents are being refreshed after this tested source checkpoint; application/function/SQL source is unchanged after the green runs.
+
+## 8. Current file-change boundary
+
+Current intended changed paths:
+- `.github/workflows/ci-admin-static.yml`
+- `.github/workflows/ci-edge-functions.yml`
+- `apps/flame-chick-admin/accept-invitation.html`
+- `apps/flame-chick-admin/accept-invitation.js`
+- `apps/flame-chick-admin/app.js`
+- `apps/flame-chick-admin/index.html`
+- `apps/flame-chick-admin/styles.css`
+- `supabase/functions/flame-chick-staff-admin/index.ts`
+- `supabase/functions/flame-chick-staff-admin/origin-policy.mjs`
+- `supabase/migrations/20261208140000_flame_chick_restaurant_wide_staff_management.sql`
+- `tests/admin-invitation-acceptance.test.mjs`
+- `tests/staff-admin-origin-policy.test.mjs`
+- `tests/staff-admin-role-boundary.test.mjs`
+- `tests/staff-main-branch-rider-provisioning.test.mjs`
+- `PROJECT_HANDOFF.md`
+- `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`
+
+Do not add Website/POS/Rider application source or unrelated production changes to this feature branch.
+
+## 9. Remaining work before any release
+
+1. Confirm the Admin Static Checks rerun after the last migration/test parity update.
+2. Run a full final source diff review and verify only the paths in the boundary list changed.
+3. Review the generated-link API request/response shape against the exact current Supabase Auth JS/REST contract; test through mocked/safe non-production Auth fixtures before any live use.
+4. Validate the new migration syntax and transactional behavior in a disposable local Postgres/Supabase-compatible environment. Do not use Production as a migration test target.
+5. Add/verify a test for link expiration/replay, wrong-email acceptance, cancelled invitation, inactive inviter and actor role revoked before acceptance.
+6. Confirm exact expiry behavior of Supabase-generated Auth action links separately from the existing invitation row's `expires_at`; do not present the invitation expiration as the actual token expiration unless verified.
+7. Run a complete behavioral test of new staff activation and role-change logic without creating any test production account.
+8. Update both handoff documents with the final test/run IDs and exact final feature branch SHA.
+9. Only after review, ask the user for explicit permission for any Production migration, function deploy or Admin deployment. Do not merge or deploy by inference.
+
+## 10. Guardrails to carry forward
+
+- Do not modify `main`.
+- Do not rebuild any application.
+- Do not change the preserved Admin or Rider credentials/accounts.
+- Do not send invitation, confirmation or password-reset emails.
+- Do not disable global Auth email-confirmation settings.
+- Do not expose service-role secrets, raw tokens or passwords in the browser or persistent browser storage.
+- Do not create production staff/test identities or test orders without explicit authorization.
+- Do not apply the migration, deploy the Edge Function, merge the branch or deploy Admin Pages without explicit authorization.
+- Never use Supabase log queries, Logs Explorer, Log Ingestion, log drains or any alternate Supabase log interface.

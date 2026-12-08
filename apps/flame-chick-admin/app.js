@@ -229,9 +229,33 @@ function renderStaff(){
  body.innerHTML=S.staffMembers.length?S.staffMembers.map(m=>{
   const global=["admin","owner"].includes(m.role_key),self=m.user_id===S.user.id;
   const scope=global?"All branches":branches.get(m.branch_id)||"Branch unavailable";
-  const actions=m.is_active&&!self?'<button class="action-link danger-link" data-staff-deactivate="'+esc(m.role_id)+'">Deactivate</button>':self?'<span class="muted">Your own role</span>':'<span class="muted">Inactive</span>';
+  const operational=["manager","cashier","rider"].includes(m.role_key);
+  const canChange=m.is_active&&!self&&m.role_key!=="admin"&&(S.role==="admin"||(S.role==="owner"&&operational));
+  const canDeactivate=m.is_active&&!self&&m.role_key!=="admin"&&(S.role==="admin"||(S.role==="owner"&&operational));
+  const roleChoices=S.role==="admin"?["owner","manager","cashier","rider"]:["manager","cashier","rider"];
+  const roleOptions=roleChoices.map(role=>'<option value="'+role+'"'+(role===m.role_key?' selected':'')+'>'+esc(staffRoleLabel(role))+'</option>').join("");
+  const roleControl=canChange?'<div class="staff-role-change"><select aria-label="New role for '+esc(m.display_name||m.email||"staff member")+'" data-staff-next-role="'+esc(m.role_id)+'">'+roleOptions+'</select><button class="action-link" data-staff-change="'+esc(m.role_id)+'">Change role</button></div>':"";
+  const deactivateControl=canDeactivate?'<button class="action-link danger-link" data-staff-deactivate="'+esc(m.role_id)+'">Deactivate</button>':"";
+  const actions=self?'<span class="muted">Your own role</span>':m.is_active?(roleControl+deactivateControl||'<span class="muted">Protected role</span>'):'<span class="muted">Inactive</span>';
   return '<tr><td><div class="order-code">'+esc(m.display_name||"Team member")+'</div><div class="order-name">'+esc(m.email||"No email")+'</div>'+(m.phone?'<small class="subtle-line">'+esc(m.phone)+'</small>':"")+'</td><td><span class="role-pill role-'+esc(m.role_key)+'">'+esc(staffRoleLabel(m.role_key))+'</span></td><td>'+esc(scope)+'</td><td><span class="state-text '+(m.is_active?"good":"bad")+'">'+(m.is_active?"Active":"Inactive")+'</span><small class="subtle-line">'+(m.email_confirmed?"Email confirmed":"Email not confirmed")+(m.last_sign_in_at?" · Last sign-in "+esc(time(new Date(m.last_sign_in_at))):"")+'</small></td><td class="right staff-actions">'+actions+'</td></tr>';
  }).join(""):'<tr><td colspan="5" class="empty-cell">No staff roles are assigned yet.</td></tr>';
+ body.querySelectorAll("[data-staff-change]").forEach(button=>button.onclick=async()=>{
+  const roleId=button.dataset.staffChange;
+  const member=S.staffMembers.find(x=>x.role_id===roleId);
+  const select=Array.from(body.querySelectorAll("[data-staff-next-role]")).find(x=>x.dataset.staffNextRole===roleId);
+  if(!member||!select)return;
+  const new_role_key=select.value;
+  const reason=window.prompt("Reason for changing "+(member.display_name||member.email)+" from "+staffRoleLabel(member.role_key)+" to "+staffRoleLabel(new_role_key)+":");
+  if(reason===null)return;
+  if(!reason.trim()){toast("A reason is required.",true);return;}
+  if(!window.confirm("Change this staff member's role? The change is recorded in the staff audit history."))return;
+  button.disabled=true;select.disabled=true;
+  try{
+   await staffApi("POST",null,{action:"change_role",role_id:roleId,new_role_key,reason:reason.trim(),request_id:staffRequestId()});
+   toast("Staff role changed and audited.");
+   await loadStaff();
+  }catch(error){toast(error.message,true);button.disabled=false;select.disabled=false;}
+ });
  body.querySelectorAll("[data-staff-deactivate]").forEach(button=>button.onclick=async()=>{
   const m=S.staffMembers.find(x=>x.role_id===button.dataset.staffDeactivate);if(!m)return;
   const reason=window.prompt("Reason for deactivating "+(m.display_name||m.email)+" as "+staffRoleLabel(m.role_key)+":");
@@ -245,26 +269,20 @@ function renderStaff(){
  if(inv){
   inv.innerHTML=S.staffInvitations.length?S.staffInvitations.map(i=>{
    const scope=["admin","owner"].includes(i.role_key)?"All branches":(i.branches||[]).map(b=>b.name).join(", ");
-   const confirmEmail=i.status==="pending"&&!i.auth_user_id?'<button class="action-link" data-invite-confirm-email="'+esc(i.id)+'">Confirm existing email</button>':"";
-   const retry=i.status==="failed"&&i.auth_user_id?'<button class="action-link" data-invite-retry="'+esc(i.id)+'">Retry finalize</button>':"";
-   const cancel=["pending","sent","failed"].includes(i.status)?'<button class="action-link danger-link" data-invite-cancel="'+esc(i.id)+'">Cancel</button>':"";
-   const recoveryNote=i.status==="failed"?(i.auth_user_id
-    ?'<small class="subtle-line">Auth account exists. Retry finalize will not send another email.</small>'
-    :'<small class="subtle-line">No Auth account is linked. Finalize is unavailable; cancel this record before creating a replacement invitation.</small>'):"";
-   return '<tr><td><div class="order-code">'+esc(i.display_name||i.email)+'</div><div class="order-name">'+esc(i.email)+'</div></td><td>'+esc(staffRoleLabel(i.role_key))+'</td><td>'+esc(scope||"—")+'</td><td>'+esc(i.status)+recoveryNote+'<small class="subtle-line">Expires '+esc(new Date(i.expires_at).toLocaleDateString("en-PK"))+'</small></td><td class="right staff-actions">'+confirmEmail+retry+cancel+'</td></tr>';
-  }).join(""):'<tr><td colspan="5" class="empty-cell">No pending invitations.</td></tr>';
-  inv.querySelectorAll("[data-invite-confirm-email]").forEach(button=>button.onclick=async()=>{
-   const invitation=S.staffInvitations.find(x=>x.id===button.dataset.inviteConfirmEmail);
-   if(!invitation)return;
-   const accepted=window.confirm("This marks the existing Auth account for this pending invitation as email-confirmed. No email will be sent.\n\n"+(invitation.display_name||"Team member")+" · "+invitation.email+"\n\nContinue only after personally verifying that the intended person controls this exact email address.");
-   if(!accepted)return;
-   button.disabled=true;
-   try{
-    await staffApi("POST",null,{action:"confirm_existing_email",invitation_id:invitation.id,acknowledge_email_control:true});
-    toast("Existing account email confirmed. Ask the person to sign in and accept the invitation.");
-    await loadStaff();
-   }catch(e){toast(e.message,true);button.disabled=false;}
-  });
+   const legacy=i.identity_attested_at==null;
+   const stateLabel=legacy
+    ?(i.status==="sent"?"Legacy email invitation sent":i.status==="pending"?"Legacy invitation pending":i.status)
+    :(i.status==="sent"?"Private setup link issued":i.status==="pending"?"Preparing private setup":i.status==="failed"?"Private setup failed":i.status);
+   const retry=legacy&&i.status==="failed"&&i.auth_user_id?'<button class="action-link" data-invite-retry="'+esc(i.id)+'">Retry legacy finalize</button>':"";
+   const canCancel=S.role==="admin"||(S.role==="owner"&&["manager","cashier","rider"].includes(i.role_key));
+   const cancel=canCancel&&["pending","sent","failed"].includes(i.status)?'<button class="action-link danger-link" data-invite-cancel="'+esc(i.id)+'">Cancel</button>':"";
+   const detail=legacy
+    ?'<small class="subtle-line">Created by the previous email-invitation flow. Do not reuse; cancel and recreate with private setup.</small>'
+    :(i.status==="failed"
+      ?'<small class="subtle-line">No setup link is available. Cancel this request and create a new one.</small>'
+      :'<small class="subtle-line">No email was sent. Give the one-time setup link only to the verified staff member.</small>');
+   return '<tr><td><div class="order-code">'+esc(i.display_name||i.email)+'</div><div class="order-name">'+esc(i.email)+'</div></td><td>'+esc(staffRoleLabel(i.role_key))+'</td><td>'+esc(scope||"—")+'</td><td>'+esc(stateLabel)+detail+'<small class="subtle-line">Request expires '+esc(new Date(i.expires_at).toLocaleDateString("en-PK"))+'</small></td><td class="right staff-actions">'+retry+cancel+'</td></tr>';
+  }).join(""):'<tr><td colspan="5" class="empty-cell">No pending staff setup requests.</td></tr>';
   inv.querySelectorAll("[data-invite-cancel]").forEach(button=>button.onclick=async()=>{if(!confirm("Cancel this invitation?"))return;button.disabled=true;try{await staffApi("POST",null,{action:"cancel_invitation",invitation_id:button.dataset.inviteCancel});toast("Invitation cancelled.");await loadStaff();}catch(e){toast(e.message,true);button.disabled=false;}});
   inv.querySelectorAll("[data-invite-retry]").forEach(button=>button.onclick=async()=>{button.disabled=true;try{await staffApi("POST",null,{action:"retry_finalize",invitation_id:button.dataset.inviteRetry});toast("Invitation finalization recovered.");await loadStaff();}catch(e){toast(e.message,true);button.disabled=false;}});
  }
@@ -287,18 +305,21 @@ async function loadStaff(){
 function openStaffDialog(){
  const dlg=$("staffDialog"),form=$("staffForm");if(!dlg||!form)return;
  form.reset();
- $("staffDialogTitle").textContent="Invite team member";
+ $("staffDialogTitle").textContent="Add staff member";
  $("staffFullName").value="";
  $("staffEmail").value="";
  $("staffPhone").value="";
+ const roleChoices=S.role==="admin"?["owner","manager","cashier","rider"]:["manager","cashier","rider"];
+ $("staffRoleSelect").innerHTML=roleChoices.map(role=>'<option value="'+role+'">'+esc(staffRoleLabel(role))+'</option>').join("");
  $("staffRoleSelect").value="cashier";
+ $("staffIdentityAttestation").checked=false;
  $("staffRoleSelect").disabled=false;
  $("staffEmail").readOnly=false;
  $("staffFullName").readOnly=false;
  $("staffPhone").readOnly=false;
- $("staffDialogSave").textContent="Send invitation";
+ $("staffDialogSave").textContent="Create setup link";
  $("staffFormError").textContent="";
- dlg.dataset.mode="invite";
+ dlg.dataset.mode="create";
  syncStaffBranchControl();
  dlg.showModal();
 }
@@ -309,19 +330,32 @@ async function saveStaffForm(e){
  const email=$("staffEmail").value.trim().toLowerCase();
  const phone=$("staffPhone").value.trim();
  const role_key=$("staffRoleSelect").value;
- const reason="Invited via Admin panel";
+ const reason="Identity verified in person; private setup link approved";
  let branch_ids;
  try{branch_ids=staffBranchIds(role_key);}
  catch(error){$("staffFormError").textContent=error.message;return;}
  if(!display_name||!email){$("staffFormError").textContent="Enter a name and valid email.";return;}
- btn.disabled=true;btn.textContent="Sending invitation…";$("staffFormError").textContent="";
+ if(!$("staffIdentityAttestation").checked){$("staffFormError").textContent="Verify the person's identity and confirm the exact email address before issuing the private link.";return;}
+ btn.disabled=true;btn.textContent="Preparing secure link…";$("staffFormError").textContent="";
  try{
-  const result=await staffApi("POST",null,{action:"invite",display_name,email,phone:phone||null,role_key,branch_ids,reason,request_id:staffRequestId()});
+  const result=await staffApi("POST",null,{
+   action:"create_staff",display_name,email,phone:phone||null,role_key,branch_ids,reason,
+   identity_attested:true,request_id:staffRequestId()
+  });
+  if(!result||typeof result.setup_link!=="string"||!result.setup_link.startsWith("https://")){
+   throw new Error("The staff account was prepared but no verifiable setup link was returned. Check Staff setup requests before retrying.");
+  }
   $("staffDialog").close();
-  toast(result.existing_account?"Existing Auth account found. No invitation email was sent. Review its pending row under Invitations.":"Invitation email sent. The user must accept it and set a password.");
-  await loadStaff();
+  $("staffSetupIdentity").textContent=display_name+" · "+email+" · "+staffRoleLabel(role_key);
+  $("staffSetupLink").value=result.setup_link;
+  $("staffSetupCopyStatus").textContent=result.expires_at
+   ?"No email sent. Request expires "+new Date(result.expires_at).toLocaleString("en-PK")+"."
+   :"No email sent. Hand this link directly to the verified staff member.";
+  $("staffSetupDialog").showModal();
+  toast("Private setup link created. No email was sent.");
+  await loadStaff().catch(error=>toast("The private setup link was issued, but the staff list could not refresh: "+error.message,true));
  }catch(error){$("staffFormError").textContent=error.message;toast(error.message,true);}
- finally{btn.disabled=false;btn.textContent="Send invitation";}
+ finally{btn.disabled=false;btn.textContent="Create setup link";}
 }
 
 function nav(p){
@@ -457,6 +491,35 @@ function editArea(id){
   await deliveryConfigCommand("area_upsert",payload);
  },loadDeliveryConfig);
 }
+function clearStaffSetupDialog(){
+ const link=$("staffSetupLink");
+ if(link)link.value="";
+ const identity=$("staffSetupIdentity"),status=$("staffSetupCopyStatus");
+ if(identity)identity.textContent="";
+ if(status)status.textContent="";
+}
+function closeStaffSetupDialog(){
+ const dialog=$("staffSetupDialog");
+ if(dialog&&dialog.open)dialog.close();
+}
+async function copyStaffSetupLink(){
+ const link=$("staffSetupLink"),status=$("staffSetupCopyStatus"),button=$("staffSetupCopyButton");
+ if(!link||!link.value)return;
+ button.disabled=true;
+ try{
+  if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(link.value);
+   status.textContent="Copied. Share it privately with the named staff member only.";
+  }else{
+   link.focus();link.select();
+   status.textContent="Link selected. Press Ctrl+C to copy, then share it privately with the named staff member only.";
+  }
+ }catch(error){
+  link.focus();link.select();
+  status.textContent="Link selected. Press Ctrl+C to copy, then share it privately with the named staff member only.";
+ }finally{button.disabled=false;}
+}
+
 function wire(){
  $("loginForm").onsubmit=async e=>{e.preventDefault();let b=$("loginButton");b.disabled=true;b.textContent="Signing in…";$("loginError").textContent="";try{let s=await authPost("token?grant_type=password",{email:$("email").value.trim(),password:$("password").value});saveSession(Object.assign({},s,{expires_at:Date.now()+Number(s.expires_in||3600)*1000}));await bootstrap();}catch(err){$("loginError").textContent=err.message;clearSession();showAuth(true);}finally{b.disabled=false;b.innerHTML='Sign in <span>→</span>';};};
  $("logoutButton").onclick=logout;
@@ -472,6 +535,10 @@ function wire(){
  $("staffForm").onsubmit=e=>saveStaffForm(e);$("staffRoleSelect").onchange=syncStaffBranchControl;
  $("staffDialogClose").onclick=()=>$("staffDialog").close();
  $("staffDialogCancel").onclick=()=>$("staffDialog").close();
+ $("staffSetupClose").onclick=closeStaffSetupDialog;
+ $("staffSetupCloseSecondary").onclick=closeStaffSetupDialog;
+ $("staffSetupCopyButton").onclick=()=>copyStaffSetupLink();
+ $("staffSetupDialog").addEventListener("close",clearStaffSetupDialog);
  $("closeEditor").onclick=()=>{if($("editorDialog").open)$("editorDialog").close();};$("cancelEditor").onclick=()=>{if($("editorDialog").open)$("editorDialog").close();};
 }
 async function init(){wire();let saved=readSession();if(saved&&saved.access_token){saveSession(saved);showAuth(false);try{await bootstrap();}catch(e){clearSession();showAuth(true);$("loginError").textContent=e.message;}}else showAuth(true);}

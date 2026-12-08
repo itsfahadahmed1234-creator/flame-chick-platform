@@ -17,7 +17,8 @@ test("Admin staff invitation no longer requires a branch selector or manual reas
   assert.match(adminApp, /function staffBranchIds\(roleKey\)/);
   assert.match(adminApp, /branch_code\|\|""\)\.toLowerCase\(\)==="main"/);
   assert.doesNotMatch(adminApp, /selectedStaffBranches|data-staff-scope/);
-  assert.match(adminApp, /const reason="Invited via Admin panel"/);
+  assert.match(adminApp, /const reason="Identity verified in person; private setup link approved"/);
+  assert.match(adminApp, /action:"create_staff"/);
 });
 
 test("Rider availability renderer does not reference a removed pending variable", () => {
