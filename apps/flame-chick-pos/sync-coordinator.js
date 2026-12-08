@@ -11,6 +11,38 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
   'use strict';
 
+  function paymentIntentAcknowledged(requestPayment, pendingPayment, response) {
+    const request = requestPayment && typeof requestPayment === 'object' ? requestPayment : null;
+    const pending = pendingPayment && typeof pendingPayment === 'object' ? pendingPayment : null;
+    if (!request && !pending) return true;
+    if (!request) return false;
+
+    if (pending) {
+      const requestId = String(request.request_id || '').trim();
+      const pendingId = String(pending.requestId || pending.request_id || '').trim();
+      const requestMethod = String(request.payment_method || '').trim().toLowerCase();
+      const pendingMethod = String(pending.method || pending.payment_method || '').trim().toLowerCase();
+      if (!requestId || requestId !== pendingId ||
+          Number(request.amount) !== Number(pending.amount) ||
+          !requestMethod || requestMethod !== pendingMethod) return false;
+    }
+
+    return String(response?.status || '').toLowerCase() === 'completed' &&
+      String(response?.payment_status || '').toLowerCase() === 'paid' &&
+      Number(response?.balance_due) === 0;
+  }
+
+  function canClearSyncQueue(request, latest, response) {
+    if (!request || !latest || !response) return false;
+    const expectedLocalId = String(request.local_order_id || '');
+    const acknowledgedLocalId = String(response.local_order_id || '');
+    const localRevision = Number(latest.localRevision || 1);
+    const acknowledgedRevision = Number(response.local_revision);
+    return !!expectedLocalId && expectedLocalId === acknowledgedLocalId &&
+      Number.isSafeInteger(localRevision) && localRevision === acknowledgedRevision &&
+      paymentIntentAcknowledged(request.payment, latest.pendingPayment, response);
+  }
+
   function createSyncCoordinator(runPass) {
     if (typeof runPass !== 'function') throw new TypeError('A POS sync pass callback is required.');
     let running = false;
@@ -51,5 +83,5 @@
     return Object.freeze({ request, isRunning: () => running });
   }
 
-  return Object.freeze({ createSyncCoordinator });
+  return Object.freeze({ createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue });
 });
