@@ -1,4 +1,18 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
+
+
+## LATEST STAFF ADMIN TASK — 2026-12-08 — SOURCE-ONLY / PR #59 IN REVIEW
+
+The user approved a careful implementation of Admin-assisted password recovery and an inactive-role disclosure. Work is isolated on branch `work/admin-password-recovery-inactive-roles-2026-12-08`, based on `cloudflare/admin-production` at `dcd9cf0cd66df8c67aee4317364f1beec6ee329a`. Latest source checkpoint: `9077c471e64298cbd05033b12906f9f879290788`. Draft PR #59: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/59.
+
+- Main Staff list shows active roles only; inactive records are available through a separate collapsed “Inactive roles” section. Staff Audit history is preserved.
+- Eligible Admins/Owners can generate a one-time password recovery link for permitted other active staff roles. The server checks the actual caller, target active role/profile, role hierarchy, exact Auth identity and confirmed email. No email is sent. The dedicated `reset-password.html` callback accepts recovery tokens only and changes only the password, never staff roles/invitations.
+- Reusing an inactive staff member's email is already supported by the existing Create Staff flow if the old role is inactive and no open invitation remains; the existing confirmed Auth identity is reused and the new role activates only after acceptance.
+- Admin Static Checks push #566 (`48056798490`) and PR #567 (`48056805213`) passed. Edge Function Static Checks #158 (`48051810408`) passed for the unchanged Edge source. A Cloudflare feature-branch preview build stopped failed with `npx wrangler preview`; it did not deploy a production Worker.
+- **Production release gate:** Supabase Auth Redirect URLs must explicitly include `https://flamechickadmin.pages.dev/reset-password.html`. This setting has not been changed. Do not use live reset links until allowlisted and tested.
+- No merge, production Pages deploy, Edge Function deploy, migration, Auth setting change or staff/data mutation was performed. No other apps were modified. No Supabase logs were accessed.
+
+Review the detailed record in `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`, Section 13. Require explicit user approval before changing Auth Redirect URLs, merging PR #59 or deploying the existing Edge Function/Admin Pages. Keep PR #59 as draft until release gates are cleared.
 ## LATEST ADMIN IMAGE UPLOADER TASK — 2026-12-05 (IN REVIEW)
 
 User-approved behavior: a failed Storage-only image upload is a disposable attempt. It must not hold the product's image slot, require reconciliation/Continue, or force the user to reselect the same original file. Admin must be able to select a fresh image for the same product at once.
