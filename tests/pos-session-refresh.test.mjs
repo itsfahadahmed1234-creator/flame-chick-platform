@@ -403,10 +403,10 @@ test("legacy credential query parameters are removed before other POS scripts lo
 });
 
 test("POS staff login form cannot fall back to a credential-bearing GET navigation", () => {
-  const formMatch = html.match(/<form\\b[^>]*\\bid="staffLoginForm"[^>]*>/i);
+  const formMatch = html.match(/<form\b[^>]*\bid="staffLoginForm"[^>]*>/i);
   assert.ok(formMatch, "staff login form must exist");
-  assert.match(formMatch[0], /\\bmethod="post"/i, "form method must never default to GET");
-  assert.match(formMatch[0], /\\bonsubmit="return false;"/i, "native form navigation must remain blocked while the JS handler runs");
+  assert.match(formMatch[0], /\bmethod="post"/i, "form method must never default to GET");
+  assert.match(formMatch[0], /\bonsubmit="return false;"/i, "native form navigation must remain blocked while the JS handler runs");
   assert.match(html, /id="staffGateEmail" name="email" type="email"/i, "email field remains available to the existing ID-based login handler");
   assert.match(html, /id="staffGatePassword" name="password" type="password"/i, "password field remains available to the existing ID-based login handler");
 });
