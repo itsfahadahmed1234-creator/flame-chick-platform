@@ -1,13 +1,16 @@
 # CURRENT CONTINUATION — POS DINE-IN PAYMENT QUEUE ACKNOWLEDGEMENT (2026-12-08)
 
-**Status: implementation and automated validation complete in PR #56; not yet merged or deployed.**
+**Status: PR #56 merged and POS Worker v26 deployed to Production on 2026-12-08; authorised live Dine-in acceptance remains pending.**
 PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/56
 
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Base/release branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Continuation branch: `fix/pos-dinein-payment-queue-2026-12-08`
-- Latest PR head including handoff updates: `70427ab48691b44ccd182bab1b58da7fb5bf5c75`; application code/test head validated by CI: `09bd37eb18139025407bdb7a3776224f0a7dfcf7`.
-- The already-deployed baseline remains Cloudflare POS Worker v25 until PR #56 is merged and the existing release workflow deploys the next version.
+- PR #56 merged into this release branch as `14ecd11f12fee976e0d9d10c63df7511375496d6`. The pre-merge code/test head validated by CI was `09bd37eb18139025407bdb7a3776224f0a7dfcf7`; subsequent pre-merge commits only updated the two handoff documents.
+- Production release workflow [run 48032833428](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48032833428): **success**. POS tests, allowlisted asset build, Wrangler dry-run and deploy all passed.
+- Current Cloudflare Worker `flamechickpos`: **version 26**, version ID `7bdac825-dee6-48f3-92f0-9adfffcc392e`; deployment ID `8d21dd0c-4dc3-4b81-8455-1c40828b9cec`; **100% traffic** (read-only deployment verification at 2026-12-08 09:46:57 UTC).
+- Version 26 retains the existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings, and Worker-first `/api/qz/sign` route. Secret values were not read or changed; compatibility date and usage model are unchanged.
+- The deployed release included no Supabase migration, database schema/data change, or Edge Function deployment.
 
 ## Diagnosis
 
@@ -34,10 +37,9 @@ The database's dedicated `collect_payment` RPC is Delivery-only. Dine-in payment
 
 ## Scope and next step
 
-- PR #56 is open and targets the existing POS release branch. Do not merge to `main`; do not deploy from the continuation branch.
-- No Production order/payment/table was created or modified. No Supabase migration, schema mutation, Edge Function deployment, staff mutation, Rider/Website/Admin change, or secret change was made.
-- The actual reported browser failure is not yet accepted as resolved until a normal authorised Dine-in transaction confirms the Production completed/paid state, table release and History entry. Do not create artificial orders or payments for this acceptance.
-- Merging PR #56 into the release branch triggers the existing isolated POS production deployment workflow. Perform that only after the user approves the production-impacting merge.
+- PR #56 is merged to the existing POS release branch. GitHub `main`, Website, Admin and Rider source/deployments were not changed.
+- No Production order/payment/table was created or modified. No Supabase migration, schema mutation, Edge Function deployment, staff mutation or secret change was made.
+- The reported browser failure is not yet marked live-accepted until a normal authorised Dine-in transaction confirms Production completed/paid/zero-balance, table release and History entry. Do not create artificial orders or payments for this acceptance.
 - The generic browser error does not by itself reveal whether an independent Postgres RPC exception also occurred. Do not use Supabase Logs Explorer, log-query APIs or Log Ingestion to investigate; those surfaces are prohibited. Keep the payment queued and the table open if Production does not confirm full settlement.
 
 ---
