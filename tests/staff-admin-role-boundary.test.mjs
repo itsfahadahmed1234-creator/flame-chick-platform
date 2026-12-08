@@ -23,7 +23,7 @@ test("Staff Admin gateway requires a signed-in JWT and remains on its existing f
   assert.match(config, /\[functions\.flame-chick-staff-admin\][\s\S]*?verify_jwt\s*=\s*true/);
   assert.match(functionSource, /if\(!t\)throw new ApiError\("STAFF_AUTH_REQUIRED"/);
   assert.match(functionSource, /flame_chick_staff_admin_command/);
-  assert.doesNotMatch(functionSource, /Deno\.serve\s*\(/); // Existing single Deno.serve call remains the only handler.
+  assert.equal((functionSource.match(/Deno\.serve\s*\(/g) || []).length, 1);
 });
 
 test("database derives the privileged actor from auth.uid and checks current database roles", () => {
@@ -88,7 +88,7 @@ test("one-time setup attestation is private and cannot be changed after issuance
   assert.match(managementMigration, /staff_invitation_identity_attestation_pair_check/);
   assert.match(managementMigration, /STAFF_INVITATION_ATTESTATION_IMMUTABLE/);
   assert.match(managementMigration, /STAFF_INVITATION_ALREADY_ATTESTED/);
-  assert.match(managementMigration, /FLAME_CHICK_STAFF_ATTEST_INVITATION/);
+  assert.match(managementMigration, /flame_chick_staff_attest_invitation_internal/);
   assert.match(managementMigration, /identity_attested_at IS DISTINCT FROM OLD\.identity_attested_at/);
   assert.match(managementMigration, /OLD\.status=NEW\.status[\s\S]*identity_attested_by IS DISTINCT FROM OLD\.identity_attested_by/);
 });
