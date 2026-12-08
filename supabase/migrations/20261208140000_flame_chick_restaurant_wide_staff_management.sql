@@ -587,6 +587,10 @@ BEGIN
     AND ur.request_id=p_request_id
     AND ur.role_key=v_new_role
     AND ur.assigned_by=v_actor
+    AND ur.reason=v_reason
+    AND v_old.disabled_by=v_actor
+    AND v_old.disabled_request_id=p_request_id
+    AND v_old.disabled_reason=v_reason
   LIMIT 1;
   IF FOUND THEN
     RETURN pg_catalog.jsonb_build_object(
