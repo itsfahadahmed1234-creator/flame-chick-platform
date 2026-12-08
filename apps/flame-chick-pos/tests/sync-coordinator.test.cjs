@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createSyncCoordinator } = require('../sync-coordinator.js');
+const { createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue } = require('../sync-coordinator.js');
 function deferred() {
   let resolve;
   const promise = new Promise(res => { resolve = res; });
