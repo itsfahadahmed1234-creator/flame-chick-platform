@@ -898,6 +898,12 @@ async function buildStaffPosSyncPayload(
     return websiteError("POS_NON_DELIVERY_FIELDS_INVALID","Dine-in and Takeaway orders cannot contain delivery details.",400);
   }
 
+  const subtotal=Number(priced.data.subtotal);
+  const total=subtotal+deliveryFee;
+  if(!Number.isFinite(subtotal)||subtotal<0||!Number.isFinite(total)||total>9999999999.99){
+    return websiteError("POS_ORDER_TOTAL_INVALID","The server-calculated order total is invalid.",400);
+  }
+
   const amendmentMode=typeof body.amendment_mode==="string"?body.amendment_mode.trim().toLowerCase():"replace";
   const baseServerRevision=body.base_server_revision;
   if(!["replace","append"].includes(amendmentMode)){
@@ -931,11 +937,7 @@ async function buildStaffPosSyncPayload(
     return websiteError("POS_DINE_IN_APPEND_INVALID","A base Production revision is only valid for an append-only Dine-in amendment.",400);
   }
 
-  const subtotal = Number(priced.data.subtotal);
-  const total = subtotal + deliveryFee;
-  if (!Number.isFinite(subtotal) || subtotal < 0 || !Number.isFinite(total) || total > 9999999999.99) {
-    return websiteError("POS_ORDER_TOTAL_INVALID","The server-calculated order total is invalid.",400);
-  }
+
 
   const proposedPaymentRaw=typeof body.proposed_payment_method==="string"?body.proposed_payment_method.trim().toLowerCase():"";
   const proposedPaymentMethod=fulfillmentType==="delivery"?(proposedPaymentRaw||null):null;
