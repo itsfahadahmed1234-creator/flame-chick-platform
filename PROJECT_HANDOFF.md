@@ -1,24 +1,22 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
 
 
-## LATEST ADMIN TASK — DELIVERY AREA DEACTIVATION + REVERSIBLE ARCHIVE — 2026-12-09 — SCHEMA + ORDER API DEPLOYED / ADMIN PR DRAFT
+## LATEST ADMIN TASK — DELIVERY AREA DEACTIVATION + REVERSIBLE ARCHIVE — 2026-12-09 — PRODUCTION RELEASED
 
-User decision: **Active**, **Deactivated**, and **Deleted / archived** delivery areas are three distinct states shown separately in the existing Admin Delivery areas page. Implementation is isolated on branch `work/admin-delivery-area-delete-2026-12-09`, targeting `cloudflare/admin-production` from base `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
+User decision: delivery areas are shown in three separate states in the existing Admin Delivery areas page: **Active**, **Deactivated**, and **Deleted / archived**. Reversible archive is distinct from temporary deactivation.
 
-- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60. PR remains open, unmerged and draft. Admin UI source changes are not yet deployed.
-- **Active delivery areas** remain in the main list (`is_active=true`, `is_archived=false`).
-- **Deactivated delivery areas** appear in a separate visible section immediately below the main list. Deactivation only changes `is_active=false`; reactivation changes it back to true.
-- **Deleted delivery areas** live in a separate collapsed section behind “Show deleted delivery areas”. Delete means reversible archive, never physical deletion.
-- **Production migration applied:** Supabase ledger `20261209104705`, migration `flame_chick_delivery_area_archive_v1`. Column `delivery_areas.is_archived` is `boolean NOT NULL DEFAULT false`. Existing one delivery-area row remains unarchived; no delivery-area/order data was changed.
-- Post-migration permission verification: delivery-area RLS remains enabled; the internal command remains `SECURITY DEFINER`; the public wrapper is invokable only by `authenticated` (not `anon` or `service_role`); Orders FK remains `RESTRICT`.
-- **Production Order API deployed:** existing `flame-chick-order-api` is now **version 21 ACTIVE**, `verify_jwt=false` preserved. Exactly one source change was applied on top of the deployed version 20 bundle: the delivery-area read adds `is_archived=eq.false` after the existing `is_active=eq.true` filter. All five deployed bundle files were preserved; no new function or secret/settings change.
-- Deployment source drift was deliberately contained: the PR base source is newer/different from the current live version 20 bundle in other API areas. To avoid releasing unrelated changes, version 21 was built from the actual deployed version 20 bundle with only the archive filter added. Future API source releases must reconcile this Production snapshot against repository source before replacing the function.
-- Post-deploy read-back confirmed version 21 ACTIVE, the exact five files, one archive filter in the delivery-area query, and `verify_jwt=false`. No real checkout/order was submitted; no write-side action was tested.
-- **Admin Static Checks #579** (run ID `48284904684`) passed after aligning the migration file name and test reference with Production ledger version. Earlier Edge Function Static Checks #160 (run ID `48278863843`) passed on the feature source/workflow checkpoint; no Order API source changes were made after that source checkpoint apart from the deployed minimal live-bundle filter which is one additive query line.
-- Post-migration health findings included the existing Auth leaked-password-protection warning and informational RLS/no-policy and unindexed-FK lints; no unrelated Auth/RLS/index configuration was changed.
-- The separate Cloudflare Worker preview configuration failure remains unrelated. No Cloudflare Worker deploy/change was made.
-- Detailed continuation: `docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`.
-- `main`, POS and Rider remain untouched. Admin Pages has not been deployed. No Supabase Logs accessed.
+- PR #60, “Admin: separate delivery-area deactivation and reversible archive”, is **merged** into `cloudflare/admin-production`. Merge/deployment commit: `e05f2c03ec9092352c811795dfe56a911082cab9`. PR: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60.
+- **Production database migration applied:** `flame_chick_delivery_area_archive_v1`, Supabase ledger version `20261209104705`. It adds `delivery_areas.is_archived boolean NOT NULL DEFAULT false`.
+- Post-migration verification: the existing area remains unarchived; RLS remains enabled; the internal delivery configuration RPC remains `SECURITY DEFINER`; only `authenticated` can execute its public wrapper (not `anon` or `service_role`); and the Orders foreign key remains `RESTRICT`. No delivery-area or order rows were modified by the migration.
+- **Production Order API:** existing `flame-chick-order-api` is **version 21 ACTIVE**, `verify_jwt=false` preserved. The deployed version was built from the actual version 20 live bundle with only one functional change: the customer delivery-area query now filters `is_archived=eq.false` after `is_active=eq.true`. All five existing bundle files were retained. No real order/checkout test or database write was performed.
+- Order API source drift remains a tracked caution: the deployed version 20 bundle differed from newer repository base source. The deployment intentionally excluded unrelated repository updates. Reconcile the deployed version 21 bundle against repository source before any future replacement.
+- **Admin Pages production deployment succeeded:** Cloudflare project `flamechickadmin`, deployment `0962ef81-6e3a-486d-a695-420cc29e42cd`, from merge commit `e05f2c03ec9092352c811795dfe56a911082cab9`. All five stages—queued, initialize, clone, build and deploy—succeeded. Canonical production URL: https://flamechickadmin.pages.dev/. Project root remains `apps/flame-chick-admin`, production branch `cloudflare/admin-production`, build command blank, output directory `.`, and path filter `apps/flame-chick-admin/*`; no project settings or environment variables were changed.
+- CI on the merge commit: Admin Static Checks run `48308465391` passed; Edge Function type-check run `48308465361` passed. Cloudflare Pages check `148319078579` passed and reported “Deployed successfully”.
+- Cloudflare Workers Build check `148319482831` failed on the separate Worker project `flame-chick-platform`, due to the previously observed unrelated Wrangler preview configuration. The Pages Admin deployment independently succeeded; no Worker configuration or deployment was changed.
+- Browser acceptance is **not yet confirmed**. The connected browser's already-open Admin tabs were loaded before the release and show stale page content. Hard-refresh https://flamechickadmin.pages.dev/ with Ctrl+F5, then open Delivery areas and verify the visible Deactivated section and the collapsed “Show deleted delivery areas” section. Do not press Deactivate, Reactivate, Delete/Archive or Restore on the existing Production area during this visual check.
+- No archive/deactivation/restore action, new order, payment action, catalog write, staff mutation, secret change or other business-row mutation was performed as part of this Admin release.
+- The detailed release record and remaining acceptance boundary are in `docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`.
+- `main`, Website, POS and Rider source/deployments were not changed for this release. No Supabase Logs were accessed. Keep the Free plan; no staging project or paid upgrade.
 
 ## LATEST STAFF ADMIN RELEASE — 2026-12-08 — PRODUCTION DEPLOYED
 
