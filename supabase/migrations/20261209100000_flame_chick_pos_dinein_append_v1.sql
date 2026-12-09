@@ -245,7 +245,61 @@ $new$;
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PAYMENT_GUARD_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
-  v_old:=$old$'ok',true,'already_processed',NOT v_updated AND v_existing.id IS NOT NULL,$old$;
+  v_old:=$old$OR v_existing_payment.received_by_user_id<>v_actor_id $old$;
+  v_new:=$new$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PAYMENT_ACTOR_GUARD_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
+  v_old:=$old
+  v_new:=$new$'ok',true,'already_processed',NOT v_updated AND NOT v_appending AND v_existing.id IS NOT NULL,$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_ACK_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
+  IF pg_catalog.strpos(v_definition,'v_appending boolean:=false')=0
+     OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
+     OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
+     OR pg_catalog.strpos(v_definition,'full_order_subtotal')=0 THEN
+    RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PATCH_NOT_COMPLETE';
+  END IF;
+
+  EXECUTE v_definition;
+END;
+$patch_rpc$;
+
+NOTIFY pgrst, 'reload schema';
+
+DO $verify$
+DECLARE
+  v_oid oid:=pg_catalog.to_regprocedure('public.flame_chick_sync_pos_order(jsonb)');
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(v_oid) INTO v_definition;
+  IF pg_catalog.strpos(v_definition,'v_appending boolean:=false')=0
+     OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
+     OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
+     OR pg_catalog.strpos(v_definition,'full_order_subtotal')=0
+     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal=v_existing.subtotal+v_subtotal')=0 THEN
+    RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_VERIFICATION_FAILED';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid=v_oid AND p.prosecdef
+      AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND pg_catalog.has_function_privilege('service_role',v_oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('anon',v_oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('authenticated',v_oid,'EXECUTE')
+      AND NOT pg_catalog.has_function_privilege('public',v_oid,'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_RPC_SECURITY_INVALID';
+  END IF;
+END;
+$verify$;
+
+COMMIT;
+ok',true,'already_processed',NOT v_updated AND v_existing.id IS NOT NULL,$old$;
   v_new:=$new$'ok',true,'already_processed',NOT v_updated AND NOT v_appending AND v_existing.id IS NOT NULL,$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_ACK_MISMATCH'; END IF;
