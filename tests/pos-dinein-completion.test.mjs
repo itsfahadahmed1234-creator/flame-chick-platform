@@ -182,3 +182,136 @@ test("A browser printer failure cannot skip payment synchronization or falsely c
   assert.ok(branch.indexOf("if(!paymentConfirmed)") < branch.indexOf("await printThermalReceipt(latest)"));
   assert.match(branch, /if\(!paymentConfirmed\)[\s\S]*return false;/);
 });
+
+
+test("offline Dine-in append revisions are immutable, ordered, and acknowledged one at a time", () => {
+  const base={
+    localOrderId:"LOCAL-DINE-OFFLINE-1",
+    syncOrderId:"e3333333-3333-4333-8333-333333333301",
+    serverOrderId:"e3333333-3333-4333-8333-333333333302",
+    fulfillmentType:"Dine-in",serverLocalRevision:4,localRevision:5,
+    customerName:"Guest",tableId:"T7",tableNumber:"Table 7",
+    catalogPublicationId:"e3333333-3333-4333-8333-333333333303",
+    catalogVersion:12,subtotal:500,total:500,
+    items:[{key:"one",itemId:"v1",quantity:1,price:500}]
+  };
+  const one={key:"two",itemId:"v2",quantity:1,price:120};
+  const first=dineInOfflineQueue.enqueueAppend(
+    {...base,localRevision:5,items:[...base.items,one],subtotal:620,total:620},
+    {baseServerRevision:4,localRevision:5,requestId:"e3333333-3333-4333-8333-333333333304",
+     items:[one],fullItems:[...base.items,one]}
+  );
+  const two={key:"three",itemId:"v3",quantity:2,price:80};
+  const second=dineInOfflineQueue.enqueueAppend(
+    {...first,localRevision:6,items:[...first.items,two],subtotal:780,total:780},
+    {baseServerRevision:5,localRevision:6,requestId:"e3333333-3333-4333-8333-333333333305",
+     items:[two],fullItems:[...first.items,two]}
+  );
+  const queue=dineInOfflineQueue.normalizeAppendQueue(second);
+  assert.deepEqual(queue.map(x=>[x.baseServerRevision,x.localRevision]),[[4,5],[5,6]]);
+  const acknowledged=dineInOfflineQueue.acknowledgeAppend(second,queue[0].requestId,5);
+  assert.equal(acknowledged.serverLocalRevision,5);
+  assert.equal(acknowledged.pendingDineInAppends.length,1);
+  assert.equal(acknowledged.pendingDineInAppends[0].requestId,queue[1].requestId);
+  assert.equal(acknowledged.items.length,3);
+  assert.throws(()=>dineInOfflineQueue.acknowledgeAppend(second,queue[1].requestId,6),/different Dine-in revision/);
+});
+
+test("legacy single offline Dine-in append remains replayable with the same request ID",()=>{
+  const legacy={
+    localOrderId:"LOCAL-LEGACY",fulfillmentType:"Dine-in",
+    serverOrderId:"e3333333-3333-4333-8333-333333333312",
+    serverLocalRevision:8,localRevision:9,
+    items:[{key:"old",itemId:"v1",quantity:1},{key:"new",itemId:"v2",quantity:1}],
+    pendingDineInAppend:{baseServerRevision:8,requestId:"e3333333-3333-4333-8333-333333333313",
+      items:[{key:"new",itemId:"v2",quantity:1}]}
+  };
+  const queue=dineInOfflineQueue.normalizeAppendQueue(legacy);
+  assert.equal(queue.length,1);
+  assert.equal(queue[0].requestId,legacy.pendingDineInAppend.requestId);
+  assert.equal(queue[0].localRevision,9);
+  assert.deepEqual(queue[0].fullItems,legacy.items);
+});
+
+test("offline Dine-in payment marks local Paid and releases the table with a durable sync-pending intent",()=>{
+  const paid=dineInOfflineQueue.markLocalPaid({
+    fulfillmentType:"Dine-in",total:620,paidAmount:0,paymentStatus:"Unpaid",
+    pendingPayment:{requestId:"e3333333-3333-4333-8333-333333333321",amount:620,method:"cash"}
+  });
+  assert.equal(paid.status,"Completed");
+  assert.equal(paid.paymentStatus,"Paid");
+  assert.equal(paid.paidAmount,620);
+  assert.equal(paid.balanceDue,0);
+  assert.equal(paid.localDineInClosedPendingSync,true);
+  assert.equal(paid.localDineInPaymentSyncState,"pending");
+  assert.ok(paid.pendingPayment);
+  assert.throws(()=>dineInOfflineQueue.markLocalPaid({
+    fulfillmentType:"Delivery",total:620,pendingPayment:{requestId:"e3333333-3333-4333-8333-333333333321",amount:620,method:"cash"}
+  }),/only available for Dine-in/);
+  assert.throws(()=>dineInOfflineQueue.markLocalPaid({
+    fulfillmentType:"Dine-in",total:621,pendingPayment:{requestId:"e3333333-3333-4333-8333-333333333321",amount:620,method:"cash"}
+  }),/valid local payment request/);
+});
+
+test("Dine-in local payment clears only for the exact matching Production payment acknowledgement",()=>{
+  const paid=dineInOfflineQueue.markLocalPaid({
+    fulfillmentType:"Dine-in",total:620,paymentStatus:"Unpaid",
+    pendingPayment:{requestId:"e3333333-3333-4333-8333-333333333331",amount:620,method:"cash"}
+  });
+  const invalid=dineInOfflineQueue.acknowledgeLocalPayment(paid,{
+    status:"served",payment_status:"unpaid",paid_amount:0,balance_due:620
+  },{request_id:"e3333333-3333-4333-8333-333333333331",amount:620,payment_method:"cash"});
+  assert.equal(invalid,null);
+  const mismatch=dineInOfflineQueue.acknowledgeLocalPayment(paid,{
+    status:"completed",payment_status:"paid",paid_amount:620,balance_due:0,
+    payment_method_summary:"cash"
+  },{request_id:"e3333333-3333-4333-8333-333333333332",amount:620,payment_method:"cash"});
+  assert.equal(mismatch,null);
+  const confirmed=dineInOfflineQueue.acknowledgeLocalPayment(paid,{
+    status:"completed",payment_status:"paid",paid_amount:620,balance_due:0,
+    payment_method_summary:"cash"
+  },{request_id:"e3333333-3333-4333-8333-333333333331",amount:620,payment_method:"cash"});
+  assert.equal(confirmed.localDineInClosedPendingSync,false);
+  assert.equal(confirmed.localDineInPaymentSyncState,"confirmed");
+  assert.equal(confirmed.pendingPayment,undefined);
+});
+
+test("new local orders on a table wait for the earlier locally released check to sync first",()=>{
+  const earlier={localOrderId:"LOCAL-OLD",fulfillmentType:"Dine-in",tableId:"T7",
+    createdAt:"2026-12-09T10:00:00.000Z",localDineInClosedPendingSync:true};
+  const newer={localOrderId:"LOCAL-NEW",fulfillmentType:"Dine-in",tableId:"T7",
+    createdAt:"2026-12-09T10:10:00.000Z"};
+  assert.equal(dineInOfflineQueue.hasEarlierLocalClosePending(newer,[earlier,newer]),true);
+  assert.equal(dineInOfflineQueue.hasEarlierLocalClosePending(newer,[{...earlier,localDineInClosedPendingSync:false},newer]),false);
+});
+
+test("offline cached check eligibility accepts only known active unpaid Production checks",()=>{
+  const safe={fulfillmentType:"Dine-in",serverOrderId:"e3333333-3333-4333-8333-333333333341",
+    syncOrderId:"e3333333-3333-4333-8333-333333333342",serverLocalRevision:5,
+    serverStatus:"served",serverPaymentStatus:"unpaid",serverPaidAmount:0,syncStatus:"synced"};
+  assert.equal(dineInOfflineQueue.isSafeCachedDineInCheck(safe),true);
+  assert.equal(dineInOfflineQueue.isSafeCachedDineInCheck({...safe,serverStatus:"completed"}),false);
+  assert.equal(dineInOfflineQueue.isSafeCachedDineInCheck({...safe,serverPaymentStatus:"paid"}),false);
+  assert.equal(dineInOfflineQueue.isSafeCachedDineInCheck({...safe,syncStatus:"needs_review"}),false);
+});
+
+test("only temporary network failures allow cached checks; authorization and revision conflicts remain blocked",()=>{
+  assert.equal(dineInOfflineQueue.isTemporaryNetworkFailure(new TypeError("Failed to fetch")),true);
+  assert.equal(dineInOfflineQueue.isTemporaryNetworkFailure({status:503,message:"Unavailable"}),true);
+  assert.equal(dineInOfflineQueue.isTemporaryNetworkFailure({status:409,message:"Revision conflict"}),false);
+  assert.equal(dineInOfflineQueue.isTemporaryNetworkFailure({status:403,message:"Forbidden"}),false);
+});
+
+test("offline payment confirmation and receipt text remain scoped to Dine-in and do not alter Delivery payment flow",()=>{
+  const dineInFinalize=sourceBetween(html,"async function finalizeReceiptOrder(order){","async function printThermalReceipt(order){");
+  assert.match(dineInFinalize,/if\(type==='dine-in'\)[\s\S]*?markLocalPaid\(current\)/);
+  assert.match(dineInFinalize,/persistPosOrderAndQueue\(current,true\)/);
+  assert.match(dineInFinalize,/The customer has paid|Payment recorded on this POS/);
+  assert.match(html,/PAID LOCALLY · SYNC PENDING/);
+  assert.match(html,/Confirm Payment & Close Table/);
+  assert.match(html,/<script src="\.\/dinein-offline-queue\.js"><\/script>/);
+  const deliveryBranch=sourceBetween(dineInFinalize,"if(type==='dine-in'){","if(type!=='delivery'&&");
+  assert.match(deliveryBranch,/Payment recorded on this POS/);
+  assert.match(paymentCollection,/Delivery payment must be collected by the Cashier after the Rider marks the order Delivered/);
+  assert.match(syncV3,/Delivery payment must be collected by the Cashier after the Rider marks the order Delivered/);
+});

@@ -146,6 +146,7 @@
       paidAmount: amount,
       balanceDue: 0,
       localDineInPaidAmount: amount,
+      localDineInPaidAt: String(order.localDineInPaidAt || new Date().toISOString()),
       localDineInClosedPendingSync: true,
       localDineInPaymentSyncState: 'pending',
       checkoutPending: false,

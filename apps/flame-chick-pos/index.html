@@ -5860,6 +5860,7 @@ function buildReceiptHtml(order){
     return '<div class="sumrow"><span>'+esc(pair[0])+'</span><strong>Rs '+money(pair[1])+'</strong></div>';
   }).join('');
   const paymentStatus=String(order.paymentStatus||order.PaymentStatus||'unpaid').toLowerCase();
+  const localDineInPaidPendingSync=String(order.fulfillmentType||order.FulfillmentType||'').toLowerCase()==='dine-in'&&order.localDineInClosedPendingSync===true;
   const typeIsDelivery=type.indexOf('delivery')>=0;
   const actualPaymentMethod=String(order.paymentMethod||order.PaymentMethod||'').trim();
   const proposedPaymentMethod=String(order.proposedPaymentMethod||order.ProposedPaymentMethod||(typeIsDelivery?order.paymentMethod:'')||'').trim();
@@ -5873,9 +5874,11 @@ function buildReceiptHtml(order){
     :(typeIsDelivery?'<div class="receipt-payment"><span>Payment</span><strong>Not collected</strong></div>'+(proposedPaymentMethod?'<div class="receipt-payment"><span>Customer preference</span><strong>'+esc(proposedPaymentMethod.toUpperCase())+'</strong></div>':''):'<div class="receipt-payment"><span>Payment</span><strong>'+esc(paymentMethod||'Not collected')+'</strong></div>');
   const balanceValue=Number(order.balanceDue??order.BalanceDue);
   const balance=Number.isFinite(balanceValue)?balanceValue:Math.max(0,total-paidAmount);
-  const paidHtml=isPaid?'<div class="receipt-paid">* PAID *</div>':
-    ((paymentStatus==='unpaid'||paymentStatus==='pending'||paidAmount>0)
-      ?'<div class="receipt-payment"><span>Balance Due</span><strong>Rs '+money(balance)+'</strong></div><div class="receipt-paid">* UNPAID *</div>':'');
+  const paidHtml=localDineInPaidPendingSync
+    ?'<div class="receipt-paid">* PAID LOCALLY · SYNC PENDING *</div>'
+    :(isPaid?'<div class="receipt-paid">* PAID *</div>':
+      ((paymentStatus==='unpaid'||paymentStatus==='pending'||paidAmount>0)
+        ?'<div class="receipt-payment"><span>Balance Due</span><strong>Rs '+money(balance)+'</strong></div><div class="receipt-paid">* UNPAID *</div>':''));
   const notes=order.notes||order.Notes;
   return '<div class="receipt-paper">'+
     '<div class="receipt-business">'+
@@ -5929,23 +5932,33 @@ function openLocalReceipt(order,options={}){
   const alreadySubmitted=Boolean(order.serverOrderId);
   const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
   const isDraft=!isDineIn&&order.checkoutPending===true&&!alreadySubmitted;
-  const isEditable=options.editable&&(isDineIn||isDraft);
+  const isPaymentConfirmation=options.paymentConfirmation===true&&isDineIn&&order.localDineInClosedPendingSync!==true;
+  const isLocallyPaidPendingSync=isDineIn&&order.localDineInClosedPendingSync===true;
+  const isEditable=options.editable&&(isDineIn||isDraft)&&!isLocallyPaidPendingSync;
   receiptEditContext=isEditable?{localOrderId:order.localOrderId,order:JSON.parse(JSON.stringify(order))}:null;
   $('receiptBody').innerHTML=buildReceiptHtml(order);
   const receiptStatus=$('receiptStatusText');
   const sendError=String(order.lastSyncError||'').trim();
-  receiptStatus.textContent=alreadySubmitted
-    ? 'Sent to Online Orders · '+(order.serverOrderNumber||order.serverOrderId)
-    : (isDraft
-      ? (isDelivery?'DRAFT · Not sent to Online Orders':'DRAFT · Not sent to Production')
-      : (isDelivery&&sendError
-        ? 'COMMITTED · NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry synchronization from the POS.'
-        : (order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print')));
-  receiptStatus.classList.toggle('receipt-status-error',Boolean(isDelivery&&sendError&&!alreadySubmitted));
+  receiptStatus.dataset.localOrderId=String(order.localOrderId||'');
+  receiptStatus.textContent=isPaymentConfirmation
+    ? 'PAYMENT NOT YET RECORDED · Confirm that the customer has paid. Confirming will mark this Dine-in check Paid on this POS and release the table, even while offline.'
+    : (isLocallyPaidPendingSync
+      ? (order.syncStatus==='needs_review'
+        ? 'PAID LOCALLY · TABLE RELEASED ON THIS POS · SYNC NEEDS MANAGER REVIEW · '+sendError
+        : 'PAID LOCALLY · TABLE RELEASED ON THIS POS · WAITING FOR PRODUCTION SYNC')
+      : (alreadySubmitted
+        ? 'Sent to Online Orders · '+(order.serverOrderNumber||order.serverOrderId)
+        : (isDraft
+          ? (isDelivery?'DRAFT · Not sent to Online Orders':'DRAFT · Not sent to Production')
+          : (isDelivery&&sendError
+            ? 'COMMITTED · NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry synchronization from the POS.'
+            : (order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print')))));
+  receiptStatus.classList.toggle('receipt-status-error',Boolean((isDelivery&&sendError&&!alreadySubmitted)||(isLocallyPaidPendingSync&&order.syncStatus==='needs_review')));
   $('cancelDraftBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
-  $('backToOrderBtn').style.display=isEditable?'inline-flex':'none';
+  $('backToOrderBtn').style.display=isEditable&&!isPaymentConfirmation?'inline-flex':'none';
   $('backToOrderBtn').textContent='Back to Edit';
-  $('printThermalBtn').textContent=options.editable&&isDraft?(isDelivery?'Print Receipt & Send Order':'Print & Complete'):(isEditable?'Print & Complete':'Print Thermal Receipt');
+  $('printThermalBtn').textContent=isPaymentConfirmation?'Confirm Payment & Close Table':
+    (options.editable&&isDraft?(isDelivery?'Print Receipt & Send Order':'Print & Complete'):(isEditable?'Print & Complete':'Print Thermal Receipt'));
   $('printThermalBtn').onclick=()=>guardedOrderAction('printThermalBtn',()=>isEditable?finalizeReceiptOrder(order):printReceiptFromModal(order));
   $('backToOrderBtn').onclick=()=>returnReceiptToOrder();
   $('cancelDraftBtn').onclick=()=>guardedOrderAction('cancelDraftBtn',cancelReceiptDraft);
@@ -5993,6 +6006,12 @@ async function returnReceiptToOrder(){
   if(!order){showToast('Local order is no longer available');closeModal('receiptModal');return}
   const queued=await get(STORES.queue,order.localOrderId);
   const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
+  if(isDineIn&&order.localDineInClosedPendingSync===true){
+    receiptEditContext=null;window.editingLocalOrderId='';
+    openLocalReceipt(order,{editable:false});
+    showToast('Payment is already recorded locally. This table has been released and cannot be edited again while sync is pending.');
+    return false;
+  }
   if(!isDineIn&&(order.serverOrderId||order.checkoutPending!==true||queued)){
     openLocalReceipt(order,{editable:false});
     showToast('This order has already been committed or queued for Production and can no longer be edited here.');
@@ -6176,8 +6195,97 @@ async function finalizeReceiptOrder(order){
     await updateSyncBox();
     return true;
   }
-  // Use one immutable request ID for the payment + order command. A lost
-  // response can be retried without creating a second payment ledger entry.
+  if(type==='dine-in'){
+    const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+    if(!offlineQueue||!window.FlameChickPosPaymentCollection){
+      showToast('The Dine-in offline payment module is unavailable. The table was not closed.');
+      return false;
+    }
+    if(current.localDineInClosedPendingSync===true){
+      window.editingLocalOrderId='';receiptEditContext=null;activeDineCheckId='';selectedTableId='';
+      resetNewOrderMode();
+      openLocalReceipt(current,{editable:false});
+      showToast('This table was already paid locally and released. Its payment remains queued; do not collect again.');
+      return true;
+    }
+    if(current.checkoutPending!==true){
+      showToast('The Dine-in payment confirmation is no longer active. Reopen the saved table and review it.');
+      return false;
+    }
+    const paymentMethod=String(current.paymentMethod||order.paymentMethod||'Cash');
+    try{
+      current=window.FlameChickPosPaymentCollection.attachPendingPayment(current,{
+        requestId:crypto.randomUUID(),amount:Number(current.total),method:paymentMethod
+      });
+      current=offlineQueue.markLocalPaid(current);
+    }catch(error){
+      showToast(error?.message||'The Dine-in payment could not be committed locally. The table remains open.');
+      return false;
+    }
+    const committedAt=new Date().toISOString();
+    current.localDineInPaidAt=committedAt;
+    current.localDineInPaymentSyncState='pending';
+    current.updatedAt=committedAt;
+    current.checkoutPending=false;
+    current.syncStatus='pending';
+    current.syncAttempts=Number(current.syncAttempts)||0;
+    current.lastSyncError='';
+    current.nextSyncAt=0;
+    try{
+      // Both the completed local check and its idempotent payment request are
+      // committed together before the table is released in this browser.
+      await persistPosOrderAndQueue(current,true);
+    }catch(error){
+      showToast('Local payment could not be safely saved. The table remains open and no receipt was printed.');
+      return false;
+    }
+    window.editingLocalOrderId='';
+    receiptEditContext=null;
+    activeDineCheckId='';
+    selectedTableId='';
+    resetNewOrderMode();
+    openLocalReceipt(current,{editable:false});
+    showToast('Payment recorded on this POS · table released locally · Production sync pending.');
+    await updateSyncBox();
+
+    // Printing and server sync happen only after the local paid state is durable.
+    // Neither failure rolls back the payment or re-occupies this POS table.
+    try{
+      const printOpened=await printThermalReceipt(current);
+      if(!printOpened){
+        setReceiptPrintError(
+          (lastReceiptPrintError||'The printer did not confirm completion.')+
+          ' The payment is safely recorded locally and the table is released on this POS.',
+          'receiptStatusText'
+        );
+      }else{
+        closeModal('receiptModal');
+      }
+    }catch(printError){
+      setReceiptPrintError(
+        (printError?.message||'Receipt printing failed.')+
+        ' The payment is safely recorded locally and the table is released on this POS.',
+        'receiptStatusText'
+      );
+    }
+    if(navigator.onLine&&flameChickStaffSession?.access_token){
+      void syncPending().then(async()=>{
+        const latest=await get(STORES.orders,current.localOrderId);
+        const status=$('receiptStatusText');
+        if(latest&&status&&status.dataset.localOrderId===String(current.localOrderId)){
+          if(latest.localDineInClosedPendingSync===true){
+            status.textContent=latest.syncStatus==='needs_review'
+              ?'PAID LOCALLY · TABLE RELEASED ON THIS POS · SYNC NEEDS MANAGER REVIEW · '+String(latest.lastSyncError||'')
+              :'PAID LOCALLY · TABLE RELEASED ON THIS POS · WAITING FOR PRODUCTION SYNC';
+          }else if(latest.localDineInPaymentSyncState==='confirmed'){
+            status.textContent='PAID · CONFIRMED BY PRODUCTION · TABLE CLOSED';
+          }
+        }
+        await updateSyncBox();
+      }).catch(syncError=>console.warn('Dine-in payment remains safely queued after local table release.',syncError));
+    }
+    return true;
+  }
   if(type!=='delivery'&&(String(order.paymentStatus||'').toLowerCase()==='paid'||current.pendingPayment)){
     const method=String(order.paymentMethod||current.paymentMethod||'Cash');
     current=window.FlameChickPosPaymentCollection.attachPendingPayment(current,{
