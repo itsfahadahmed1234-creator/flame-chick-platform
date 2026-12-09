@@ -350,12 +350,12 @@ BEGIN
     ) FROM public.order_items WHERE order_id=v_dine_order_id
   ),true);
   changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(manager::text),true);
-  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('a',64)),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('8',64)),true);
   changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
     'request_id',dine_payment_request,'amount',200,'payment_method','cash'
   ),true);
   result:=public.flame_chick_sync_pos_order(changed);
-  IF result->>'ok'<>'true' OR result->>'local_revision'<>'3'
+  IF result->>'ok'<>'true' OR result->>'local_revision'<>'4'
      OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
      OR (result->>'paid_amount')::numeric<>200 OR (result->>'balance_due')::numeric<>0
      OR (SELECT local_revision FROM public.orders WHERE id=v_dine_order_id)<>4
