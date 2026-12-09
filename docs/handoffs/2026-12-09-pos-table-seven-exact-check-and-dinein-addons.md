@@ -96,3 +96,16 @@ The Supabase log query quota was exceeded. Do not use Supabase Logs Explorer, Su
 ## Next continuation
 
 Start from Draft PR #61 and branch `fix/pos-dinein-table-amendments-2026-12-09`. Review the nine-file diff and PR checks, complete the authorised browser acceptance, then wait for explicit approval before merging to `release/pos-rider-delivery-optimization-2026-11-28`. The existing isolated POS release workflow remains the only deployment route; do not deploy the candidate directly.
+
+
+## Cloudflare PR status check note — 2026-12-09
+
+The PR head `f6fa8ef7d366ff2a487e66b7661b0afadb57a259` has all four project-owned GitHub Actions checks green (local database regression, Order API/offline-history regression, POS promotion/build/dry-run, and POS arrival/layout checks). The additional Cloudflare check **Workers Builds: flame-chick-platform** is red for a separate preview configuration issue.
+
+Read-only Cloudflare build metadata for build `7bee4131-f84b-4a05-8669-141b3729532d` confirms:
+- It was triggered by a push to `fix/pos-dinein-table-amendments-2026-12-09`, commit `f6fa8ef7d366ff2a487e66b7661b0afadb57a259`.
+- The configured deploy command is `npx wrangler preview`.
+- Wrangler stopped because the current `flame-chick-platform` configuration has no `previews` block. No preview URL/artifact was created.
+- The latest deployment list for the `flame-chick-platform` Worker still contains only its two existing dashboard-template deployments from 2026-11-27. No new Worker deployment was created by this failed preview build.
+
+This is not one of the POS CI/dry-run gates and does not indicate a failed POS source test. The preview trigger and Wrangler configuration were deliberately left unchanged: adding `previews: {}` would enable a new preview environment, which should be reviewed separately for resource/binding isolation before enabling. Do not confuse this separate `flame-chick-platform` Worker build check with deployment of the live `flamechickpos` POS Worker. No production Worker traffic was changed by this failed preview command.
