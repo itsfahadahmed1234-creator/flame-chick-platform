@@ -928,7 +928,8 @@ async function buildStaffPosSyncPayload(
       return websiteError(String(err.code??"POS_DINE_IN_FULL_CART_INVALID"),
         String(err.message??"The complete Dine-in cart could not be verified."),400);
     }
-    fullOrderSubtotal=Number(fullOrderPriced.data.subtotal);
+    const fullOrderData=fullOrderPriced.data as Record<string,unknown>;
+    fullOrderSubtotal=Number(fullOrderData.subtotal);
     fullOrderTotal=fullOrderSubtotal;
     if(!Number.isFinite(fullOrderSubtotal)||fullOrderSubtotal<=subtotal||fullOrderSubtotal>9999999999.99){
       return websiteError("POS_DINE_IN_APPEND_TOTAL_INVALID","The complete Dine-in cart total does not include valid additional items.",400);
@@ -1008,12 +1009,12 @@ async function buildStaffPosSyncPayload(
       base_server_revision:Number(baseServerRevision)
     }:{})
   };
-  const requestFingerprint=amendmentMode==="append"
+  const requestFingerprint:Record<string,unknown>=amendmentMode==="append"
     ?{
       ...canonical,
       subtotal:fullOrderSubtotal,
       total:fullOrderTotal,
-      items:fullOrderPriced.data.items
+      items:fullOrderData.items
     }
     :canonical;
   delete (requestFingerprint as Record<string,unknown>).amendment_mode;
