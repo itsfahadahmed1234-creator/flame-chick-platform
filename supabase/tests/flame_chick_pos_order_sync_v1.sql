@@ -130,6 +130,10 @@ DECLARE
   changed jsonb;
   v_dine_order_id uuid;
   first_dine_item_id uuid;
+  append_item_count bigint;
+  append_line_sum numeric;
+  append_first_item_id uuid;
+  append_audit_count bigint;
   pickup_order_id uuid;
   delivery_order_id uuid;
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
@@ -265,15 +269,20 @@ BEGIN
   changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
   changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb('e3333333-3333-4333-8333-333333333339'::text),true);
   result:=public.flame_chick_sync_pos_order(changed);
+  SELECT count(*),sum(line_total) INTO append_item_count,append_line_sum
+  FROM public.order_items WHERE order_id=v_dine_order_id;
+  SELECT id INTO append_first_item_id FROM public.order_items
+  WHERE order_id=v_dine_order_id AND line_number=1;
+  SELECT count(*) INTO append_audit_count FROM public.order_status_history
+  WHERE order_id=v_dine_order_id AND action='pos_dine_in_items_added';
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'false'
      OR result->>'status'<>'served' OR result->>'local_revision'<>'4'
      OR (SELECT subtotal FROM public.orders WHERE id=v_dine_order_id)<>200
      OR (SELECT total FROM public.orders WHERE id=v_dine_order_id)<>200
-     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2
-     OR (SELECT id FROM public.order_items WHERE order_id=v_dine_order_id AND line_number=1)<>first_dine_item_id
-     OR (SELECT sum(line_total) FROM public.order_items WHERE order_id=v_dine_order_id)<>200
-     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=v_dine_order_id AND action='pos_dine_in_items_added')<>1 THEN
-    RAISE EXCEPTION 'POS_DINE_IN_APPEND_FAILED: %',result;
+     OR append_item_count<>2 OR append_first_item_id<>first_dine_item_id
+     OR append_line_sum<>200 OR append_audit_count<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_FAILED: result %, item_count %, line_sum %, first_item %, expected_first %, audit_count %',
+      result,append_item_count,append_line_sum,append_first_item_id,first_dine_item_id,append_audit_count;
   END IF;
   result:=public.flame_chick_sync_pos_order(changed);
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
