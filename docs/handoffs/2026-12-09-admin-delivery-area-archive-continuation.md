@@ -54,36 +54,43 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - `PROJECT_HANDOFF.md`
 - This handoff file.
 
-## PR and verification
+## PR, CI and production release record — 2026-12-09
 
-- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60.
-- Branch: `work/admin-delivery-area-delete-2026-12-09`; target `cloudflare/admin-production`; base `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
-- Feature implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`.
-- Admin Static Checks run #575 (ID `48278010753`) completed successfully on `c2435034f9c3bfd1366887a330bec720f77e11de`. The workflow's JavaScript/Node test step (including all six new archive tests), Admin static asset/invitation wiring, and POS/Rider inline-script parsing all passed.
-- Edge Function Static Checks run #160 (ID `48278863843`) completed successfully on latest source/workflow commit `f05b2a8d9674c3fb8ec531ada6e9aaf0a8aee46b`. Deno type-checking, synthetic Website Order API quote/checkout route tests, and existing Flame Chick pricing/RPC/key-contract tests all passed.
-- The Edge workflow did not initially include this working branch in its push branch filter. The branch was added, which triggered run #160 above.
-- The separate Cloudflare Worker preview build for this feature branch failed with a Wrangler preview-configuration complaint and produced no preview artifact or deployment. This is unrelated to the Admin Static Checks and Edge Function Static Checks and did not deploy Admin Pages or the Order API. Do not modify Worker configuration for this task.
-- Earlier Admin Static Checks #572 passed 249 tests for the superseded hard-delete proposal; it is not relevant to acceptance of this archive design.
-- The additive migration was applied to Production on 2026-12-09 and is recorded in Supabase migration history as version `20261209104705` (`flame_chick_delivery_area_archive_v1`). The migration added `is_archived boolean NOT NULL DEFAULT false`; verification confirmed the one existing delivery-area row remains unarchived, RLS remains enabled, the Admin/Owner-only RPC permissions remain intact, and the Orders restrictive FK remains unchanged. No delivery-area/order row was mutated.
-- PR #60 remains open, unmerged and draft. The additive Production migration and the minimal Order API version 21 archive-filter update are applied; PR merge and Admin Pages deployment remain pending separate approval.
-- No delivery-area/configuration/order/customer/auth/catalog/storage business row or secret setting was changed by the deployment. No Supabase logs were accessed.
+- PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60.
+- PR title: “Admin: separate delivery-area deactivation and reversible archive”.
+- Source branch: `work/admin-delivery-area-delete-2026-12-09`; target: `cloudflare/admin-production`; base commit: `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
+- PR #60 was marked ready and squash-merged successfully. Merge commit: `e05f2c03ec9092352c811795dfe56a911082cab9`. PR is closed and merged.
+- Admin Static Checks #575 (ID `48278010753`) passed on the feature implementation checkpoint; Admin Static Checks #579 (ID `48284904684`) passed after the migration filename and test path were aligned to the Production ledger.
+- Post-merge Admin Static Checks run `48308465391` passed. Post-merge Edge Function type-check run `48308465361` passed.
+- Cloudflare Workers Build check `148319482831` failed on Worker project `flame-chick-platform` because of the previously observed unrelated Wrangler preview configuration issue. It did not deploy the Worker. It did not block the separate Cloudflare Pages deployment, which succeeded. Do not change Worker configuration as part of this task.
+- A static CI check does not replace a live Admin browser acceptance test. That visual acceptance remains outstanding.
 
 ## Production migration and Order API deployment checkpoint
 
-- Production schema migration applied successfully on 2026-12-09; Supabase migration ledger version `20261209104705`.
-- Verified the `is_archived boolean NOT NULL DEFAULT false` column; the single existing delivery-area row remained unarchived; RLS, authenticated-only public wrapper permissions and Orders `RESTRICT` FK remained unchanged.
-- Existing `flame-chick-order-api` deployed as **version 21 ACTIVE**, keeping `verify_jwt=false`. Deployment was based on the actual version 20 deployed bundle and changed exactly one line: `query.set("is_archived","eq.false");` directly after `is_active=eq.true` in the customer delivery-area query. The same five files were kept. Read-back confirmed this filter exists exactly once and function version/config are correct.
-- Important source drift: the current deployed version 20 bundle is not identical to the newer Order API source on the PR base branch. The PR diff itself adds only the archive filter, but the base branch contains other Order API updates not present in Production. We intentionally did not deploy those unrelated changes. Before any future Order API replacement, reconcile and review the deployed version 21 snapshot versus repository code.
-- No runtime endpoint invocation was performed in this deployment step because the available connector exposes deploy and read-back but no safe function-invocation action; no browser/customer order or payment action was used. Existing synthetic Order API CI remains the automated route check. Do not use Supabase logs for validation.
-- No real customer order, quote submission, archive action, delivery-area status change or other database row mutation was performed.
+- Production schema migration applied successfully on 2026-12-09; Supabase migration ledger version `20261209104705`, name `flame_chick_delivery_area_archive_v1`.
+- Verified the `is_archived boolean NOT NULL DEFAULT false` column; the one existing delivery-area row remained unarchived; RLS, authenticated-only public wrapper permissions, internal `SECURITY DEFINER` and Orders `RESTRICT` FK remained unchanged.
+- Existing `flame-chick-order-api` deployed as **version 21 ACTIVE**, keeping `verify_jwt=false`. Deployment was based on the actual version 20 deployed bundle and changed exactly one line: `query.set("is_archived","eq.false");` directly after `is_active=eq.true` in the customer delivery-area query. All five existing files were kept. Read-back confirmed this filter exists exactly once and function version/config are correct.
+- Important source drift: the deployed version 20 bundle was not identical to the newer Order API source on the PR base branch. We intentionally excluded unrelated repository source changes from version 21. Before any future Order API replacement, reconcile the deployed version 21 snapshot against repository source.
+- No runtime Order API endpoint invocation was performed because the available Supabase connector exposes deploy and read-back, but no safe function-invocation action. No browser/customer checkout, real order, payment, archive, deactivation or restore action was performed. Do not use Supabase logs for validation.
+- No real customer order, quote submission or delivery-area/order business-row mutation was performed as part of this deployment.
 
-## Remaining release steps
+## Admin Pages production deployment checkpoint
 
-1. Obtain separate explicit approval to merge/release PR #60 and deploy Admin Pages with the three-list UI.
-2. After Admin Pages is deployed, verify grouping and controls in the browser. Do not press archive/deactivate/restore on the existing Production area unless a separate test plan and approval explicitly cover that data change.
-3. Keep source/deployment reconciliation for Order API as a tracked task before any later Edge Function upgrade.
+- Existing Cloudflare Pages project `flamechickadmin` automatically deployed the merge commit `e05f2c03ec9092352c811795dfe56a911082cab9`.
+- Production deployment ID: `0962ef81-6e3a-486d-a695-420cc29e42cd`; canonical deployment URL: `https://0962ef81.flamechickadmin.pages.dev`; canonical project URL: `https://flamechickadmin.pages.dev/`.
+- Cloudflare Pages check `148319078579` completed successfully. Cloudflare's deployment read-back confirmed all five stages—queued, initialize, clone_repo, build, deploy—succeeded and the deployment environment is `production`.
+- Existing Pages configuration remained unchanged: project `flamechickadmin`, production branch `cloudflare/admin-production`, root `apps/flame-chick-admin`, blank build command, output directory `.`, path include `apps/flame-chick-admin/*`, no Pages Functions. No environment variables or project settings were edited.
+- The deployed Pages project still has only the existing domain `flamechickadmin.pages.dev`; no custom-domain/DNS change was made.
 
+## Remaining live acceptance boundary
 
+- The already-open Admin browser tabs were opened before the release and their captured page content is stale; they still show the old Delivery areas grouping. The current deployment is confirmed in Cloudflare, but fresh browser rendering of the new grouping has not yet been observed.
+- Operator instruction: hard-refresh `https://flamechickadmin.pages.dev/` with **Ctrl+F5**, sign in as Admin or Owner, open **Delivery areas**, and visually verify:
+  1. Active delivery areas in the main list.
+  2. Deactivated delivery areas in a visible separate section immediately below Active.
+  3. Deleted delivery areas behind “Show deleted delivery areas”.
+- Do not click Deactivate, Reactivate, Delete/Archive or Restore on the existing Production area during this visual check. No dedicated disposable/test area was created. Any state-changing acceptance test needs its own explicit test plan and authorization to avoid changing actual checkout availability.
+- The old open browser tab can contain stale authenticated UI state; refresh it before concluding whether the page is current. This handoff does not claim live UI acceptance.
 
 ## Hard guardrails
 
