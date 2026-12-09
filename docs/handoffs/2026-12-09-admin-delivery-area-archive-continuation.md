@@ -31,7 +31,7 @@ Archive is independent of active status. Archiving an active area preserves `is_
 
 ## Implementation committed to the draft PR
 
-- Replaced the permanent-delete draft with an additive migration `supabase/migrations/20261209135000_flame_chick_delivery_area_archive_v1.sql`.
+- Replaced the permanent-delete draft with an additive migration `supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql`.
 - Migration adds `is_archived boolean NOT NULL DEFAULT false`; existing rows remain unarchived by default.
 - Added finite authenticated RPC action `area_archive_set`, requiring `branch_id`, `area_id`, and boolean `is_archived`. It changes only `is_archived` and `updated_by`, not `is_active`, and has no physical delete statement.
 - RPC list response includes `is_archived`.
@@ -40,7 +40,7 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Archive and deactivation each require confirmation. Archive confirmation explicitly says it is reversible and preserves history.
 - The existing customer Order API now requires both `is_active=true` and `is_archived=false`.
 - Existing Orders FK, RLS, user permissions and other Edge Functions remain unchanged.
-- The original permanent-delete migration and static test were removed from the PR branch; archive replacements are `20261209135000_flame_chick_delivery_area_archive_v1.sql` and `tests/delivery-area-archive.test.mjs`.
+- The original permanent-delete migration and static test were removed from the PR branch; archive replacements are `20261209104705_flame_chick_delivery_area_archive_v1.sql` and `tests/delivery-area-archive.test.mjs`.
 
 ## Files changed in current implementation commit
 
@@ -49,7 +49,7 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - `apps/flame-chick-admin/styles.css`
 - `supabase/functions/flame-chick-order-api/index.ts`
 - `.github/workflows/ci-admin-static.yml`
-- `supabase/migrations/20261209135000_flame_chick_delivery_area_archive_v1.sql` (candidate only; not applied)
+- `supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql` (applied to Production; ledger version `20261209104705`)
 - `tests/delivery-area-archive.test.mjs`
 - `PROJECT_HANDOFF.md`
 - This handoff file.
@@ -64,18 +64,17 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - The Edge workflow did not initially include this working branch in its push branch filter. The branch was added, which triggered run #160 above.
 - The separate Cloudflare Worker preview build for this feature branch failed with a Wrangler preview-configuration complaint and produced no preview artifact or deployment. This is unrelated to the Admin Static Checks and Edge Function Static Checks and did not deploy Admin Pages or the Order API. Do not modify Worker configuration for this task.
 - Earlier Admin Static Checks #572 passed 249 tests for the superseded hard-delete proposal; it is not relevant to acceptance of this archive design.
-- Local Postgres migration replay and live Admin browser/checkout acceptance were not performed in this runtime. The GitHub CI results validate static checks and the synthetic Order API routes but do not prove the migration has run or that a production rollout occurred.
-- PR #60 remains open, unmerged and draft. No PR merge, migration application, Admin Pages deployment or Order API deployment is included or authorized.
+- The additive migration was applied to Production on 2026-12-09 and is recorded in Supabase migration history as version `20261209104705` (`flame_chick_delivery_area_archive_v1`). The migration added `is_archived boolean NOT NULL DEFAULT false`; verification confirmed the one existing delivery-area row remains unarchived, RLS remains enabled, the Admin/Owner-only RPC permissions remain intact, and the Orders restrictive FK remains unchanged. No delivery-area/order row was mutated.
+- PR #60 remains open, unmerged and draft. The additive Production migration is applied; PR merge, Admin Pages deployment and Order API deployment have not been authorized or performed.
 - No Production delivery-area/configuration/order/customer/auth/catalog/storage/secret setting was changed. No Supabase logs were accessed.
 
 ## Deployment and migration ordering for later approval
 
 This source changes both Admin and the customer Order API. A future release must:
-1. Review the additive DB migration and the security boundary in the existing authenticated RPC.
-2. Apply the migration only after explicit user approval.
-3. Deploy the Order API with the `is_archived=false` filter and validate its endpoint without creating a real customer order.
-4. Deploy Admin Pages with the three-list UI and verify the grouping/restore controls.
-5. Exercise area archive and restore only using an explicitly approved test area after agreeing on how to avoid changing real Production delivery choices.
+1. Production migration is applied and verified (ledger version `20261209104705`).
+2. Obtain separate explicit approval to deploy the existing Order API with the `is_archived=false` filter; validate its endpoint without creating a real customer order.
+3. Obtain separate explicit approval to merge/release PR #60 and deploy Admin Pages with the three-list UI.
+4. Exercise area archive and restore only using an explicitly approved test area after agreeing on how to avoid changing real Production delivery choices.
 
 Do not deploy only the Admin UI before the database column/RPC exists. Do not deploy the Order API archive filter before the column exists; that would make area query fail closed.
 
@@ -83,7 +82,7 @@ Do not deploy only the Admin UI before the database column/RPC exists. Do not de
 
 - Never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains, or any alternate Supabase log interface.
 - Do not modify `main`.
-- Do not merge PR #60 or apply/deploy its migration/API/Admin source without explicit separate approval.
+- Do not merge PR #60 or deploy the Order API/Admin Pages without separate explicit approval. The Production migration is already applied.
 - Keep Supabase Free; no staging project or paid upgrade.
 - Do not alter POS or Rider.
 - Preserve all historical orders and delivery-area rows permanently.
