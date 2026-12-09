@@ -910,6 +910,7 @@ async function buildStaffPosSyncPayload(
     return websiteError("POS_DINE_IN_AMENDMENT_MODE_INVALID","The Dine-in amendment mode is invalid.",400);
   }
   let fullOrderPriced:any=null;
+  let fullOrderData:Record<string,unknown>={};
   let fullOrderSubtotal=subtotal;
   let fullOrderTotal=subtotal+deliveryFee;
   if(amendmentMode==="append"){
@@ -928,7 +929,7 @@ async function buildStaffPosSyncPayload(
       return websiteError(String(err.code??"POS_DINE_IN_FULL_CART_INVALID"),
         String(err.message??"The complete Dine-in cart could not be verified."),400);
     }
-    const fullOrderData=fullOrderPriced.data as Record<string,unknown>;
+    fullOrderData=fullOrderPriced.data as Record<string,unknown>;
     fullOrderSubtotal=Number(fullOrderData.subtotal);
     fullOrderTotal=fullOrderSubtotal;
     if(!Number.isFinite(fullOrderSubtotal)||fullOrderSubtotal<=subtotal||fullOrderSubtotal>9999999999.99){
