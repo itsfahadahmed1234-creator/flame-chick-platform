@@ -903,13 +903,31 @@ async function buildStaffPosSyncPayload(
   if(!["replace","append"].includes(amendmentMode)){
     return websiteError("POS_DINE_IN_AMENDMENT_MODE_INVALID","The Dine-in amendment mode is invalid.",400);
   }
+  let fullOrderPriced:any=null;
+  let fullOrderSubtotal=subtotal;
+  let fullOrderTotal=subtotal+deliveryFee;
   if(amendmentMode==="append"){
-    if(fulfillmentType!=="dine_in"||(body.payment!==undefined&&body.payment!==null)||
-       !Number.isSafeInteger(baseServerRevision)||Number(baseServerRevision)<1||
-       Number(revision)!==Number(baseServerRevision)+1){
-      return websiteError("POS_DINE_IN_APPEND_INVALID","Adding items requires an unpaid Dine-in check, its current Production revision and one new revision. Payment is submitted separately.",400);
+    const amendmentRequestId=typeof body.amendment_request_id==="string"?body.amendment_request_id.trim():"";
+    if(fulfillmentType!=="dine_in"||!Number.isSafeInteger(baseServerRevision)||Number(baseServerRevision)<1||
+       Number(revision)!==Number(baseServerRevision)+1||!POS_ID_RE.test(amendmentRequestId)||
+       !Array.isArray(body.full_order_items)||body.full_order_items.length<2||body.full_order_items.length>100){
+      return websiteError("POS_DINE_IN_APPEND_INVALID","Adding items requires a valid unpaid Dine-in check, current Production revision, stable request ID and full final cart.",400);
     }
-  }else if(body.base_server_revision!==undefined){
+    const fullPricingRequest={...pricingRequest,items:body.full_order_items};
+    fullOrderPriced=calculateWebsiteOrder(snapshot,fullPricingRequest,{
+      contract,dealView,databaseNow:snapshot.databaseNow,staffPos:true,staffPosRole:context.role
+    });
+    if(!isObject(fullOrderPriced)||fullOrderPriced.ok!==true){
+      const err=isObject(fullOrderPriced?.error)?fullOrderPriced.error:{};
+      return websiteError(String(err.code??"POS_DINE_IN_FULL_CART_INVALID"),
+        String(err.message??"The complete Dine-in cart could not be verified."),400);
+    }
+    fullOrderSubtotal=Number(fullOrderPriced.data.subtotal);
+    fullOrderTotal=fullOrderSubtotal;
+    if(!Number.isFinite(fullOrderSubtotal)||fullOrderSubtotal<=subtotal||fullOrderSubtotal>9999999999.99){
+      return websiteError("POS_DINE_IN_APPEND_TOTAL_INVALID","The complete Dine-in cart total does not include valid additional items.",400);
+    }
+  }else if(body.base_server_revision!==undefined||body.full_order_items!==undefined||body.amendment_request_id!==undefined){
     return websiteError("POS_DINE_IN_APPEND_INVALID","A base Production revision is only valid for an append-only Dine-in amendment.",400);
   }
 
@@ -948,7 +966,7 @@ async function buildStaffPosSyncPayload(
     const amount = body.payment.amount;
     const method = typeof body.payment.payment_method === "string" ? body.payment.payment_method.trim().toLowerCase() : "";
     if (!POS_ID_RE.test(requestId) || typeof amount !== "number" || !Number.isFinite(amount) ||
-        amount <= 0 || amount > total || Math.round(amount * 100) !== amount * 100 ||
+        amount <= 0 || amount > fullOrderTotal || Math.round(amount * 100) !== amount * 100 ||
         !["cash","card","bank"].includes(method)) {
       return websiteError("POS_PAYMENT_REQUEST_INVALID","The POS payment request must contain a unique UUID, valid amount and Cash, Card or Bank method.",400);
     }
@@ -988,9 +1006,27 @@ async function buildStaffPosSyncPayload(
       base_server_revision:Number(baseServerRevision)
     }:{})
   };
-  const requestHash = await sha256Hex(stableJson(canonical));
+  const requestFingerprint=amendmentMode==="append"
+    ?{
+      ...canonical,
+      subtotal:fullOrderSubtotal,
+      total:fullOrderTotal,
+      items:fullOrderPriced.data.items
+    }
+    :canonical;
+  delete (requestFingerprint as Record<string,unknown>).amendment_mode;
+  delete (requestFingerprint as Record<string,unknown>).base_server_revision;
+  const requestHash = await sha256Hex(stableJson(requestFingerprint));
   if (!requestHash) return websiteError("POS_REQUEST_HASH_FAILED","The POS request could not be secured for safe retry.",503);
-  const payload = {...canonical,request_hash:requestHash,...(posPayment ? {payment:posPayment} : {})};
+  const payload = {
+    ...canonical,request_hash:requestHash,
+    ...(amendmentMode==="append"?{
+      amendment_request_id:String(body.amendment_request_id),
+      full_order_subtotal:fullOrderSubtotal,
+      full_order_total:fullOrderTotal
+    }:{}),
+    ...(posPayment ? {payment:posPayment} : {})
+  };
   return {
     ok:true,
     payload,
