@@ -349,6 +349,8 @@ BEGIN
       ) ORDER BY line_number
     ) FROM public.order_items WHERE order_id=v_dine_order_id
   ),true);
+  changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(manager::text),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('a',64)),true);
   changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
     'request_id',dine_payment_request,'amount',200,'payment_method','cash'
   ),true);
