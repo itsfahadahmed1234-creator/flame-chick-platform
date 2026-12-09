@@ -5,7 +5,8 @@ Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 Production Admin branch: `cloudflare/admin-production`
 Working branch: `work/admin-delivery-area-delete-2026-12-09`
 Base commit: `c1e96e33780ce1c01bd6e681226dc6b747232aab`
-Implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`
+Initial implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`
+Latest pre-CI-fix checkpoint: `c2435034f9c3bfd1366887a330bec720f77e11de`
 Supabase Production project: `adkrxfnawdiljhjaavnj` (Mumbai, Free)
 
 ## User-approved behavior
@@ -58,7 +59,8 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Branch: `work/admin-delivery-area-delete-2026-12-09`; target `cloudflare/admin-production`.
 - Current implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`.
 - Earlier Admin Static Checks run #572 passed 249 tests for the superseded hard-delete proposal; do not treat it as validation for this archive design.
-- Current source still needs fresh Admin Static Checks and Edge Function/order-API checks. CI result must match the current head SHA before claiming success.
+- Admin Static Checks run #575 (`48278010753`) completed successfully on the initial archived-area implementation commit `c2435034f9c3bfd1366887a330bec720f77e11de`. This validated the Admin source, static regression test, assets and existing POS/Rider parse checks.
+- Edge Function workflow originally did not include this feature branch in its push branch filter. This update adds the branch; a new commit must now trigger Deno type checks and synthetic Website Order API route tests. Do not claim those have passed until the latest head's workflow run completes.
 - This runtime has no local repository checkout or Supabase CLI; no local Node test, Deno test, or Postgres migration replay was performed. GitHub Actions is the immediate next verification gate.
 - No PR merge, migration application, Admin Pages deploy or Order API deploy is included/authorized.
 - No Production delivery-area/configuration/order/customer/auth/catalog/storage/secret setting was changed. No Supabase logs were accessed.
