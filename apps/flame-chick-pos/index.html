@@ -5289,8 +5289,7 @@ async function syncPendingUnifiedPosOrderPass(){
           }
           payloadOrder={
             ...order,items:pendingAppend.items.map(line=>({...line})),
-            subtotal:deltaSubtotal,discount:0,deliveryFee:0,total:deltaSubtotal,
-            pendingPayment:undefined
+            subtotal:deltaSubtotal,discount:0,deliveryFee:0,total:deltaSubtotal
           };
         }
         const payload=window.FlameChickPosSyncV3.buildSyncPayload(payloadOrder,catalogSnapshot,flameChickStaffProfile.branch_id,{
@@ -6227,7 +6226,7 @@ function buildRemoteDineInCartItems(remote){
       const modifierTotal=modifiers.reduce((sum,modifier)=>sum+modifier.price,0);
       return {key:'REMOTE-PRODUCT:'+variantId+':'+modifierKey,itemId:variantId,variantId,productId,
         itemName:name,quantity,price:base+modifierTotal,basePrice:base,modifierTotal,modifiers,contents,
-        type:'normal',description:String(line.item_notes||'')};
+        type:'normal',note:String(line.item_notes||'')};
     }
     if(line.line_kind==='deal'){
       const snapshot=line.item_snapshot&&typeof line.item_snapshot==='object'?line.item_snapshot:{};
