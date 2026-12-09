@@ -77,7 +77,7 @@ test("initial POS INSERT persists the requested local revision instead of relyin
 });
 
 test("a Served Dine-in full payment is atomic and exact payment retries cannot duplicate ledger or completion history", () => {
-  assert.match(posSyncSqlTest, /A served Dine-in payment is allowed at the same immutable order revision/);
+  assert.match(posSyncSqlTest, /A Served Dine-in payment can settle the appended full table total/);
   assert.match(posSyncSqlTest, /POS_DINE_IN_SERVED_PAYMENT_FAILED/);
   assert.match(posSyncSqlTest, /POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
   assert.match(posSyncSqlTest, /payment_collection_completed/);
@@ -154,7 +154,7 @@ test("Dine-in amendments are append-only and the database preserves kitchen line
   assert.match(dineInAppendMigration,/v_existing\.status NOT IN \('new','accepted','preparing','ready','served'\)/);
   assert.match(dineInAppendMigration,/INSERT INTO public.order_status_history[\s\S]*pos_dine_in_items_added/);
   assert.match(dineInAppendMigration,/SELECT COALESCE\(pg_catalog\.max\(line_number\),0\)/);
-  assert.match(dineInAppendMigration,/v_full_order_total<>v_existing\.total\+v_total/);
+  assert.match(dineInAppendMigration,/v_full_order_total IS DISTINCT FROM v_existing\.total\+v_total/);
   assert.match(dineInAppendMigration,/POS_DINE_IN_APPEND_CONFLICT/);
   assert.match(posSyncSqlTest,/POS_DINE_IN_APPEND_FAILED/);
   assert.match(posSyncSqlTest,/POS_DINE_IN_APPEND_REPLAY_FAILED/);
