@@ -102,9 +102,11 @@ BEGIN
       v_order_id:=v_existing.id; v_updated:=true;
       UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,customer_name=v_customer_name,
         customer_phone=v_customer_phone,notes=v_notes,payment_method_summary=v_payment_method,
+        proposed_payment_method=CASE WHEN v_fulfillment='delivery' THEN COALESCE(v_proposed_payment_method,proposed_payment_method) ELSE NULL END,
         delivery_address=v_address,delivery_area_id=v_area_id,delivery_area_name_snapshot=v_area_name,delivery_other_locality_snapshot=v_other_locality,
         delivery_area_fee_snapshot=v_delivery_fee,delivery_selection_type=v_selection_type,delivery_instructions=v_instructions,
-        subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,total=v_total,
+        subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,
+        delivery_fee_waived=v_delivery_fee_waived,delivery_fee_before_waiver=v_delivery_fee_before_waiver,total=v_total,
         catalog_publication_id=NULLIF(p_payload->>'catalog_publication_id','')::uuid,
         catalog_version=NULLIF(p_payload->>'catalog_version','')::bigint,
         table_reference=v_table_reference,table_label_snapshot=v_table_label,scheduled_for=v_scheduled_for,
@@ -149,9 +151,11 @@ $old$;
         v_updated:=true;
         UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,customer_name=v_customer_name,
           customer_phone=v_customer_phone,notes=v_notes,payment_method_summary=v_payment_method,
+          proposed_payment_method=CASE WHEN v_fulfillment='delivery' THEN COALESCE(v_proposed_payment_method,proposed_payment_method) ELSE NULL END,
           delivery_address=v_address,delivery_area_id=v_area_id,delivery_area_name_snapshot=v_area_name,delivery_other_locality_snapshot=v_other_locality,
           delivery_area_fee_snapshot=v_delivery_fee,delivery_selection_type=v_selection_type,delivery_instructions=v_instructions,
-          subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,total=v_total,
+          subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,
+          delivery_fee_waived=v_delivery_fee_waived,delivery_fee_before_waiver=v_delivery_fee_before_waiver,total=v_total,
           catalog_publication_id=NULLIF(p_payload->>'catalog_publication_id','')::uuid,
           catalog_version=NULLIF(p_payload->>'catalog_version','')::bigint,
           table_reference=v_table_reference,table_label_snapshot=v_table_label,scheduled_for=v_scheduled_for,
@@ -163,13 +167,7 @@ $old$;
     END IF;
 $new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
-  IF v_count<>1 THEN
-    RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_REVISION_BRANCH_MISMATCH count=% snippet=%',
-      v_count,
-      pg_catalog.substr(v_definition,
-        GREATEST(pg_catalog.strpos(v_definition,'IF v_revision=v_existing.local_revision THEN')-180,1),
-        2600);
-  END IF;
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_REVISION_BRANCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
   v_old:=$old$  IF v_updated OR v_existing.id IS NULL THEN
