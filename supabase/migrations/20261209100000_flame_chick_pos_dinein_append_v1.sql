@@ -1,6 +1,6 @@
 -- Append-only amendments for active unpaid Dine-in checks.
--- Existing order lines are never deleted or rewritten. Only the new lines are inserted.
--- This migration patches the existing service-role-only RPC in place.
+-- Existing kitchen lines remain immutable; only newly added lines are inserted.
+-- The existing service-role-only synchronization RPC is patched in place.
 BEGIN;
 
 DO $preflight$
@@ -78,9 +78,10 @@ BEGIN
     IF v_fulfillment<>'dine_in' OR v_base_server_revision IS NULL OR v_base_server_revision<1
        OR v_revision<>v_base_server_revision+1 OR v_full_order_subtotal IS NULL OR v_full_order_total IS NULL
        OR v_full_order_subtotal<=0 OR v_full_order_total<>v_full_order_subtotal OR v_delivery_fee<>0
-       OR v_amendment_request_id IS NULL OR pg_catalog.jsonb_typeof(p_payload->'full_order_subtotal') NOT IN ('number','string')
+       OR v_amendment_request_id IS NULL
+       OR pg_catalog.jsonb_typeof(p_payload->'full_order_subtotal') NOT IN ('number','string')
        OR pg_catalog.jsonb_typeof(p_payload->'full_order_total') NOT IN ('number','string') THEN
-      RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_DINE_IN_APPEND_INVALID','message','Only a valid unpaid Dine-in check can receive a new item revision.'));
+      RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_DINE_IN_APPEND_INVALID','message','Only a valid Dine-in check can receive a new item revision.'));
     END IF;
   ELSIF p_payload ?| ARRAY['base_server_revision','full_order_subtotal','full_order_total','amendment_request_id'] THEN
     RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_DINE_IN_APPEND_INVALID','message','Append-only fields are not valid on a normal POS order sync.'));
@@ -89,57 +90,30 @@ BEGIN
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PARSE_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
-  v_new:=$new$    IF v_revision=v_existing.local_revision THEN
-      IF v_existing.request_hash<>v_request_hash
-         AND (p_payload->'payment' IS NULL OR v_amendment_mode='append') THEN
+  v_old:=$old$    IF v_revision=v_existing.local_revision THEN
+      IF v_existing.request_hash<>v_request_hash THEN
         RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_ORDER_REVISION_CONFLICT','message','This revision was already used with different order details.'));
       END IF;
-      -- A same-revision payment-only retry never rewrites items or order content.
-      -- Its amount is checked against the locked Production balance below.
       v_order_id:=v_existing.id; v_order:=v_existing;
     ELSE
-      v_order_id:=v_existing.id;
-      IF v_amendment_mode='append' THEN
-        IF v_existing.local_revision<>v_base_server_revision
-           OR v_existing.fulfillment_type<>'dine_in'
-           OR v_existing.status NOT IN ('new','accepted','preparing','ready','served')
-           OR v_existing.payment_status<>'unpaid' OR v_existing.paid_amount<>0
-           OR v_existing.discount_amount<>0 OR v_existing.delivery_fee<>0
-           OR v_existing.table_reference IS DISTINCT FROM v_table_reference
-           OR v_existing.table_label_snapshot IS DISTINCT FROM v_table_label
-           OR v_existing.customer_name IS DISTINCT FROM v_customer_name
-           OR v_existing.customer_phone IS DISTINCT FROM v_customer_phone
-           OR v_existing.notes IS DISTINCT FROM v_notes
-           OR v_existing.catalog_publication_id IS DISTINCT FROM NULLIF(p_payload->>'catalog_publication_id','')::uuid
-           OR v_existing.catalog_version IS DISTINCT FROM NULLIF(p_payload->>'catalog_version','')::bigint
-           OR v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal
-           OR v_full_order_total IS DISTINCT FROM v_existing.total+v_total THEN
-          RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_DINE_IN_APPEND_CONFLICT','message','This table changed, moved forward, or received payment. Refresh the check before adding more items.'));
-        END IF;
-        v_appending:=true;
-        UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,
-          subtotal=v_full_order_subtotal,total=v_full_order_total,updated_at=v_now
-        WHERE id=v_order_id;
-      ELSE
-        IF v_existing.status NOT IN ('new','needs_confirmation') OR v_existing.payment_status<>'unpaid' OR v_existing.paid_amount<>0 OR v_existing.fulfillment_type<>v_fulfillment THEN
-          RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_ORDER_NO_LONGER_EDITABLE','message','This order has moved forward or payment was recorded; POS edits are no longer allowed.'));
-        END IF;
-        v_updated:=true;
-        UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,customer_name=v_customer_name,
-          customer_phone=v_customer_phone,notes=v_notes,payment_method_summary=v_payment_method,
-          delivery_address=v_address,delivery_area_id=v_area_id,delivery_area_name_snapshot=v_area_name,delivery_other_locality_snapshot=v_other_locality,
-          delivery_area_fee_snapshot=v_delivery_fee,delivery_selection_type=v_selection_type,delivery_instructions=v_instructions,
-          subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,total=v_total,
-          catalog_publication_id=NULLIF(p_payload->>'catalog_publication_id','')::uuid,
-          catalog_version=NULLIF(p_payload->>'catalog_version','')::bigint,
-          table_reference=v_table_reference,table_label_snapshot=v_table_label,scheduled_for=v_scheduled_for,
-          prepare_at=v_prepare_at,kitchen_timing=v_kitchen_timing,updated_at=v_now WHERE id=v_order_id;
-        DELETE FROM public.order_item_modifiers WHERE order_id=v_order_id;
-        DELETE FROM public.order_item_components WHERE order_id=v_order_id;
-        DELETE FROM public.order_items WHERE order_id=v_order_id;
+      IF v_existing.status NOT IN ('new','needs_confirmation') OR v_existing.payment_status<>'unpaid' OR v_existing.paid_amount<>0 OR v_existing.fulfillment_type<>v_fulfillment THEN
+        RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_ORDER_NO_LONGER_EDITABLE','message','This order has moved forward or payment was recorded; POS edits are no longer allowed.'));
       END IF;
+      v_order_id:=v_existing.id; v_updated:=true;
+      UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,customer_name=v_customer_name,
+        customer_phone=v_customer_phone,notes=v_notes,payment_method_summary=v_payment_method,
+        delivery_address=v_address,delivery_area_id=v_area_id,delivery_area_name_snapshot=v_area_name,delivery_other_locality_snapshot=v_other_locality,
+        delivery_area_fee_snapshot=v_delivery_fee,delivery_selection_type=v_selection_type,delivery_instructions=v_instructions,
+        subtotal=v_subtotal,discount_amount=0,delivery_fee=v_delivery_fee,total=v_total,
+        catalog_publication_id=NULLIF(p_payload->>'catalog_publication_id','')::uuid,
+        catalog_version=NULLIF(p_payload->>'catalog_version','')::bigint,
+        table_reference=v_table_reference,table_label_snapshot=v_table_label,scheduled_for=v_scheduled_for,
+        prepare_at=v_prepare_at,kitchen_timing=v_kitchen_timing,updated_at=v_now WHERE id=v_order_id;
+      DELETE FROM public.order_item_modifiers WHERE order_id=v_order_id;
+      DELETE FROM public.order_item_components WHERE order_id=v_order_id;
+      DELETE FROM public.order_items WHERE order_id=v_order_id;
     END IF;
-$new$;
+$old$;
   v_new:=$new$    IF v_revision=v_existing.local_revision THEN
       IF v_existing.request_hash<>v_request_hash THEN
         RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_ORDER_REVISION_CONFLICT','message','This revision was already used with different order details.'));
@@ -245,8 +219,8 @@ $new$;
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PAYMENT_GUARD_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
-  v_old:=$old$OR v_existing_payment.received_by_user_id<>v_actor_id $old$;
-  v_new:=$new$new$;
+  v_old:=$old$OR v_existing_payment.received_by_user_id<>v_actor_id$old$;
+  v_new:=$new$$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PAYMENT_ACTOR_GUARD_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
@@ -260,7 +234,7 @@ $new$;
   IF pg_catalog.strpos(v_definition,'v_appending boolean:=false')=0
      OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
      OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
-     OR pg_catalog.strpos(v_definition,'full_order_subtotal')=0 THEN
+     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PATCH_NOT_COMPLETE';
   END IF;
 
@@ -279,8 +253,7 @@ BEGIN
   IF pg_catalog.strpos(v_definition,'v_appending boolean:=false')=0
      OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
      OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
-     OR pg_catalog.strpos(v_definition,'full_order_subtotal')=0
-     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal=v_existing.subtotal+v_subtotal')=0
+     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal')=0
      OR pg_catalog.strpos(v_definition,'v_existing_payment.received_by_user_id<>v_actor_id')>0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_VERIFICATION_FAILED';
   END IF;
