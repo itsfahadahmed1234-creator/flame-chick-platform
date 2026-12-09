@@ -40,6 +40,8 @@ on:
       - "tests/staff-main-branch-rider-provisioning.test.mjs"
       - "tests/admin-invitation-acceptance.test.mjs"
       - "tests/admin-navigation-access.test.mjs"
+      - "tests/delivery-area-archive.test.mjs"
+      - "supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql"
       - "tests/catalog-v3-admin.test.mjs"
       - "tests/catalog-v3-media.test.mjs"
       - "tests/catalog-v3-importer.test.mjs"
@@ -80,7 +82,7 @@ jobs:
           node --check scripts/lib/catalog-v3-importer.js
           node --check apps/flame-chick-admin/accept-invitation.js
           node --check apps/flame-chick-admin/reset-password.js
-          node --test tests/admin-password-reset.test.mjs tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/catalog-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
+          node --test tests/delivery-area-archive.test.mjs tests/admin-password-reset.test.mjs tests/admin-connection-helpers.test.mjs tests/catalog-v3-media-migration.test.mjs tests/admin-invitation-acceptance.test.mjs tests/admin-navigation-access.test.mjs tests/admin-dashboard-api.test.mjs tests/catalog-v3-admin.test.mjs tests/primary-catalog-admin.test.mjs tests/catalog-v3-media.test.mjs tests/catalog-v3-importer.test.mjs tests/edge-function-contract-hygiene.test.mjs tests/staff-admin-origin-policy.test.mjs tests/staff-admin-role-boundary.test.mjs tests/catalog-actions.test.mjs tests/staff-main-branch-rider-provisioning.test.mjs
 
       - name: Verify static page assets and invitation wiring
         run: |

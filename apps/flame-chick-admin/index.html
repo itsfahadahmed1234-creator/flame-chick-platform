@@ -129,6 +129,15 @@
           <small id="defaultDeliveryFeeStatus" class="muted" style="display:block;margin-top:9px">Not configured.</small>
         </div>
         <div id="areasList" class="area-list"><div class="surface empty-state">Loading delivery areas…</div></div>
+        <section id="deactivatedAreasSection" class="surface area-group" aria-labelledby="deactivatedAreasHeading">
+          <div class="surface-head"><div><h3 id="deactivatedAreasHeading">Deactivated delivery areas</h3><p class="muted">Temporarily paused areas stay here, separate from deleted areas. Reactivate one to return it to the active list.</p></div></div>
+          <div id="deactivatedAreasList" class="area-list"><div class="empty-state">Loading deactivated delivery areas…</div></div>
+        </section>
+        <button id="toggleDeletedAreas" class="btn btn-outline staff-inactive-toggle area-delete-toggle" type="button" aria-controls="deletedAreasPanel" aria-expanded="false" hidden>Show deleted delivery areas (0)</button>
+        <section id="deletedAreasPanel" class="surface staff-inactive-panel area-delete-panel" hidden aria-labelledby="deletedAreasHeading">
+          <div class="surface-head"><div><h3 id="deletedAreasHeading">Deleted delivery areas</h3><p class="muted">Archived areas are kept here and can be restored. Their saved Active or Deactivated setting is retained.</p></div></div>
+          <div id="deletedAreasList" class="area-list"><div class="empty-state">Loading deleted delivery areas…</div></div>
+        </section>
       </section>
 
       <section class="page" id="page-staff" hidden>

@@ -1,6 +1,25 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
 
 
+## LATEST ADMIN TASK — DELIVERY AREA DEACTIVATION + REVERSIBLE ARCHIVE — 2026-12-09 — SCHEMA + ORDER API DEPLOYED / ADMIN PR DRAFT
+
+User decision: **Active**, **Deactivated**, and **Deleted / archived** delivery areas are three distinct states shown separately in the existing Admin Delivery areas page. Implementation is isolated on branch `work/admin-delivery-area-delete-2026-12-09`, targeting `cloudflare/admin-production` from base `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
+
+- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60. PR remains open, unmerged and draft. Admin UI source changes are not yet deployed.
+- **Active delivery areas** remain in the main list (`is_active=true`, `is_archived=false`).
+- **Deactivated delivery areas** appear in a separate visible section immediately below the main list. Deactivation only changes `is_active=false`; reactivation changes it back to true.
+- **Deleted delivery areas** live in a separate collapsed section behind “Show deleted delivery areas”. Delete means reversible archive, never physical deletion.
+- **Production migration applied:** Supabase ledger `20261209104705`, migration `flame_chick_delivery_area_archive_v1`. Column `delivery_areas.is_archived` is `boolean NOT NULL DEFAULT false`. Existing one delivery-area row remains unarchived; no delivery-area/order data was changed.
+- Post-migration permission verification: delivery-area RLS remains enabled; the internal command remains `SECURITY DEFINER`; the public wrapper is invokable only by `authenticated` (not `anon` or `service_role`); Orders FK remains `RESTRICT`.
+- **Production Order API deployed:** existing `flame-chick-order-api` is now **version 21 ACTIVE**, `verify_jwt=false` preserved. Exactly one source change was applied on top of the deployed version 20 bundle: the delivery-area read adds `is_archived=eq.false` after the existing `is_active=eq.true` filter. All five deployed bundle files were preserved; no new function or secret/settings change.
+- Deployment source drift was deliberately contained: the PR base source is newer/different from the current live version 20 bundle in other API areas. To avoid releasing unrelated changes, version 21 was built from the actual deployed version 20 bundle with only the archive filter added. Future API source releases must reconcile this Production snapshot against repository source before replacing the function.
+- Post-deploy read-back confirmed version 21 ACTIVE, the exact five files, one archive filter in the delivery-area query, and `verify_jwt=false`. No real checkout/order was submitted; no write-side action was tested.
+- **Admin Static Checks #579** (run ID `48284904684`) passed after aligning the migration file name and test reference with Production ledger version. Earlier Edge Function Static Checks #160 (run ID `48278863843`) passed on the feature source/workflow checkpoint; no Order API source changes were made after that source checkpoint apart from the deployed minimal live-bundle filter which is one additive query line.
+- Post-migration health findings included the existing Auth leaked-password-protection warning and informational RLS/no-policy and unindexed-FK lints; no unrelated Auth/RLS/index configuration was changed.
+- The separate Cloudflare Worker preview configuration failure remains unrelated. No Cloudflare Worker deploy/change was made.
+- Detailed continuation: `docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`.
+- `main`, POS and Rider remain untouched. Admin Pages has not been deployed. No Supabase Logs accessed.
+
 ## LATEST STAFF ADMIN RELEASE — 2026-12-08 — PRODUCTION DEPLOYED
 
 PR #59, “Admin: scoped password reset and collapsed inactive staff roles”, is merged into `cloudflare/admin-production` at merge commit `2b02ee95353c7e0d0d77cde87df4ffe07424d580`. The source branch was `work/admin-password-recovery-inactive-roles-2026-12-08`, head `f0ff089ce8279b1410f01766797e246fce200267`. Do not modify `main`.
@@ -233,3 +252,18 @@ Post-migration Supabase security checks still show one Auth warning for leaked-p
 The detailed deployment and migration record is in `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`.
 
 **Absolute logs restriction remains:** never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternative Supabase log interface. Do not modify `main`, rebuild, or deploy Website/POS/Rider for this feature.
+
+
+## 2026-12-09 — Admin delivery-area reversible archive — Production schema applied
+
+The user approved the additive delivery-area archive migration. It was applied successfully to the Production Supabase project `adkrxfnawdiljhjaavnj` on 2026-12-09.
+
+- Supabase migration history records `flame_chick_delivery_area_archive_v1` as ledger version `20261209104705`.
+- The source migration filename is aligned to that exact ledger version: `supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql`. The test reference and detailed handoff are aligned too.
+- Post-apply verification: `delivery_areas.is_archived` exists as `boolean NOT NULL DEFAULT false`; one existing area remains unarchived; RLS remains enabled; the internal RPC remains `SECURITY DEFINER`; only authenticated callers can execute the public wrapper; and the Orders-to-delivery-area FK remains `RESTRICT`.
+- No delivery-area, order, customer, staff, catalog or other business row was changed by the migration. No archive/deactivation test was run against the existing area.
+- The existing Order API remains deployed at version 20 and does not yet filter `is_archived`. The PR source includes the filter but has not been deployed.
+- PR #60 remains a draft and unmerged on `work/admin-delivery-area-delete-2026-12-09`, targeting `cloudflare/admin-production`. Admin Pages and Order API deployments have not been performed.
+- Next release steps require separate approval: deploy the existing Order API with the archive filter, then approve merging/releasing PR #60 and deploying Admin Pages. Only after both are live should archive/restore acceptance be performed using an explicitly approved test plan.
+- Supabase project health after DDL still reports the existing leaked-password-protection warning and informational RLS/no-policy and unindexed-FK findings. Do not change unrelated Auth/RLS/index configuration as part of this feature.
+- Never access Supabase Logs or log query interfaces. Do not modify `main`, POS or Rider.

@@ -291,6 +291,7 @@ async function readBranchDeliveryConfiguration(
   query.set("restaurant_id","eq."+restaurantId);
   query.set("branch_id","eq."+branchId);
   query.set("is_active","eq.true");
+  query.set("is_archived","eq.false");
   query.set("order","sort_order.asc,name.asc");
   query.set("limit","100");
   const areas = await readAsService("delivery_areas?"+query.toString());

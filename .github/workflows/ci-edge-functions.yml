@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/production-source-audit
+      - work/admin-delivery-area-delete-2026-12-09
       - work/admin-dashboard-release
       - cloudflare/admin-production
       - work/admin-password-recovery-inactive-roles-2026-12-08
