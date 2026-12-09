@@ -4603,7 +4603,7 @@ async function renderTablesModal(){
   remoteDineChecksByTable=new Map();
   if(FLAME_CHICK_ORDER_API_READY&&flameChickStaffSession?.access_token){
     try{
-      const serverRows=(await fetchServerHistory('pos')).rows;
+      const serverRows=await fetchServerOpenDineInChecks();
       for(const remote of serverRows){
         if(String(remote.fulfillmentType||'').toLowerCase()!=='dine-in')continue;
         const status=String(remote.status||'').toLowerCase();
@@ -4706,7 +4706,48 @@ async function transferActiveDineCheckToTable(tableId){
 
 async function openOrStartTable(tableId){
   const t=findTable(tableId); if(!t)return;
-  const existing=await getOpenDineCheckForTable_(t);
+  let existing=await getOpenDineCheckForTable_(t);
+  if(existing?.serverOrderId&&navigator.onLine&&flameChickStaffSession?.access_token){
+    try{
+      const remote=await fetchServerOrderById(existing.serverOrderId);
+      if(!remote){
+        showToast(t.name+' could not be found in Production. Nothing was changed; refresh the table board and retry.');
+        return;
+      }
+      if(String(remote.syncOrderId||'')!==String(existing.syncOrderId||'')||
+         String(remote.fulfillmentType||'').toLowerCase()!=='dine-in'||
+         String(remote.TableID||remote.tableNumber||'')!==String(existing.tableId||existing.tableNumber||'')){
+        showToast(t.name+' no longer matches this Production check. Nothing was changed.');
+        return;
+      }
+      if(Number(remote.serverLocalRevision||0)!==Number(existing.serverLocalRevision||0)){
+        showToast(t.name+' was updated from another POS session. Refresh this POS check before editing it.');
+        return;
+      }
+      const remoteStatus=String(remote.raw?.status||remote.status||'').toLowerCase();
+      existing.serverStatus=remoteStatus;
+      existing.paymentStatus=String(remote.paymentStatus||'unpaid').toLowerCase();
+      existing.paidAmount=Number(remote.paidAmount)||0;
+      existing.balanceDue=Number(remote.balanceDue)||0;
+      existing.serverLocalRevision=Number(remote.serverLocalRevision)||existing.serverLocalRevision||0;
+      existing.total=Number(remote.total)||existing.total;
+      existing.subtotal=Number(remote.subtotal)||existing.subtotal;
+      if(['completed','cancelled','rejected','returned'].includes(remoteStatus)||
+         existing.paymentStatus!=='unpaid'||existing.paidAmount>0){
+        existing.status=remoteStatus==='completed'?'Completed':(remoteStatus.charAt(0).toUpperCase()+remoteStatus.slice(1));
+        existing.syncStatus='synced';
+        await put(STORES.orders,existing);
+        await del(STORES.queue,existing.localOrderId);
+        showToast(t.name+' is no longer an editable unpaid check. Payment or Production status has already changed.');
+        return;
+      }
+      await put(STORES.orders,existing);
+    }catch(error){
+      console.warn('Exact Production Dine-in check verification failed before table edit.',error);
+      showToast('Could not verify '+t.name+' in Production. Nothing was changed; reconnect and retry.');
+      return;
+    }
+  }
   if(existing){
     activeDineCheckId=existing.localOrderId; selectedTableId=t.id;
     cart=(existing.items||[]).map(x=>({...x}));
@@ -4780,16 +4821,12 @@ async function takePaymentAndCloseTable(){
   }
 
   let remote=null;
-  if(order.syncOrderId&&navigator.onLine&&flameChickStaffSession?.access_token){
+  if(order.serverOrderId&&navigator.onLine&&flameChickStaffSession?.access_token){
     try{
-      const rows=(await fetchServerHistory('pos')).rows;
-      remote=rows.find(row=>
-        (order.serverOrderId&&String(row.serverOrderId||'')===String(order.serverOrderId))||
-        String(row.localOrderId||'')===String(order.syncOrderId)
-      )||null;
+      remote=await fetchServerOrderById(order.serverOrderId);
     }catch(error){
-      if(order.serverOrderId){showToast('Could not verify the current Production check. Nothing was changed; reconnect and retry payment.');return;}
-      console.warn('Dine-in baseline lookup failed before initial server acknowledgement.',error);
+      showToast('Could not verify the current Production check. Nothing was changed; reconnect and retry payment.');
+      return;
     }
   }
 
@@ -4817,21 +4854,38 @@ async function takePaymentAndCloseTable(){
   let remoteStatus=String(order.serverStatus||'').toLowerCase();
   if(remote){
     remoteStatus=String(remote.raw?.status||remote.status||'').toLowerCase();
+    if(String(remote.serverOrderId||'')!==String(order.serverOrderId||'')||
+       String(remote.syncOrderId||'')!==String(order.syncOrderId||'')||
+       String(remote.fulfillmentType||'').toLowerCase()!=='dine-in'||
+       String(remote.TableID||remote.tableNumber||'')!==String(order.tableId||order.tableNumber||'')){
+      showToast('The Production check no longer matches this local table. Nothing was changed; refresh the table and retry.');
+      return;
+    }
+    if(Number(remote.serverLocalRevision||0)!==Number(order.serverLocalRevision||0)){
+      showToast('This table was updated from another POS session. Refresh the current check before taking payment.');
+      return;
+    }
     draftOrder.serverOrderId=remote.serverOrderId||draftOrder.serverOrderId||'';
     draftOrder.serverOrderNumber=remote.orderNumber||remote.OrderNumber||draftOrder.serverOrderNumber||'';
     draftOrder.serverStatus=remoteStatus||draftOrder.serverStatus||'';
-    if(Number.isSafeInteger(Number(remote.raw?.local_revision)))draftOrder.serverLocalRevision=Number(remote.raw.local_revision);
+    draftOrder.serverLocalRevision=Number(remote.serverLocalRevision)||draftOrder.serverLocalRevision||0;
+    draftOrder.paymentStatus=String(remote.paymentStatus||'unpaid').toLowerCase();
+    draftOrder.paidAmount=Number(remote.paidAmount)||0;
+    draftOrder.balanceDue=Number(remote.balanceDue)||0;
   }else if(order.serverOrderId&&navigator.onLine&&flameChickStaffSession?.access_token){
-    showToast('The existing Production check could not be found. Nothing was changed; refresh Order History before taking payment.');
+    showToast('The existing Production check could not be found. Nothing was changed; refresh the table board and retry payment.');
     return;
   }
 
-  if(contentChanged&&remote&&!['new','needs_confirmation'].includes(remoteStatus)){
-    showToast('Production has already moved this check forward. The cart differs from the accepted order; restore the saved items before taking payment.');
+  const activeUnpaidDineInStatuses=['new','accepted','preparing','ready','served'];
+  if(remote&&(!activeUnpaidDineInStatuses.includes(remoteStatus)||
+     String(remote.paymentStatus||'unpaid').toLowerCase()!=='unpaid'||
+     Number(remote.paidAmount||0)>0)){
+    showToast('Production has already moved this check forward or recorded payment. No item changes or additional payment were submitted.');
     return;
   }
-  if(contentChanged&&draftOrder.serverOrderId&&!remote&&!['new','needs_confirmation'].includes(remoteStatus)){
-    showToast('This check has moved forward on Production. Its saved items cannot be changed while closing the table.');
+  if(contentChanged&&remote&&!activeUnpaidDineInStatuses.includes(remoteStatus)){
+    showToast('Only an active unpaid Dine-in check can be amended. This check has moved to a locked state.');
     return;
   }
 
@@ -4877,8 +4931,12 @@ async function saveLocalOrder(){
     const orderStatus=isPreorder?'Scheduled':'Open';
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
     if(order){
-      if(order.serverOrderId&&order.serverStatus&&!['new','needs_confirmation'].includes(order.serverStatus)){
-        showToast('This dine-in order has moved forward on the server and cannot be edited from this offline check.');return;
+      const editableServerStatuses=['new','accepted','preparing','ready','served'];
+      if(order.serverOrderId&&order.serverStatus&&
+         (!editableServerStatuses.includes(String(order.serverStatus).toLowerCase())||
+          String(order.paymentStatus||'unpaid').toLowerCase()!=='unpaid'||
+          Number(order.paidAmount||0)>0)){
+        showToast('This Dine-in check has been paid or is no longer open for item changes. Reopen the current unpaid table check before editing.');return;
       }
       order.updatedAt=now;order.customerName=customerName;order.phone=phone;order.notes=$('notes').value.trim();
       order.items=cart.map(x=>({...x}));order.subtotal=subtotal;order.deliveryFee=0;order.deliveryFeeWaived=false;order.deliveryFeeBeforeWaiver=null;
@@ -6010,6 +6068,35 @@ async function fetchServerHistory(tab,cursor){
   const response=await flameChickOrderRequest('GET',query);
   const rows=(Array.isArray(response.data)?response.data:[]).map(flameChickNormalizeOrder).map(normalizeHistoryOrder).filter(Boolean);
   return {rows,hasMore:response.has_more===true,nextCursor:response.next_cursor||null};
+}
+
+// A table's current check must never depend on the first 15 History rows.
+// Fetch one specific Production order by its immutable server UUID instead.
+async function fetchServerOrderById(serverOrderId){
+  const id=String(serverOrderId||'').trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)){
+    throw new Error('The Production order identifier is invalid. Reopen the table and retry.');
+  }
+  if(!FLAME_CHICK_ORDER_API_READY||!flameChickStaffSession?.access_token||!navigator.onLine){
+    throw new Error('Connect to Production and sign in before verifying this table.');
+  }
+  const response=await flameChickOrderRequest('GET',{
+    board:'all',limit:'1',source:'pos',order_id:id
+  });
+  const rows=(Array.isArray(response.data)?response.data:[]);
+  const row=rows.find(item=>String(item?.id||'')===id)||null;
+  return row?normalizeHistoryOrder(flameChickNormalizeOrder(row)):null;
+}
+
+// One compact branch-scoped query loads every active Dine-in check, including
+// Served tables, without truncating the board to the newest History page.
+async function fetchServerOpenDineInChecks(){
+  if(!FLAME_CHICK_ORDER_API_READY||!flameChickStaffSession?.access_token||!navigator.onLine)return [];
+  const response=await flameChickOrderRequest('GET',{
+    board:'open_dinein',limit:'100',source:'pos',fulfillment_type:'dine_in'
+  });
+  return (Array.isArray(response.data)?response.data:[])
+    .map(flameChickNormalizeOrder).map(normalizeHistoryOrder).filter(Boolean);
 }
 function mergeHistoryRows(serverRows,localRowsForSource){
         const records=new Map();
