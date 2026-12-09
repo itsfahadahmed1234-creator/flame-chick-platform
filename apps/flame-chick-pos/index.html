@@ -5402,6 +5402,10 @@ async function syncPendingUnifiedPosOrderPass(){
     latest.serverPaymentStatus=String(response.payment_status||'unpaid').toLowerCase();
     latest.serverPaidAmount=Number(response.paid_amount)||0;
     latest.serverBalanceDue=Number(response.balance_due)||0;
+    if(Number(latest.localRevision||1)===Number(response.local_revision)){
+      latest.subtotal=Number(response.subtotal??latest.subtotal);
+      latest.total=Number(response.total??latest.total);
+    }
     if(!latest.localDineInClosedPendingSync){
       latest.paymentStatus=latest.serverPaymentStatus==='paid'?'Paid':(latest.serverPaymentStatus==='partially_paid'?'Partially Paid':'Unpaid');
       latest.paidAmount=latest.serverPaidAmount;
@@ -5544,7 +5548,7 @@ async function syncPendingUnifiedPosOrderPass(){
           if(includePayment){
             const paymentAcknowledgement=offlineQueue.acknowledgeLocalPayment(latest,{
               ...response,payment_method_summary:payload.payment?.payment_method||''
-            });
+            },payload.payment);
             if(!paymentAcknowledgement){
               const error=new Error('Production responded, but the exact full-payment confirmation did not match this local payment. The table stays released on this POS and the same request will be retried safely.');
               error.code='POS_DINE_IN_PAYMENT_ACK_MISMATCH';error.status=503;throw error;

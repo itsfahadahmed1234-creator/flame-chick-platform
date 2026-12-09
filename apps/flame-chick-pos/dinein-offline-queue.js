@@ -154,14 +154,16 @@
       nextSyncAt: 0
     };
   }
-  function acknowledgeLocalPayment(order, response) {
+  function acknowledgeLocalPayment(order, response, requestPayment) {
     const pending = order?.pendingPayment;
+    const request = requestPayment && typeof requestPayment === 'object' ? requestPayment : null;
     const requestId = String(pending?.requestId || '');
     const expectedMethod = String(pending?.method || '').trim().toLowerCase();
-    const actualMethod = String(response?.payment_method_summary || response?.payment_method || '').trim().toLowerCase();
+    const requestMethod = String(request?.payment_method || '').trim().toLowerCase();
     const amount = Number(pending?.amount);
-    if (!order?.localDineInClosedPendingSync || !pending ||
-        !UUID_RE.test(requestId) ||
+    if (!order?.localDineInClosedPendingSync || !pending || !request ||
+        !UUID_RE.test(requestId) || String(request.request_id || '') !== requestId ||
+        Number(request.amount) !== amount || requestMethod !== expectedMethod ||
         String(response?.status || '').toLowerCase() !== 'completed' ||
         String(response?.payment_status || '').toLowerCase() !== 'paid' ||
         Number(response?.balance_due) !== 0 ||
