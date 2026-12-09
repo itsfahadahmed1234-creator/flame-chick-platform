@@ -1016,6 +1016,7 @@ async function buildStaffPosSyncPayload(
     :canonical;
   delete (requestFingerprint as Record<string,unknown>).amendment_mode;
   delete (requestFingerprint as Record<string,unknown>).base_server_revision;
+  delete requestFingerprint.actor_user_id;
   const requestHash = await sha256Hex(stableJson(requestFingerprint));
   if (!requestHash) return websiteError("POS_REQUEST_HASH_FAILED","The POS request could not be secured for safe retry.",503);
   const payload = {
