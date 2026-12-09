@@ -14,6 +14,11 @@ PR #59, “Admin: scoped password reset and collapsed inactive staff roles”, i
 - No database migration, Auth user mutation, invitation, staff/role mutation, order/customer/catalog/Storage mutation, or password reset was made. No Website, POS or Rider source/deployment was touched. `main` was not modified. No Supabase logs were accessed.
 
 Read Section 14 in `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md` for the detailed production release record and remaining live acceptance boundary. Hard-refresh the Admin site (Ctrl+F5) before using Staff & Riders. Reset action availability is deployed, but do not generate a live link without the Admin deliberately choosing a named, eligible account; hand any generated one-time link only to that person privately.
+### Live acceptance update — 2026-12-09
+
+The user confirmed that password reset succeeded for a real Rider account and that the separate “Inactive roles” expand/collapse control is visible and working in Admin. This is the first reported end-to-end production password recovery acceptance. Record only the confirmed Rider test; no other staff password resets have been reported. The user did not report any role/account changes as part of this acceptance.
+
+
 ## LATEST ADMIN IMAGE UPLOADER TASK — 2026-12-05 (IN REVIEW)
 
 User-approved behavior: a failed Storage-only image upload is a disposable attempt. It must not hold the product's image slot, require reconciliation/Continue, or force the user to reselect the same original file. Admin must be able to select a fresh image for the same product at once.

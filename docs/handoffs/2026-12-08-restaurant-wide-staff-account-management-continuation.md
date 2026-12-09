@@ -340,3 +340,16 @@ No Supabase Auth configuration was edited by the assistant. The redirect allowli
 - No database migration, Auth user/profile/role/invitation mutation, staff account creation/deletion, order/customer/catalog write, Storage write/delete, or secret/config mutation was made by this release.
 - Website, POS and Rider source/deployments remain untouched. No Supabase logs were accessed.
 - Keep the existing rules: no `main` changes, no rebuilds, no unapproved production writes, and never inspect/query/ingest/export Supabase logs.
+
+
+## 15. 2026-12-09 — First live acceptance reported successful
+
+The user confirmed:
+- The Admin-assisted **Reset password** flow successfully reset a real Rider account.
+- The separate **Inactive roles** expand/collapse button is visible and expands the inactive staff section as intended.
+
+This is user-reported production acceptance, not a separately instrumented or independently reproduced test by the assistant. No bearer recovery link or password was provided in chat. Record no staff identity or password. Do not infer that the reset flow has been exercised for other roles (Manager, Cashier or Owner); only the Rider case was reported successful.
+
+The user also confirmed the inactive-role UI is visible and works. The design remains: active roles in the main staff list; inactive role records under the separate expandable section; immutable Staff Audit history remains preserved.
+
+No further production changes were made in response to this acceptance report. Existing release details remain in Section 14. Continue the standing restrictions: no `main` changes, no Website/POS/Rider changes, no unapproved staff/account/data mutations, and never access Supabase logs.
