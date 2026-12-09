@@ -129,8 +129,13 @@
     if (!isDineIn(order)) throw fail('Offline table payment is only available for Dine-in orders.', 'POS_PAYMENT_FULFILLMENT_INVALID');
     const pending = order.pendingPayment;
     const amount = Number(pending?.amount);
+    const total = Number(order.total);
+    const paidAmount = Number(order.paidAmount || 0);
+    const paymentStatus = String(order.paymentStatus || 'unpaid').trim().toLowerCase();
     if (!pending || !UUID_RE.test(String(pending.requestId || '')) ||
         !Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100 ||
+        !Number.isFinite(total) || total <= 0 || amount !== total ||
+        paidAmount !== 0 || paymentStatus !== 'unpaid' ||
         !String(pending.method || '').trim()) {
       throw fail('A valid locally saved payment request is required before closing this table.', 'POS_DINE_IN_PAYMENT_INTENT_REQUIRED');
     }
@@ -189,6 +194,20 @@
     return /failed to fetch|fetch failed|networkerror|load failed|network request failed|connection (?:was )?lost|offline|timed out/i
       .test(String(error.message || ''));
   }
+
+  function isSafeCachedDineInCheck(order) {
+    if (!isDineIn(order) || !UUID_RE.test(String(order?.serverOrderId || '')) ||
+        !UUID_RE.test(String(order?.syncOrderId || '')) ||
+        !Number.isSafeInteger(Number(order?.serverLocalRevision)) ||
+        Number(order.serverLocalRevision) < 1 ||
+        order.localDineInClosedPendingSync === true ||
+        String(order.syncStatus || '').toLowerCase() === 'needs_review') return false;
+    const status = String(order.serverStatus || '').trim().toLowerCase();
+    const paymentStatus = String(order.serverPaymentStatus || order.paymentStatus || 'unpaid').trim().toLowerCase();
+    return ['new','accepted','preparing','ready','served'].includes(status) &&
+      paymentStatus === 'unpaid' && Number(order.serverPaidAmount ?? order.paidAmount ?? 0) === 0;
+  }
+
   function hasEarlierLocalClosePending(order, rows) {
     if (!isDineIn(order) || (!order?.tableId && !order?.tableNumber)) return false;
     const id = String(order.localOrderId || '');
@@ -213,6 +232,7 @@
     markLocalPaid,
     acknowledgeLocalPayment,
     isTemporaryNetworkFailure,
-    hasEarlierLocalClosePending
+    hasEarlierLocalClosePending,
+    isSafeCachedDineInCheck
   });
 });
