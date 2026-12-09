@@ -1017,7 +1017,7 @@ async function buildStaffPosSyncPayload(
       total:fullOrderTotal,
       items:fullOrderData.items
     }
-    :canonical;
+    :{...canonical};
   delete (requestFingerprint as Record<string,unknown>).amendment_mode;
   delete (requestFingerprint as Record<string,unknown>).base_server_revision;
   delete requestFingerprint.actor_user_id;
