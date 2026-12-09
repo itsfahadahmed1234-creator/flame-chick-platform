@@ -79,6 +79,7 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Existing Cloudflare Pages project `flamechickadmin` automatically deployed the merge commit `e05f2c03ec9092352c811795dfe56a911082cab9`.
 - Production deployment ID: `0962ef81-6e3a-486d-a695-420cc29e42cd`; canonical deployment URL: `https://0962ef81.flamechickadmin.pages.dev`; canonical project URL: `https://flamechickadmin.pages.dev/`.
 - Cloudflare Pages check `148319078579` completed successfully. Cloudflare's deployment read-back confirmed all five stages—queued, initialize, clone_repo, build, deploy—succeeded and the deployment environment is `production`.
+- The later handoff-only commit `0e39c042d31b208c20079e59b8c9f35159a73451` generated a Pages event that was correctly skipped by the project's `apps/flame-chick-admin/*` path filter (`is_skipped=true`, `skip_reason=path_config`). The canonical successful deployment remains `0962ef81-6e3a-486d-a695-420cc29e42cd`; the documentation-only update did not run another build or replace the deployed site.
 - Existing Pages configuration remained unchanged: project `flamechickadmin`, production branch `cloudflare/admin-production`, root `apps/flame-chick-admin`, blank build command, output directory `.`, path include `apps/flame-chick-admin/*`, no Pages Functions. No environment variables or project settings were edited.
 - The deployed Pages project still has only the existing domain `flamechickadmin.pages.dev`; no custom-domain/DNS change was made.
 
