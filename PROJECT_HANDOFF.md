@@ -1,24 +1,24 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
 
 
-## LATEST ADMIN TASK — DELIVERY AREA DEACTIVATION + REVERSIBLE ARCHIVE — 2026-12-09 — PR #60 DRAFT / CI PASSED
+## LATEST ADMIN TASK — DELIVERY AREA DEACTIVATION + REVERSIBLE ARCHIVE — 2026-12-09 — SCHEMA + ORDER API DEPLOYED / ADMIN PR DRAFT
 
 User decision: **Active**, **Deactivated**, and **Deleted / archived** delivery areas are three distinct states shown separately in the existing Admin Delivery areas page. Implementation is isolated on branch `work/admin-delivery-area-delete-2026-12-09`, targeting `cloudflare/admin-production` from base `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
 
-- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60. Initial implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`; latest CI/workflow correction checkpoint: `f05b2a8d9674c3fb8ec531ada6e9aaf0a8aee46b`. PR remains open, unmerged and draft.
+- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60. PR remains open, unmerged and draft. Admin UI source changes are not yet deployed.
 - **Active delivery areas** remain in the main list (`is_active=true`, `is_archived=false`).
 - **Deactivated delivery areas** appear in a separate visible section immediately below the main list. Deactivation only changes `is_active=false`; reactivation changes it back to true.
-- **Deleted delivery areas** live in a separate collapsed section behind “Show deleted delivery areas”, following the Staff & Riders disclosure pattern. Delete means reversible archive, never physical deletion.
-- Additive migration candidate `20261209135000_flame_chick_delivery_area_archive_v1.sql` adds `is_archived boolean NOT NULL DEFAULT false` and an Admin/Owner-only `area_archive_set` action to the existing authenticated delivery configuration RPC. Archive/restore changes only `is_archived`, preserving the previous active/deactivated state.
-- Website Order API now filters both `is_active=true` and `is_archived=false`, excluding temporarily deactivated and archived areas from new checkout choices. Historical order rows, delivery-area IDs and snapshots remain untouched; the existing Orders RESTRICT FK is unchanged.
-- Existing Admin/Owner role authorization remains in the current RPC; no service-role browser access, new Edge Function, direct table write, or permissions weakening.
-- Prior permanent-delete migration/test are removed from the PR and replaced with the archive migration/test. Earlier Admin Static Checks #572 tested only the superseded permanent-delete proposal and are not acceptance evidence.
-- **Admin Static Checks #575** (run ID `48278010753`) passed on source implementation checkpoint `c2435034f9c3bfd1366887a330bec720f77e11de`: JavaScript syntax and Node test suite including `tests/delivery-area-archive.test.mjs`, Admin static assets/invitation wiring, and POS/Rider inline-script parsing all succeeded.
-- **Edge Function Static Checks #160** (run ID `48278863843`) passed on latest source/workflow commit `f05b2a8d9674c3fb8ec531ada6e9aaf0a8aee46b`: Deno checks, synthetic Website Order API quote/checkout route tests, and existing pricing/RPC/key-contract tests all succeeded.
-- Cloudflare's separate Worker preview build reported a configuration issue for the unrelated Worker project and marked the preview “Not deployed”; it did not deploy the Admin Pages app or Order API. Do not change Worker configuration for this task.
+- **Deleted delivery areas** live in a separate collapsed section behind “Show deleted delivery areas”. Delete means reversible archive, never physical deletion.
+- **Production migration applied:** Supabase ledger `20261209104705`, migration `flame_chick_delivery_area_archive_v1`. Column `delivery_areas.is_archived` is `boolean NOT NULL DEFAULT false`. Existing one delivery-area row remains unarchived; no delivery-area/order data was changed.
+- Post-migration permission verification: delivery-area RLS remains enabled; the internal command remains `SECURITY DEFINER`; the public wrapper is invokable only by `authenticated` (not `anon` or `service_role`); Orders FK remains `RESTRICT`.
+- **Production Order API deployed:** existing `flame-chick-order-api` is now **version 21 ACTIVE**, `verify_jwt=false` preserved. Exactly one source change was applied on top of the deployed version 20 bundle: the delivery-area read adds `is_archived=eq.false` after the existing `is_active=eq.true` filter. All five deployed bundle files were preserved; no new function or secret/settings change.
+- Deployment source drift was deliberately contained: the PR base source is newer/different from the current live version 20 bundle in other API areas. To avoid releasing unrelated changes, version 21 was built from the actual deployed version 20 bundle with only the archive filter added. Future API source releases must reconcile this Production snapshot against repository source before replacing the function.
+- Post-deploy read-back confirmed version 21 ACTIVE, the exact five files, one archive filter in the delivery-area query, and `verify_jwt=false`. No real checkout/order was submitted; no write-side action was tested.
+- **Admin Static Checks #579** (run ID `48284904684`) passed after aligning the migration file name and test reference with Production ledger version. Earlier Edge Function Static Checks #160 (run ID `48278863843`) passed on the feature source/workflow checkpoint; no Order API source changes were made after that source checkpoint apart from the deployed minimal live-bundle filter which is one additive query line.
+- Post-migration health findings included the existing Auth leaked-password-protection warning and informational RLS/no-policy and unindexed-FK lints; no unrelated Auth/RLS/index configuration was changed.
+- The separate Cloudflare Worker preview configuration failure remains unrelated. No Cloudflare Worker deploy/change was made.
 - Detailed continuation: `docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`.
-- Source-only: migration not applied, Order API not deployed, Admin Pages not deployed, and no Production area/order/configuration changed. `main`, POS and Rider remain untouched. No Supabase Logs accessed.
-- Local Postgres migration replay and live Admin browser acceptance are still outstanding; CI success is not a production release approval.
+- `main`, POS and Rider remain untouched. Admin Pages has not been deployed. No Supabase Logs accessed.
 
 ## LATEST STAFF ADMIN RELEASE — 2026-12-08 — PRODUCTION DEPLOYED
 
