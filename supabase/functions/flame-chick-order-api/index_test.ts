@@ -327,6 +327,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
 
 Deno.test("authenticated POS Dine-in append validates the final cart and can atomically collect full payment", async () => {
   const syncPayloads: Record<string, any>[] = [];
+  const readSyncPayloadCount=()=>syncPayloads.length;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl);
@@ -397,7 +398,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     }
 
     const invalid=await invokePos({...body,full_order_items:undefined});
-    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_APPEND_INVALID"||syncPayloads.length!==0){
+    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_APPEND_INVALID"||readSyncPayloadCount()!==0){
       throw new Error("Append without the full final cart was not rejected before the database RPC: "+JSON.stringify(invalid));
     }
 
@@ -406,7 +407,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     if(appended.status!==201||appended.body.ok!==true||appended.body.local_revision!==2||
        appended.body.status!=="completed"||appended.body.payment_status!=="paid"||
        Number(appended.body.total)!==expectedTotal||Number(appended.body.balance_due)!==0||
-       syncPayloads.length!==1){
+       readSyncPayloadCount()!==1){
       throw new Error("Append plus full payment failed: "+JSON.stringify(appended));
     }
     const persistedPayload=syncPayloads[0];
