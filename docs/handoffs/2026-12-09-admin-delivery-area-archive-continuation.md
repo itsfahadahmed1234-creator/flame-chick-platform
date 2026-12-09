@@ -65,7 +65,7 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - The separate Cloudflare Worker preview build for this feature branch failed with a Wrangler preview-configuration complaint and produced no preview artifact or deployment. This is unrelated to the Admin Static Checks and Edge Function Static Checks and did not deploy Admin Pages or the Order API. Do not modify Worker configuration for this task.
 - Earlier Admin Static Checks #572 passed 249 tests for the superseded hard-delete proposal; it is not relevant to acceptance of this archive design.
 - The additive migration was applied to Production on 2026-12-09 and is recorded in Supabase migration history as version `20261209104705` (`flame_chick_delivery_area_archive_v1`). The migration added `is_archived boolean NOT NULL DEFAULT false`; verification confirmed the one existing delivery-area row remains unarchived, RLS remains enabled, the Admin/Owner-only RPC permissions remain intact, and the Orders restrictive FK remains unchanged. No delivery-area/order row was mutated.
-- PR #60 remains open, unmerged and draft. The additive Production migration is applied; PR merge, Admin Pages deployment and Order API deployment have not been authorized or performed.
+- PR #60 remains open, unmerged and draft. The additive Production migration and the minimal Order API version 21 archive-filter update are applied; PR merge and Admin Pages deployment remain pending separate approval.
 - No delivery-area/configuration/order/customer/auth/catalog/storage business row or secret setting was changed by the deployment. No Supabase logs were accessed.
 
 ## Production migration and Order API deployment checkpoint
@@ -84,14 +84,6 @@ Archive is independent of active status. Archiving an active area preserves `is_
 3. Keep source/deployment reconciliation for Order API as a tracked task before any later Edge Function upgrade.
 
 
-
-This source changes both Admin and the customer Order API. A future release must:
-1. Production migration is applied and verified (ledger version `20261209104705`).
-2. Obtain separate explicit approval to deploy the existing Order API with the `is_archived=false` filter; validate its endpoint without creating a real customer order.
-3. Obtain separate explicit approval to merge/release PR #60 and deploy Admin Pages with the three-list UI.
-4. Exercise area archive and restore only using an explicitly approved test area after agreeing on how to avoid changing real Production delivery choices.
-
-Do not deploy only the Admin UI before the database column/RPC exists. Do not deploy the Order API archive filter before the column exists; that would make area query fail closed.
 
 ## Hard guardrails
 
