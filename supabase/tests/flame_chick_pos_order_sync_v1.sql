@@ -293,14 +293,17 @@ BEGIN
     RAISE EXCEPTION 'POS_DINE_IN_APPEND_REPLAY_FAILED: %',result;
   END IF;
 
-  -- An older POS revision cannot append against the previous table revision.
-  status_payload:=jsonb_set(changed,'{local_revision}',to_jsonb(5),true);
-  status_payload:=jsonb_set(status_payload,'{base_server_revision}',to_jsonb(3),true);
+  -- An older POS revision cannot append over the current accepted revision.
+  -- The RPC safely acknowledges it as stale and does not insert more lines.
+  status_payload:=jsonb_set(changed,'{local_revision}',to_jsonb(3),true);
+  status_payload:=jsonb_set(status_payload,'{base_server_revision}',to_jsonb(2),true);
   status_payload:=jsonb_set(status_payload,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
   status_payload:=jsonb_set(status_payload,'{request_hash}',to_jsonb(repeat('9',64)),true);
   result:=public.flame_chick_sync_pos_order(status_payload);
-  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_APPEND_CONFLICT'
-     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2 THEN
+  IF result->>'ok'<>'true' OR result->>'stale_revision'<>'true'
+     OR result->>'local_revision'<>'4'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2
+     OR (SELECT total FROM public.orders WHERE id=v_dine_order_id)<>200 THEN
     RAISE EXCEPTION 'POS_DINE_IN_APPEND_STALE_REVISION_NOT_REJECTED: %',result;
   END IF;
 
