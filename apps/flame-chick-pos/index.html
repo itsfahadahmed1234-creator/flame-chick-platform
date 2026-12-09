@@ -4721,7 +4721,12 @@ async function openOrStartTable(tableId){
         return;
       }
       if(Number(remote.serverLocalRevision||0)!==Number(existing.serverLocalRevision||0)){
-        showToast(t.name+' was updated from another POS session. Refresh this POS check before editing it.');
+        if(String(remote.paymentStatus||'unpaid').toLowerCase()!=='unpaid'||Number(remote.paidAmount||0)>0||
+           !['new','accepted','preparing','ready','served'].includes(String(remote.raw?.status||remote.status||'').toLowerCase())){
+          showToast(t.name+' was paid or moved to a locked Production state. Nothing was changed.');
+          return;
+        }
+        await openRemoteDineInCheck(remote,table,existing);
         return;
       }
       const remoteStatus=String(remote.raw?.status||remote.status||'').toLowerCase();
@@ -4889,7 +4894,26 @@ async function takePaymentAndCloseTable(){
     return;
   }
 
+  let pendingDineInAppend=null;
+  if(contentChanged&&order.serverOrderId){
+    try{
+      const added=buildDineInAppendItems(order.items,draftOrder.items);
+      if(!added.length){
+        showToast('For an existing Production table, only new items or increased quantities can be added. Existing saved items cannot be edited.');
+        return;
+      }
+      pendingDineInAppend={
+        baseServerRevision:Number(order.serverLocalRevision),
+        requestId:crypto.randomUUID(),
+        items:added.map(line=>({...line}))
+      };
+    }catch(error){
+      showToast(error?.message||'Only new items can be added to this Production table.');
+      return;
+    }
+  }
   order=prepareLocalPosSyncOrder(draftOrder,{bumpRevision:contentChanged,preserveCatalog:!contentChanged});
+  if(pendingDineInAppend)order.pendingDineInAppend=pendingDineInAppend;
   const receiptOrder=JSON.parse(JSON.stringify({
     ...order,items:cart.map(x=>({...x})),subtotal,deliveryFee:0,discount,total,
     paymentMethod:method,paymentStatus:'Paid',status:'Completed',updatedAt:now,checkoutPending:true
@@ -6238,7 +6262,7 @@ function buildRemoteDineInCartItems(remote){
   });
 }
 
-async function openRemoteDineInCheck(remote,table){
+async function openRemoteDineInCheck(remote,table,existingLocalOrder=null){
   if(!remote?.serverOrderId||!table)return;
   const raw=remote.raw||{};
   const status=String(raw.status||remote.status||'').toLowerCase();
@@ -6253,7 +6277,7 @@ async function openRemoteDineInCheck(remote,table){
   let items;
   try{items=buildRemoteDineInCartItems(remote);}
   catch(error){showToast(error?.message||'The saved table items could not be restored.');return;}
-  const localOrderId='REMOTE-'+String(remote.serverOrderId);
+  const localOrderId=String(existingLocalOrder?.localOrderId||('REMOTE-'+String(remote.serverOrderId)));
   let order={
     localOrderId,syncOrderId:String(remote.syncOrderId||remote.serverLocalOrderId||''),
     serverOrderId:String(remote.serverOrderId),serverOrderNumber:String(raw.order_number||remote.OrderNumber||''),
