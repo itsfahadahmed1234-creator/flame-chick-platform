@@ -4721,6 +4721,15 @@ async function openOrStartTable(tableId){
         return;
       }
       if(Number(remote.serverLocalRevision||0)!==Number(existing.serverLocalRevision||0)){
+        const localSyncState=String(existing.syncStatus||'').toLowerCase();
+        const hasLocalUnsyncedChanges=
+          Number(existing.localRevision||0)>Number(existing.serverLocalRevision||0)||
+          !!existing.pendingDineInAppend||!!existing.pendingPayment||
+          ['pending','failed','syncing','needs_review'].includes(localSyncState);
+        if(hasLocalUnsyncedChanges){
+          showToast(t.name+' has unsynchronized local changes. They have been preserved; sync or review this POS before refreshing from another terminal.');
+          return;
+        }
         if(String(remote.paymentStatus||'unpaid').toLowerCase()!=='unpaid'||Number(remote.paidAmount||0)>0||
            !['new','accepted','preparing','ready','served'].includes(String(remote.raw?.status||remote.status||'').toLowerCase())){
           showToast(t.name+' was paid or moved to a locked Production state. Nothing was changed.');
@@ -6224,7 +6233,7 @@ function buildRemoteDineInCartItems(remote){
           ?' — '+String(line.variant_label_snapshot):'');
       const base=Number(line.unit_price_snapshot)||0;
       const modifierTotal=modifiers.reduce((sum,modifier)=>sum+modifier.price,0);
-      return {key:'REMOTE-PRODUCT:'+variantId+':'+modifierKey,itemId:variantId,variantId,productId,
+      return {key:'REMOTE-LINE:'+String(line.id||variantId)+':'+modifierKey,itemId:variantId,variantId,productId,
         itemName:name,quantity,price:base+modifierTotal,basePrice:base,modifierTotal,modifiers,contents,
         type:'normal',note:String(line.item_notes||'')};
     }
@@ -6250,7 +6259,7 @@ function buildRemoteDineInCartItems(remote){
         componentContents.push(String(component.name_snapshot||'Included item')+(component.variant_snapshot?' '+String(component.variant_snapshot):''));
       }
       const linePrice=Number(line.line_total)/quantity;
-      return {key:'REMOTE-DEAL:'+dealId+':'+dealVariantId+':'+componentRows.map(component=>
+      return {key:'REMOTE-DEAL-LINE:'+String(line.id||dealId)+':'+dealVariantId+':'+componentRows.map(component=>
         String(component.component_snapshot?.componentOptionId||'')+'x'+String(component.quantity||1)
       ).sort().join(','),itemId:dealId,dealId,dealVariantId,itemName:String(line.deal_title_snapshot||'Deal'),
         quantity,price:Number.isFinite(linePrice)?linePrice:Number(line.unit_price_snapshot)||0,
