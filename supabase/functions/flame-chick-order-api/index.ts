@@ -699,6 +699,7 @@ async function readOrderBoard(board: string, limit: number, branchId: string, fi
   const allowedBoards: Record<string, string[]> = {
     orders: ["new", "accepted"],
     preparing: ["preparing", "ready"],
+    open_dinein: ["new", "accepted", "preparing", "ready", "served"],
     out_for_delivery: ["out_for_delivery"],
     active: ["new", "accepted", "preparing", "ready", "out_for_delivery", "delivered"],
     all: ["new", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "collected", "served", "completed", "rejected", "cancelled", "returned"],
@@ -711,7 +712,7 @@ async function readOrderBoard(board: string, limit: number, branchId: string, fi
   const query = new URLSearchParams();
   query.set(
     "select",
-    "id,branch_id,order_number,local_order_id,source,source_reference,fulfillment_type,status,customer_name,customer_phone,customer_email,delivery_address,delivery_area_id,delivery_area_name_snapshot,delivery_area_fee_snapshot,delivery_fee_waived,delivery_fee_before_waiver,delivery_instructions,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,internal_notes,placed_at,created_at,updated_at,accepted_at,preparing_at,ready_at,out_for_delivery_at,delivered_at,collected_at,served_at,completed_at,rejected_at,cancelled_at,rejection_reason,cancellation_reason,cashier_id,pos_device_id,register_session_id,last_status_changed_by,last_status_actor_type,last_status_change_reason,order_items(id,line_number,product_id,product_variant_id,deal_id,quantity,product_name_snapshot,variant_label_snapshot,deal_title_snapshot,unit_price_snapshot,discount_amount,line_total,item_notes,item_snapshot,order_item_modifiers(id,order_item_component_id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot),order_item_components(id,deal_component_id,component_type,selected_product_id,selected_variant_id,selected_drink_option_id,quantity,name_snapshot,variant_snapshot,volume_snapshot,unit_price_snapshot,component_snapshot,order_item_modifiers(id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot))),delivery_tasks(id,status,recipient_name_snapshot,recipient_phone_snapshot,address_snapshot,area_name_snapshot,delivery_fee_snapshot,delivery_instructions_snapshot,dispatch_started_at,assigned_at,picked_up_at,out_for_delivery_at,delivered_at,failed_at,failure_reason)"
+    "id,branch_id,order_number,local_order_id,local_revision,source,source_reference,fulfillment_type,status,customer_name,customer_phone,customer_email,delivery_address,delivery_area_id,delivery_area_name_snapshot,delivery_area_fee_snapshot,delivery_fee_waived,delivery_fee_before_waiver,delivery_instructions,table_reference,table_label_snapshot,subtotal,discount_amount,delivery_fee,total,paid_amount,balance_due,currency_code,payment_status,payment_method_summary,proposed_payment_method,notes,internal_notes,catalog_publication_id,catalog_version,placed_at,created_at,updated_at,accepted_at,preparing_at,ready_at,out_for_delivery_at,delivered_at,collected_at,served_at,completed_at,rejected_at,cancelled_at,rejection_reason,cancellation_reason,cashier_id,pos_device_id,register_session_id,last_status_changed_by,last_status_actor_type,last_status_change_reason,order_items(id,line_number,product_id,product_variant_id,deal_id,quantity,product_name_snapshot,variant_label_snapshot,deal_title_snapshot,unit_price_snapshot,discount_amount,line_total,item_notes,item_snapshot,order_item_modifiers(id,order_item_component_id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot),order_item_components(id,deal_component_id,component_type,selected_product_id,selected_variant_id,selected_drink_option_id,quantity,name_snapshot,variant_snapshot,volume_snapshot,unit_price_snapshot,component_snapshot,order_item_modifiers(id,modifier_group_id,modifier_id,quantity,modifier_group_name_snapshot,modifier_name_snapshot,unit_price_snapshot,total_price_snapshot,modifier_snapshot))),delivery_tasks(id,status,recipient_name_snapshot,recipient_phone_snapshot,address_snapshot,area_name_snapshot,delivery_fee_snapshot,delivery_instructions_snapshot,dispatch_started_at,assigned_at,picked_up_at,out_for_delivery_at,delivered_at,failed_at,failure_reason)"
   );
   query.set("branch_id", "eq." + branchId);
   query.set("status", "in.(" + statuses.join(",") + ")");
@@ -726,6 +727,9 @@ async function readOrderBoard(board: string, limit: number, branchId: string, fi
   }
   if (filters.fulfillmentType && ["delivery","pickup","dine_in"].includes(filters.fulfillmentType)) {
     query.set("fulfillment_type", "eq." + filters.fulfillmentType);
+  }
+  if(board==="open_dinein"&&(filters.source!=="pos"||filters.fulfillmentType!=="dine_in")){
+    return {ok:false as const,status:400,body:{ok:false,error:{code:"DINE_IN_BOARD_FILTER_REQUIRED",message:"The active Dine-in board requires the POS source and Dine-in fulfilment."}}};
   }
   query.set("order", "created_at.desc");
   query.set("limit", String(Math.max(1, Math.min(limit, 100))));
@@ -894,6 +898,21 @@ async function buildStaffPosSyncPayload(
     return websiteError("POS_NON_DELIVERY_FIELDS_INVALID","Dine-in and Takeaway orders cannot contain delivery details.",400);
   }
 
+  const amendmentMode=typeof body.amendment_mode==="string"?body.amendment_mode.trim().toLowerCase():"replace";
+  const baseServerRevision=body.base_server_revision;
+  if(!["replace","append"].includes(amendmentMode)){
+    return websiteError("POS_DINE_IN_AMENDMENT_MODE_INVALID","The Dine-in amendment mode is invalid.",400);
+  }
+  if(amendmentMode==="append"){
+    if(fulfillmentType!=="dine_in"||(body.payment!==undefined&&body.payment!==null)||
+       !Number.isSafeInteger(baseServerRevision)||Number(baseServerRevision)<1||
+       Number(revision)!==Number(baseServerRevision)+1){
+      return websiteError("POS_DINE_IN_APPEND_INVALID","Adding items requires an unpaid Dine-in check, its current Production revision and one new revision. Payment is submitted separately.",400);
+    }
+  }else if(body.base_server_revision!==undefined){
+    return websiteError("POS_DINE_IN_APPEND_INVALID","A base Production revision is only valid for an append-only Dine-in amendment.",400);
+  }
+
   const subtotal = Number(priced.data.subtotal);
   const total = subtotal + deliveryFee;
   if (!Number.isFinite(subtotal) || subtotal < 0 || !Number.isFinite(total) || total > 9999999999.99) {
@@ -963,7 +982,11 @@ async function buildStaffPosSyncPayload(
     delivery_fee_before_waiver:deliveryFeeWaived?deliveryFeeBeforeWaiver:null,
     total,
     delivery,
-    items:priced.data.items
+    items:priced.data.items,
+    ...(amendmentMode==="append"?{
+      amendment_mode:"append",
+      base_server_revision:Number(baseServerRevision)
+    }:{})
   };
   const requestHash = await sha256Hex(stableJson(canonical));
   if (!requestHash) return websiteError("POS_REQUEST_HASH_FAILED","The POS request could not be secured for safe retry.",503);
@@ -986,7 +1009,11 @@ async function buildStaffPosSyncPayload(
       delivery_fee_before_waiver:deliveryFeeWaived?deliveryFeeBeforeWaiver:null,
       total,
       items:priced.data.items,
-      delivery
+      delivery,
+      ...(amendmentMode==="append"?{
+        amendment_mode:"append",
+        base_server_revision:Number(baseServerRevision)
+      }:{})
     }
   };
 }
