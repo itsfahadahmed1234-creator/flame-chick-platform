@@ -1,17 +1,21 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
 
 
-## LATEST ADMIN TASK — DELIVERY AREA DELETE — 2026-12-09 — SOURCE BRANCH / REVIEW PENDING
+## LATEST ADMIN TASK — DELIVERY AREA DELETE — 2026-12-09 — PR #60 DRAFT / CI PASSED
 
 User request: add a Delete action beside Edit for delivery areas in Admin, available to restaurant-wide Admin and Owner only. Work is isolated on branch `work/admin-delivery-area-delete-2026-12-09`, based on production branch `cloudflare/admin-production` at `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
 
+- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60. Latest reviewed source head: `84d9da9bb405d62b0492488ae44304ca6663f7cd`. Target is `cloudflare/admin-production`; not merged.
 - Current Production has one delivery area, Comsats university, with zero linked orders (read-only query). No area has been removed.
-- The existing delivery-area RPC already enforces an active restaurant-wide Admin/Owner role and is used with the signed-in JWT. The proposed `area_delete` action stays inside this command; no direct table access, new Edge Function or service-role key is introduced.
-- Orders have an `ON DELETE RESTRICT` FK to delivery areas. The new command locks the exact branch/tenant-scoped row, checks for order references, refuses with `DELIVERY_CONFIG_AREA_IN_USE` when referenced, and deletes only when no saved order uses the area. UI explains that a referenced area can instead be paused to stop new checkout choices.
-- Create/edit/pause and Not Listed default-fee paths remain unchanged. Delete requires an Admin confirmation and then refreshes the existing list.
+- The existing delivery-area RPC already enforces an active restaurant-wide Admin/Owner role and is used with the signed-in JWT. The proposed `area_delete` action remains inside this command; no direct table access, new Edge Function or service-role key is introduced.
+- Orders have an `ON DELETE RESTRICT` FK to delivery areas. The new command locks the exact branch/tenant-scoped row, checks for order references, refuses with `DELIVERY_CONFIG_AREA_IN_USE` when referenced, and deletes only when no saved order uses the area. The UI advises pausing a referenced area instead.
+- Create/edit/pause and Not Listed default-fee paths remain unchanged. Delete requires confirmation and refreshes the existing list.
+- Admin Static Checks run #572 (`48249518528`) passed **249 tests, 0 failed**; Admin static asset wiring passed, and POS/Rider inline scripts parsed.
+- A separate Cloudflare Workers Builds check for the initial branch commit stopped with failure because its configured `npx wrangler preview` command requires a missing `previews` block. No preview URL/artifact was produced; this is the unrelated Worker build, not the Admin Pages project. Do not modify Worker configuration as part of this task.
 - Detailed handoff: `docs/handoffs/2026-12-09-admin-delivery-area-delete-continuation.md`.
-- Source-only: no migration applied, no production row or configuration changed, no Admin Pages deployment. PR and CI review are the next source checkpoint.
+- Source-only: migration not applied, no production area/configuration changed, and no Admin Pages deployment. PR #60 remains draft/unmerged pending review and explicit production-release approval.
 - Do not modify `main`; no Website/POS/Rider changes; never access Supabase logs.
+
 
 ## LATEST STAFF ADMIN RELEASE — 2026-12-08 — PRODUCTION DEPLOYED
 

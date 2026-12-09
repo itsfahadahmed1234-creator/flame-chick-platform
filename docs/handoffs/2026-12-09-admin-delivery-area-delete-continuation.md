@@ -38,6 +38,14 @@ Add a Delete option beside Edit for each delivery-area row in the existing Admin
 - `PROJECT_HANDOFF.md`
 - This handoff file.
 
+## PR and CI checkpoint — 2026-12-09
+
+- Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60.
+- Latest PR head after the regression-test correction: `84d9da9bb405d62b0492488ae44304ca6663f7cd`.
+- Admin Static Checks run #572, ID `48249518528`: **passed**. Test report: `249 passed, 0 failed`; static Admin asset/invitation wiring passed; POS and Rider inline browser scripts parsed successfully.
+- Initial Admin Static Checks run #571, ID `48249402543`, first exposed a typo in the new test assertion (the migration declares `v_actor uuid := auth.uid()`). The assertion was corrected in test-only commit `84d9da9`; application and SQL code were not changed in that correction. The subsequent #572 run passed.
+- Separate Cloudflare Workers Builds check for the initial branch commit `493e775b0cf25882d08c8549d521a08e2d1a2ddc` failed before creating a preview artifact. The Worker build ran `npx wrangler preview` and Wrangler reported that the Worker configuration lacks the required `previews` block. No preview URL was produced; this check does not deploy the Admin Pages application and is unrelated to the Admin Pages release. Do not alter Worker configuration for this Admin-only request.
+
 ## Validation and release boundary
 
 - A new Node static-contract test checks the authenticated Admin/Owner boundary, exact branch/tenant scope, row-lock → order-reference guard → delete ordering, preserved restrictive FK, UI confirmation, error mapping, and unchanged create/edit/pause/default-fee paths.
