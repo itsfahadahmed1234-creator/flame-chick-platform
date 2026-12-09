@@ -6,7 +6,8 @@ Production Admin branch: `cloudflare/admin-production`
 Working branch: `work/admin-delivery-area-delete-2026-12-09`
 Base commit: `c1e96e33780ce1c01bd6e681226dc6b747232aab`
 Initial implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`
-Latest pre-CI-fix checkpoint: `c2435034f9c3bfd1366887a330bec720f77e11de`
+Admin Static Checks checkpoint: `c2435034f9c3bfd1366887a330bec720f77e11de`
+Latest source/workflow checkpoint: `f05b2a8d9674c3fb8ec531ada6e9aaf0a8aee46b`
 Supabase Production project: `adkrxfnawdiljhjaavnj` (Mumbai, Free)
 
 ## User-approved behavior
@@ -56,13 +57,15 @@ Archive is independent of active status. Archiving an active area preserves `is_
 ## PR and verification
 
 - Draft PR #60: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60.
-- Branch: `work/admin-delivery-area-delete-2026-12-09`; target `cloudflare/admin-production`.
-- Current implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`.
-- Earlier Admin Static Checks run #572 passed 249 tests for the superseded hard-delete proposal; do not treat it as validation for this archive design.
-- Admin Static Checks run #575 (`48278010753`) completed successfully on the initial archived-area implementation commit `c2435034f9c3bfd1366887a330bec720f77e11de`. This validated the Admin source, static regression test, assets and existing POS/Rider parse checks.
-- Edge Function workflow originally did not include this feature branch in its push branch filter. This update adds the branch; a new commit must now trigger Deno type checks and synthetic Website Order API route tests. Do not claim those have passed until the latest head's workflow run completes.
-- This runtime has no local repository checkout or Supabase CLI; no local Node test, Deno test, or Postgres migration replay was performed. GitHub Actions is the immediate next verification gate.
-- No PR merge, migration application, Admin Pages deploy or Order API deploy is included/authorized.
+- Branch: `work/admin-delivery-area-delete-2026-12-09`; target `cloudflare/admin-production`; base `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
+- Feature implementation commit: `91521544c3f3a426ab689b63d0f239307526c35e`.
+- Admin Static Checks run #575 (ID `48278010753`) completed successfully on `c2435034f9c3bfd1366887a330bec720f77e11de`. The workflow's JavaScript/Node test step (including all six new archive tests), Admin static asset/invitation wiring, and POS/Rider inline-script parsing all passed.
+- Edge Function Static Checks run #160 (ID `48278863843`) completed successfully on latest source/workflow commit `f05b2a8d9674c3fb8ec531ada6e9aaf0a8aee46b`. Deno type-checking, synthetic Website Order API quote/checkout route tests, and existing Flame Chick pricing/RPC/key-contract tests all passed.
+- The Edge workflow did not initially include this working branch in its push branch filter. The branch was added, which triggered run #160 above.
+- The separate Cloudflare Worker preview build for this feature branch failed with a Wrangler preview-configuration complaint and produced no preview artifact or deployment. This is unrelated to the Admin Static Checks and Edge Function Static Checks and did not deploy Admin Pages or the Order API. Do not modify Worker configuration for this task.
+- Earlier Admin Static Checks #572 passed 249 tests for the superseded hard-delete proposal; it is not relevant to acceptance of this archive design.
+- Local Postgres migration replay and live Admin browser/checkout acceptance were not performed in this runtime. The GitHub CI results validate static checks and the synthetic Order API routes but do not prove the migration has run or that a production rollout occurred.
+- PR #60 remains open, unmerged and draft. No PR merge, migration application, Admin Pages deployment or Order API deployment is included or authorized.
 - No Production delivery-area/configuration/order/customer/auth/catalog/storage/secret setting was changed. No Supabase logs were accessed.
 
 ## Deployment and migration ordering for later approval
