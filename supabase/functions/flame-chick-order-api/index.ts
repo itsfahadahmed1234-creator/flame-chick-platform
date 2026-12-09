@@ -1310,7 +1310,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       const err = isObject(result.data.error) ? result.data.error : {};
       const code = String(err.code ?? "POS_SYNC_FAILED");
       const status = [
-        "POS_ORDER_IDENTITY_CONFLICT","POS_ORDER_REVISION_CONFLICT","POS_ORDER_NO_LONGER_EDITABLE",
+        "POS_ORDER_IDENTITY_CONFLICT","POS_ORDER_REVISION_CONFLICT","POS_ORDER_NO_LONGER_EDITABLE","POS_DINE_IN_APPEND_CONFLICT",
         "POS_DELIVERY_FEE_CHANGED","POS_DELIVERY_AREA_UNAVAILABLE","POS_DEFAULT_DELIVERY_FEE_UNCONFIGURED",
         "POS_STAFF_REQUIRED","POS_BRANCH_UNAVAILABLE","POS_RESTAURANT_UNAVAILABLE"
       ].includes(code) ? 409 : ["POS_STAFF_REQUIRED"].includes(code) ? 403 : 400;
