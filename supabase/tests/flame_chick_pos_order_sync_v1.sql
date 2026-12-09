@@ -174,8 +174,6 @@ BEGIN
     RAISE EXCEPTION 'POS_DINE_IN_WALKIN_CREATE_FAILED: %',result;
   END IF;
   v_dine_order_id:=(result->>'order_id')::uuid;
-  SELECT id INTO first_dine_item_id FROM public.order_items WHERE order_id=v_dine_order_id ORDER BY line_number LIMIT 1;
-  IF first_dine_item_id IS NULL THEN RAISE EXCEPTION 'POS_DINE_IN_INITIAL_ITEM_MISSING'; END IF;
 
   -- Exact retry replays the same server order; changed facts at the same
   -- revision are rejected. A later revision updates that still-new order.
@@ -210,6 +208,10 @@ BEGIN
      OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_REVISION_UPDATE_FAILED: %',result;
   END IF;
+  -- Capture the accepted line after the allowed pre-kitchen revision replacement.
+  SELECT id INTO first_dine_item_id FROM public.order_items
+  WHERE order_id=v_dine_order_id ORDER BY line_number LIMIT 1;
+  IF first_dine_item_id IS NULL THEN RAISE EXCEPTION 'POS_DINE_IN_CURRENT_ITEM_MISSING'; END IF;
 
   result:=public.flame_chick_sync_pos_order(payload);
   IF result->>'ok'<>'true' OR result->>'stale_revision'<>'true'
