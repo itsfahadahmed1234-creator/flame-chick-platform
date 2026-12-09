@@ -163,7 +163,13 @@ $old$;
     END IF;
 $new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
-  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_REVISION_BRANCH_MISMATCH'; END IF;
+  IF v_count<>1 THEN
+    RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_REVISION_BRANCH_MISMATCH count=% snippet=%',
+      v_count,
+      pg_catalog.substr(v_definition,
+        GREATEST(pg_catalog.strpos(v_definition,'IF v_revision=v_existing.local_revision THEN')-180,1),
+        2600);
+  END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
   v_old:=$old$  IF v_updated OR v_existing.id IS NULL THEN
