@@ -123,6 +123,7 @@ DECLARE
   pickup_local uuid:='e1111111-1111-4111-8111-111111111112';
   delivery_local uuid:='e1111111-1111-4111-8111-111111111113';
   duplicate_table_local uuid:='e1111111-1111-4111-8111-111111111114';
+  atomic_local uuid:='e1111111-1111-4111-8111-111111111116';
   req uuid:='e2222222-2222-4222-8222-222222222221';
   result jsonb;
   payload jsonb;
@@ -133,8 +134,11 @@ DECLARE
   delivery_order_id uuid;
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
+  atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
+  atomic_order_id uuid;
   unique_table_rejected boolean:=false;
   status_request uuid:='e4444444-4444-4444-8444-444444444441';
+  atomic_status_request uuid:='e4444444-4444-4444-8444-444444444442';
   cancel_local uuid:='e1111111-1111-4111-8111-111111111115';
   cancel_order_id uuid;
   status_payload jsonb;
@@ -376,6 +380,83 @@ BEGIN
      OR (SELECT count(*) FROM public.order_status_history WHERE order_id=v_dine_order_id
           AND action='payment_collection_completed')<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Add items and collect the full balance in one atomic Production command.
+  payload:=jsonb_set(payload,'{local_order_id}',to_jsonb(atomic_local::text),true);
+  payload:=jsonb_set(payload,'{idempotency_key}',to_jsonb('flame-chick-pos-'||atomic_local::text),true);
+  payload:=jsonb_set(payload,'{request_hash}',to_jsonb(repeat('b',64)),true);
+  payload:=jsonb_set(payload,'{local_revision}',to_jsonb(1),true);
+  payload:=jsonb_set(payload,'{table_reference}',to_jsonb('TABLE-03'::text),true);
+  payload:=jsonb_set(payload,'{table_label_snapshot}',to_jsonb('Table 3'::text),true);
+  result:=public.flame_chick_sync_pos_order(payload);
+  IF result->>'ok'<>'true' OR result->>'status'<>'new' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_FIXTURE_CREATE_FAILED: %',result;
+  END IF;
+  atomic_order_id:=(result->>'order_id')::uuid;
+  status_payload:=jsonb_build_object(
+    'order_id',atomic_order_id,'actor_user_id',cashier,'request_id',atomic_status_request,
+    'to_status','accepted'
+  );
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_ACCEPT_FAILED: %',result; END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_PREPARING_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_READY_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('served'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'served' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_SERVED_FAILED: %',result;
+  END IF;
+
+  changed:=jsonb_set(payload,'{local_revision}',to_jsonb(2),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('c',64)),true);
+  changed:=jsonb_set(changed,'{subtotal}',to_jsonb(100),true);
+  changed:=jsonb_set(changed,'{total}',to_jsonb(100),true);
+  changed:=jsonb_set(changed,'{amendment_mode}',to_jsonb('append'::text),true);
+  changed:=jsonb_set(changed,'{base_server_revision}',to_jsonb(1),true);
+  changed:=jsonb_set(changed,'{full_order_subtotal}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
+    'request_id',atomic_payment_request,'amount',200,'payment_method','cash'
+  ),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'false'
+     OR result->>'local_revision'<>'2' OR result->>'status'<>'completed'
+     OR result->>'payment_status'<>'paid'
+     OR (result->>'subtotal')::numeric<>200 OR (result->>'total')::numeric<>200
+     OR (result->>'paid_amount')::numeric<>200 OR (result->>'balance_due')::numeric<>0
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
+     OR (SELECT sum(line_total) FROM public.order_items WHERE order_id=atomic_order_id)<>200
+     OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id
+          AND idempotency_key=atomic_payment_request::text AND amount=200 AND status='succeeded')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='pos_dine_in_items_added')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='payment_collection_completed')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_AND_PAY_ATOMIC_FAILED: %',result;
+  END IF;
+
+  -- A different authorized cashier/manager can retry the exact payment request;
+  -- the exact revision and payment ID acknowledge without creating duplicates.
+  changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(manager::text),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
+     OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id)<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='pos_dine_in_items_added')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='payment_collection_completed')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_AND_PAY_CROSS_STAFF_REPLAY_FAILED: %',result;
   END IF;
 
   -- Rider is not authorized to create/synchronize an order, even if the
