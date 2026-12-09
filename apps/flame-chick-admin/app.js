@@ -409,9 +409,19 @@ function nav(p){
  if(p==="dashboard")loadDashboard().catch(()=>{});
 }
 async function deliveryConfigCommand(action,payload){
- const result=await db("rpc/flame_chick_delivery_configuration_command",{method:"POST",body:{p_action:action,p_payload:payload}});
- if(!result||result.ok!==true)throw Error("Delivery configuration could not be saved.");
- return result;
+ try{
+  const result=await db("rpc/flame_chick_delivery_configuration_command",{method:"POST",body:{p_action:action,p_payload:payload}});
+  if(!result||result.ok!==true)throw Error("Delivery configuration could not be saved.");
+  return result;
+ }catch(error){
+  const message=String(error&&error.message||"");
+  if(message.includes("DELIVERY_CONFIG_AREA_IN_USE")){
+   const conflict=new Error("This delivery area is linked to saved orders and cannot be deleted. Edit the area and turn off “Accept deliveries here” to stop new orders using it. Historical orders will remain unchanged.");
+   conflict.code="DELIVERY_CONFIG_AREA_IN_USE";
+   throw conflict;
+  }
+  throw error;
+ }
 }
 async function loadDeliveryConfig(){
  const result=await deliveryConfigCommand("list",{branch_id:S.branch.id});
@@ -433,8 +443,9 @@ async function saveDefaultDeliveryFee(){
  finally{if(button){button.disabled=false;button.textContent="Save default fee";}}
 }
 function renderAreas(){
- $("areasList").innerHTML=S.areas.map(a=>'<div class="area-row"><div class="deal-mark">⌁</div><div class="area-copy"><b>'+esc(a.name)+'</b><small>Order '+a.sort_order+'</small></div><div class="area-fee">'+cash(a.delivery_fee)+'</div><span class="state-text '+(a.is_active?"good":"bad")+'">'+(a.is_active?"Active":"Paused")+'</span><button class="action-link" data-edit-area="'+a.id+'">Edit</button></div>').join("")||'<div class="surface empty-state">No delivery areas configured. Customers will use Not Listed and the default fee until areas are added.</div>';
+ $("areasList").innerHTML=S.areas.map(a=>'<div class="area-row"><div class="deal-mark">⌁</div><div class="area-copy"><b>'+esc(a.name)+'</b><small>Order '+a.sort_order+'</small></div><div class="area-fee">'+cash(a.delivery_fee)+'</div><span class="state-text '+(a.is_active?"good":"bad")+'">'+(a.is_active?"Active":"Paused")+'</span><div class="area-actions"><button type="button" class="action-link" data-edit-area="'+a.id+'">Edit</button><button type="button" class="action-link danger-link" data-delete-area="'+a.id+'">Delete</button></div></div>').join("")||'<div class="surface empty-state">No delivery areas configured. Customers will use Not Listed and the default fee until areas are added.</div>';
  $("areasList").querySelectorAll("[data-edit-area]").forEach(b=>b.onclick=()=>editArea(b.dataset.editArea));
+ $("areasList").querySelectorAll("[data-delete-area]").forEach(b=>b.onclick=()=>deleteArea(b.dataset.deleteArea,b));
  renderDefaultDeliveryFee();
 }
 
@@ -527,6 +538,29 @@ function editArea(id){
   await deliveryConfigCommand("area_upsert",payload);
  },loadDeliveryConfig);
 }
+async function deleteArea(id,button){
+ const area=S.areas.find(item=>item.id===id);
+ if(!area||!S.branch)return;
+ const confirmed=window.confirm(
+  'Permanently delete “'+area.name+'” from this branch? It will no longer appear as a delivery choice at checkout. Saved orders are never changed; deletion is blocked if any saved order uses this area.'
+ );
+ if(!confirmed)return;
+ if(button){button.disabled=true;button.textContent="Deleting…";}
+ try{
+  await deliveryConfigCommand("area_delete",{branch_id:S.branch.id,area_id:area.id});
+ }catch(error){
+  toast(error.message,true);
+  if(button){button.disabled=false;button.textContent="Delete";}
+  return;
+ }
+ try{
+  await loadDeliveryConfig();
+  toast('Delivery area “'+area.name+'” deleted.');
+ }catch(error){
+  toast('“'+area.name+'” was deleted, but the list could not refresh. Reopen Delivery areas to verify.',true);
+ }
+}
+
 function clearStaffSetupDialog(){
  const link=$("staffSetupLink");
  if(link)link.value="";

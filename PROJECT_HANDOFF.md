@@ -1,6 +1,18 @@
 # CURRENT EXECUTION CHECKPOINT — 2026-12-04 — PRODUCTION WEBSITE ↔ ADMIN INTEGRATION
 
 
+## LATEST ADMIN TASK — DELIVERY AREA DELETE — 2026-12-09 — SOURCE BRANCH / REVIEW PENDING
+
+User request: add a Delete action beside Edit for delivery areas in Admin, available to restaurant-wide Admin and Owner only. Work is isolated on branch `work/admin-delivery-area-delete-2026-12-09`, based on production branch `cloudflare/admin-production` at `c1e96e33780ce1c01bd6e681226dc6b747232aab`.
+
+- Current Production has one delivery area, Comsats university, with zero linked orders (read-only query). No area has been removed.
+- The existing delivery-area RPC already enforces an active restaurant-wide Admin/Owner role and is used with the signed-in JWT. The proposed `area_delete` action stays inside this command; no direct table access, new Edge Function or service-role key is introduced.
+- Orders have an `ON DELETE RESTRICT` FK to delivery areas. The new command locks the exact branch/tenant-scoped row, checks for order references, refuses with `DELIVERY_CONFIG_AREA_IN_USE` when referenced, and deletes only when no saved order uses the area. UI explains that a referenced area can instead be paused to stop new checkout choices.
+- Create/edit/pause and Not Listed default-fee paths remain unchanged. Delete requires an Admin confirmation and then refreshes the existing list.
+- Detailed handoff: `docs/handoffs/2026-12-09-admin-delivery-area-delete-continuation.md`.
+- Source-only: no migration applied, no production row or configuration changed, no Admin Pages deployment. PR and CI review are the next source checkpoint.
+- Do not modify `main`; no Website/POS/Rider changes; never access Supabase logs.
+
 ## LATEST STAFF ADMIN RELEASE — 2026-12-08 — PRODUCTION DEPLOYED
 
 PR #59, “Admin: scoped password reset and collapsed inactive staff roles”, is merged into `cloudflare/admin-production` at merge commit `2b02ee95353c7e0d0d77cde87df4ffe07424d580`. The source branch was `work/admin-password-recovery-inactive-roles-2026-12-08`, head `f0ff089ce8279b1410f01766797e246fce200267`. Do not modify `main`.
