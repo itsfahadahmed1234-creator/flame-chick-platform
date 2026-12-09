@@ -325,6 +325,156 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
 });
 
 
+Deno.test("authenticated POS Dine-in append validates the final cart and can atomically collect full payment", async () => {
+  const syncPayloads: Record<string, any>[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const rawUrl = input instanceof Request ? input.url : String(input);
+    const url = new URL(rawUrl);
+    const pathName = url.pathname;
+    const method = String(init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (pathName.endsWith("/auth/v1/user")) {
+      return json({id:"aa000000-0000-4000-8000-000000000001"});
+    }
+    if (pathName.endsWith("/rpc/flame_chick_get_staff_context")) {
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if (pathName.endsWith("/rpc/flame_chick_catalog_public_read")) {
+      return json({
+        published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
+        snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
+        publishedAt,databaseNow
+      });
+    }
+    if (pathName.endsWith("/restaurants")) return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
+    if (pathName.endsWith("/branches")) return json([{id:branchId,branch_code:"main",name:"Main Branch",is_active:true}]);
+    if (pathName.endsWith("/rpc/flame_chick_sync_pos_order") && method==="POST") {
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      syncPayloads.push(payload);
+      const fullTotal=Number(payload.full_order_total);
+      if(payload.fulfillment_type!=="dine_in"||payload.amendment_mode!=="append"||
+         payload.base_server_revision!==1||payload.local_revision!==2||
+         payload.items?.length!==1||payload.payment?.amount!==fullTotal||
+         payload.total!==payload.subtotal||!Number.isFinite(fullTotal)||
+         !/^[0-9a-f]{64}$/.test(String(payload.request_hash))){
+        return json({message:"Dine-in append canonical payload invalid"},400);
+      }
+      return json({
+        ok:true,already_processed:false,order_id:"99000000-0000-4000-8000-000000000077",
+        order_number:"FC-261209-0077",local_order_id:payload.local_order_id,
+        local_revision:payload.local_revision,status:"completed",payment_status:"paid",
+        fulfillment_type:"dine_in",subtotal:fullTotal,delivery_fee:0,total:fullTotal,
+        paid_amount:fullTotal,balance_due:0,currency_code:"PKR",created_at:databaseNow
+      });
+    }
+    return json({message:"Unexpected synthetic request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+  try {
+    const localOrderId="bb000000-0000-4000-8000-000000000077";
+    const requestId="cc000000-0000-4000-8000-000000000077";
+    const amendmentId="dd000000-0000-4000-8000-000000000077";
+    const line={kind:"product",productId,productVariantId:variantId,quantity:1,modifiers:[]};
+    const body={
+      action:"sync_pos_order",local_order_id:localOrderId,local_revision:2,
+      publication_id:publicationId,version_id:"sha256:"+snapshotSha256,
+      fulfillment_type:"dine_in",customer:{name:"Table 7 QA",phone:""},notes:"",
+      table_reference:"TABLE-07",table_label_snapshot:"Table 7",kitchen_timing:"now",
+      items:[line],subtotal:0.01,total:0.01,
+      amendment_mode:"append",base_server_revision:1,amendment_request_id:amendmentId,
+      full_order_items:[line,line],
+      payment:{request_id:requestId,amount:Number(standaloneVariant.price)*2,payment_method:"cash"}
+    };
+    async function invokePos(requestBody:Record<string,unknown>){
+      const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+        method:"POST",headers:{...headers,authorization:"Bearer synthetic-staff-token"},
+        body:JSON.stringify(requestBody)
+      });
+      const response=await handleOrderApiRequest(request);
+      return {status:response.status,body:await response.json() as Record<string,any>};
+    }
+
+    const invalid=await invokePos({...body,full_order_items:undefined});
+    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_APPEND_INVALID"||syncPayloads.length!==0){
+      throw new Error("Append without the full final cart was not rejected before the database RPC: "+JSON.stringify(invalid));
+    }
+
+    const appended=await invokePos(body);
+    const expectedTotal=Number(standaloneVariant.price)*2;
+    if(appended.status!==201||appended.body.ok!==true||appended.body.local_revision!==2||
+       appended.body.status!=="completed"||appended.body.payment_status!=="paid"||
+       Number(appended.body.total)!==expectedTotal||Number(appended.body.balance_due)!==0||
+       syncPayloads.length!==1){
+      throw new Error("Append plus full payment failed: "+JSON.stringify(appended));
+    }
+    const persistedPayload=syncPayloads[0];
+    if(persistedPayload.items.length!==1||Number(persistedPayload.full_order_subtotal)!==expectedTotal||
+       Number(persistedPayload.full_order_total)!==expectedTotal||
+       persistedPayload.amendment_request_id!==amendmentId||
+       persistedPayload.payment?.request_id!==requestId||
+       persistedPayload.payment?.amount!==expectedTotal){
+      throw new Error("The database RPC did not receive the verified delta, full cart total and atomic payment intent.");
+    }
+    console.log("Authenticated POS Dine-in append: full-cart V3 pricing, revision guard metadata and atomic full-balance payment payload passed.");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+Deno.test("authenticated POS order board supports exact Table lookup and a branch-scoped active Dine-in board", async () => {
+  const orderQueries:URLSearchParams[]=[];
+  const tableOrderId="99000000-0000-4000-8000-000000000007";
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const rawUrl=input instanceof Request?input.url:String(input);
+    const url=new URL(rawUrl);
+    const pathName=url.pathname;
+    if(pathName.endsWith("/auth/v1/user"))return json({id:"aa000000-0000-4000-8000-000000000001"});
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context"))return json({
+      restaurant_id:restaurantId,
+      role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+      branches:[{id:branchId,branch_code:"main",is_active:true}]
+    });
+    if(pathName.endsWith("/orders")){
+      orderQueries.push(url.searchParams);
+      return json([{id:tableOrderId,branch_id:branchId,source:"pos",fulfillment_type:"dine_in",status:"served"}]);
+    }
+    return json({message:"Unexpected board request: "+pathName},500);
+  }) as typeof fetch;
+  try{
+    async function invokeBoard(query:string){
+      const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api?"+query,{
+        method:"GET",headers:{...headers,authorization:"Bearer synthetic-staff-token"}
+      });
+      const response=await handleOrderApiRequest(request);
+      return {status:response.status,body:await response.json() as Record<string,any>};
+    }
+    const open=await invokeBoard("board=open_dinein&limit=100&source=pos&fulfillment_type=dine_in");
+    const qOpen=orderQueries[0];
+    if(open.status!==200||open.body.ok!==true||
+       qOpen.get("branch_id")!=="eq."+branchId||
+       qOpen.get("source")!=="eq.pos"||
+       qOpen.get("fulfillment_type")!=="eq.dine_in"||
+       qOpen.get("status")!=="in.(new,accepted,preparing,ready,served)"){
+      throw new Error("Active Dine-in board was not filtered to this authorized branch: "+JSON.stringify({open,query:qOpen?.toString()}));
+    }
+    const exact=await invokeBoard("board=all&limit=1&source=pos&order_id="+tableOrderId);
+    const qExact=orderQueries[1];
+    if(exact.status!==200||exact.body.ok!==true||qExact.get("id")!=="eq."+tableOrderId||
+       qExact.get("branch_id")!=="eq."+branchId||qExact.get("source")!=="eq.pos"){
+      throw new Error("Exact Production order lookup did not enforce server ID and staff branch scope: "+JSON.stringify({exact,query:qExact?.toString()}));
+    }
+    const invalid=await invokeBoard("board=open_dinein&limit=100&source=pos");
+    if(invalid.status!==400||invalid.body.error?.code!=="DINE_IN_BOARD_FILTER_REQUIRED"||orderQueries.length!==2){
+      throw new Error("Open Dine-in board accepted missing fulfilment filter: "+JSON.stringify(invalid));
+    }
+    console.log("POS order board: exact Table 7 lookup and branch-scoped active Dine-in query passed.");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burger variant IDs", async () => {
   const ids = burgerFixture.IDS;
   const source = burgerFixture.createCategoryBurgerSnapshot({
