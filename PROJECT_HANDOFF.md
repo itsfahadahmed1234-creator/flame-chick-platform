@@ -252,3 +252,18 @@ Post-migration Supabase security checks still show one Auth warning for leaked-p
 The detailed deployment and migration record is in `docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`.
 
 **Absolute logs restriction remains:** never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains or any alternative Supabase log interface. Do not modify `main`, rebuild, or deploy Website/POS/Rider for this feature.
+
+
+## 2026-12-09 — Admin delivery-area reversible archive — Production schema applied
+
+The user approved the additive delivery-area archive migration. It was applied successfully to the Production Supabase project `adkrxfnawdiljhjaavnj` on 2026-12-09.
+
+- Supabase migration history records `flame_chick_delivery_area_archive_v1` as ledger version `20261209104705`.
+- The source migration filename is aligned to that exact ledger version: `supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql`. The test reference and detailed handoff are aligned too.
+- Post-apply verification: `delivery_areas.is_archived` exists as `boolean NOT NULL DEFAULT false`; one existing area remains unarchived; RLS remains enabled; the internal RPC remains `SECURITY DEFINER`; only authenticated callers can execute the public wrapper; and the Orders-to-delivery-area FK remains `RESTRICT`.
+- No delivery-area, order, customer, staff, catalog or other business row was changed by the migration. No archive/deactivation test was run against the existing area.
+- The existing Order API remains deployed at version 20 and does not yet filter `is_archived`. The PR source includes the filter but has not been deployed.
+- PR #60 remains a draft and unmerged on `work/admin-delivery-area-delete-2026-12-09`, targeting `cloudflare/admin-production`. Admin Pages and Order API deployments have not been performed.
+- Next release steps require separate approval: deploy the existing Order API with the archive filter, then approve merging/releasing PR #60 and deploying Admin Pages. Only after both are live should archive/restore acceptance be performed using an explicitly approved test plan.
+- Supabase project health after DDL still reports the existing leaked-password-protection warning and informational RLS/no-policy and unindexed-FK findings. Do not change unrelated Auth/RLS/index configuration as part of this feature.
+- Never access Supabase Logs or log query interfaces. Do not modify `main`, POS or Rider.
