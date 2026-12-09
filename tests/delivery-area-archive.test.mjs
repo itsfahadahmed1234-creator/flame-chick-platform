@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const app = readFileSync("apps/flame-chick-admin/app.js", "utf8");
 const html = readFileSync("apps/flame-chick-admin/index.html", "utf8");
-const migration = readFileSync("supabase/migrations/20261209135000_flame_chick_delivery_area_archive_v1.sql", "utf8");
+const migration = readFileSync("supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql", "utf8");
 const baseMigration = readFileSync("supabase/migrations/20261124142950_flame_chick_delivery_configuration_admin_v1.sql", "utf8");
 const orderApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
 
