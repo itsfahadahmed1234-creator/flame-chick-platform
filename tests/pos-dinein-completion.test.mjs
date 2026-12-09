@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const dineInOfflineQueue = require("../apps/flame-chick-pos/dinein-offline-queue.js");
 
 const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
@@ -31,27 +34,22 @@ test("Flame Hour remains visible and Manager/Cashier/Admin/Owner can add it outs
   assert.match(pricing, /staffPosRole/);
 });
 
-test("Dine-in completion syncs and confirms full Production payment before attempting receipt printing", () => {
-  const finalize = sourceBetween(
-    html,
-    "async function finalizeReceiptOrder(order){",
-    "async function printThermalReceipt(order){"
-  );
-  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
-  const dineInBranch = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
-  const dineInEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
-  assert.ok(paymentMarker >= 0 && dineInBranch >= 0 && dineInEnd > dineInBranch);
-  const dineIn = finalize.slice(dineInBranch, dineInEnd);
-  const syncIndex = dineIn.indexOf("await syncPending();");
-  const printIndex = dineIn.indexOf("await printThermalReceipt(latest)");
-  assert.ok(syncIndex >= 0, "Dine-in payment must be submitted to Production");
-  assert.ok(printIndex > syncIndex, "Printer confirmation must not block Production payment sync");
-  assert.match(dineIn, /const paymentConfirmed=latest\.syncStatus==='synced'/);
-  assert.match(dineIn, /latest\.serverStatus\|\|''\)\.toLowerCase\(\)==='completed'/);
-  assert.match(dineIn, /latest\.paymentStatus\|\|''\)\.toLowerCase\(\)==='paid'/);
-  assert.match(dineIn, /Number\(latest\.balanceDue\)===0&&!latest\.pendingPayment/);
-  assert.match(dineIn, /if\(!paymentConfirmed\)[\s\S]*?This table remains open and the payment stays safely queued/);
-  assert.match(dineIn, /Production has confirmed payment and closed the table\. Reprint this receipt from Order History/);
+test("offline Dine-in payment is durably recorded and releases the local table before sync or printing", () => {
+  const finalize=sourceBetween(html,"async function finalizeReceiptOrder(order){","async function printThermalReceipt(order){");
+  const dineIn=finalize.slice(finalize.indexOf("if(type==='dine-in'){"),finalize.indexOf("// Use one immutable request ID"));
+  const localPaid=dineIn.indexOf("markLocalPaid(current)");
+  const persist=dineIn.indexOf("await persistPosOrderAndQueue(current,true)");
+  const release=dineIn.indexOf("activeDineCheckId=''");
+  const print=dineIn.indexOf("await printThermalReceipt(current)");
+  const sync=dineIn.indexOf("void syncPending()");
+  assert.ok(localPaid>=0&&persist>localPaid,"local Paid state must be created and persisted");
+  assert.ok(release>persist,"the POS table is released only after the atomic local commit");
+  assert.ok(print>release&&sync>release,"printing and network synchronization happen after local release");
+  assert.match(dineIn,/localDineInClosedPendingSync===true/);
+  assert.match(dineIn,/Payment recorded on this POS · table released locally · Production sync pending/);
+  assert.match(dineIn,/Neither failure rolls back the payment or re-occupies this POS table/);
+  assert.match(html,/PAID LOCALLY · SYNC PENDING/);
+  assert.match(html,/Confirm Payment & Close Table/);
 });
 
 test("payment intents stay separate from order revisions and require their own Production acknowledgement", () => {
@@ -133,7 +131,7 @@ test("Production table and payment verification do not rely on the newest Histor
 
   const sync = sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(sync,/payload\.amendment_mode='append'/);
-  assert.match(sync,/payload\.base_server_revision=Number\(pendingAppend\.baseServerRevision\)/);
+  assert.match(sync,/payload\.base_server_revision=Number\(operation\.baseServerRevision\)/);
   assert.match(sync,/payload\.full_order_items=fullOrderPayload\.items/);
   assert.match(sync,/latest\.serverSyncContentSignature=window\.FlameChickPosSyncV3\.syncPayloadContentSignature\(fullOrderPayload\)/);
 
@@ -168,21 +166,14 @@ test("Tables view excludes remotely completed Dine-in checks and locally complet
   assert.match(tables, /\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
 });
 
-test("A browser printer failure cannot skip payment synchronization or falsely close an unpaid table", () => {
-  const finalize = sourceBetween(
-    html,
-    "async function finalizeReceiptOrder(order){",
-    "async function printThermalReceipt(order){"
-  );
-  const paymentMarker = finalize.indexOf("// Payment confirmation and table release are database operations.");
-  const branchStart = finalize.lastIndexOf("if(type==='dine-in'){", paymentMarker);
-  const branchEnd = finalize.indexOf("const printOpened=await printThermalReceipt({", paymentMarker);
-  const branch = finalize.slice(branchStart, branchEnd);
-  assert.ok(branch.indexOf("await syncPending();") < branch.indexOf("if(!paymentConfirmed)"));
-  assert.ok(branch.indexOf("if(!paymentConfirmed)") < branch.indexOf("await printThermalReceipt(latest)"));
-  assert.match(branch, /if\(!paymentConfirmed\)[\s\S]*return false;/);
+test("printer failure cannot undo a locally committed Dine-in payment or re-occupy its table",()=>{
+  const finalize=sourceBetween(html,"async function finalizeReceiptOrder(order){","async function printThermalReceipt(order){");
+  const branch=finalize.slice(finalize.indexOf("if(type==='dine-in'){"),finalize.indexOf("// Use one immutable request ID"));
+  assert.ok(branch.indexOf("await persistPosOrderAndQueue(current,true)")<branch.indexOf("await printThermalReceipt(current)"));
+  assert.match(branch,/if\(!printOpened\)[\s\S]*payment is safely recorded locally and the table is released on this POS/);
+  assert.doesNotMatch(branch,/if\\(!paymentConfirmed\\)/);
+  assert.match(branch,/void syncPending\\(\\)/);
 });
-
 
 test("offline Dine-in append revisions are immutable, ordered, and acknowledged one at a time", () => {
   const base={
