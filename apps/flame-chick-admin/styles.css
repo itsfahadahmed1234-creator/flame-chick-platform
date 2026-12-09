@@ -161,6 +161,9 @@ td b{color:#2d2926;font-size:11px}
 .deal-price{font:800 13px Manrope,sans-serif;white-space:nowrap}
 .area-fee{font-weight:800;font-size:12px;white-space:nowrap}
 .area-actions{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.area-group{margin-top:14px}
+.area-delete-toggle{margin-top:14px}
+.area-delete-panel{margin-top:10px}
 .settings-form{padding:22px 24px}
 .settings-section{padding-bottom:20px}
 .settings-section h3{font-size:17px;margin-bottom:18px}

@@ -409,19 +409,9 @@ function nav(p){
  if(p==="dashboard")loadDashboard().catch(()=>{});
 }
 async function deliveryConfigCommand(action,payload){
- try{
-  const result=await db("rpc/flame_chick_delivery_configuration_command",{method:"POST",body:{p_action:action,p_payload:payload}});
-  if(!result||result.ok!==true)throw Error("Delivery configuration could not be saved.");
-  return result;
- }catch(error){
-  const message=String(error&&error.message||"");
-  if(message.includes("DELIVERY_CONFIG_AREA_IN_USE")){
-   const conflict=new Error("This delivery area is linked to saved orders and cannot be deleted. Edit the area and turn off “Accept deliveries here” to stop new orders using it. Historical orders will remain unchanged.");
-   conflict.code="DELIVERY_CONFIG_AREA_IN_USE";
-   throw conflict;
-  }
-  throw error;
- }
+ const result=await db("rpc/flame_chick_delivery_configuration_command",{method:"POST",body:{p_action:action,p_payload:payload}});
+ if(!result||result.ok!==true)throw Error("Delivery configuration could not be saved.");
+ return result;
 }
 async function loadDeliveryConfig(){
  const result=await deliveryConfigCommand("list",{branch_id:S.branch.id});
@@ -439,16 +429,48 @@ async function saveDefaultDeliveryFee(){
  const input=$("defaultDeliveryFeeInput"),button=$("saveDefaultDeliveryFeeButton"),value=Number(input.value);
  if(input.value.trim()===""||!Number.isFinite(value)||value<0)throw Error("Enter a valid non-negative default delivery fee.");
  if(button){button.disabled=true;button.textContent="Saving…";}
- try{await deliveryConfigCommand("default_fee_set",{branch_id:S.branch.id,delivery_fee:value});await loadDeliveryConfig();toast("Not Listed default delivery fee saved.");}
+ try{await deliveryConfigCommand("default_fee_set",{branch_id:S.branch.id,delivery_fee:value});await loadDeliveryConfig();toast("Not Listed default fee saved.");}
  finally{if(button){button.disabled=false;button.textContent="Save default fee";}}
 }
+function renderAreaRows(areas,mode,emptyMessage){
+ if(!areas.length)return '<div class="surface empty-state">'+esc(emptyMessage)+'</div>';
+ return areas.map(a=>{
+  const status=mode==="deleted"?"Deleted / archived":mode==="deactivated"?"Deactivated":"Active";
+  const statusClass=mode==="active"?"good":"bad";
+  const actions=mode==="active"
+   ?'<button type="button" class="action-link" data-edit-area="'+esc(a.id)+'">Edit</button><button type="button" class="action-link" data-deactivate-area="'+esc(a.id)+'">Deactivate</button><button type="button" class="action-link danger-link" data-area-archive="'+esc(a.id)+'">Delete</button>'
+   :mode==="deactivated"
+    ?'<button type="button" class="action-link" data-edit-area="'+esc(a.id)+'">Edit</button><button type="button" class="action-link" data-reactivate-area="'+esc(a.id)+'">Reactivate</button><button type="button" class="action-link danger-link" data-area-archive="'+esc(a.id)+'">Delete</button>'
+    :'<button type="button" class="action-link" data-edit-area="'+esc(a.id)+'">Edit</button><button type="button" class="action-link" data-area-restore="'+esc(a.id)+'">Restore</button>';
+  return '<div class="area-row"><div class="deal-mark">⌁</div><div class="area-copy"><b>'+esc(a.name)+'</b><small>Order '+esc(a.sort_order)+'</small></div><div class="area-fee">'+cash(a.delivery_fee)+'</div><span class="state-text '+statusClass+'">'+status+'</span><div class="area-actions">'+actions+'</div></div>';
+ }).join("");
+}
+function bindAreaActions(root){
+ if(!root)return;
+ root.querySelectorAll("[data-edit-area]").forEach(b=>b.onclick=()=>editArea(b.dataset.editArea));
+ root.querySelectorAll("[data-deactivate-area]").forEach(b=>b.onclick=()=>setAreaActive(b.dataset.deactivateArea,false,b));
+ root.querySelectorAll("[data-reactivate-area]").forEach(b=>b.onclick=()=>setAreaActive(b.dataset.reactivateArea,true,b));
+ root.querySelectorAll("[data-area-archive]").forEach(b=>b.onclick=()=>setAreaArchived(b.dataset.areaArchive,true,b));
+ root.querySelectorAll("[data-area-restore]").forEach(b=>b.onclick=()=>setAreaArchived(b.dataset.areaRestore,false,b));
+}
 function renderAreas(){
- $("areasList").innerHTML=S.areas.map(a=>'<div class="area-row"><div class="deal-mark">⌁</div><div class="area-copy"><b>'+esc(a.name)+'</b><small>Order '+a.sort_order+'</small></div><div class="area-fee">'+cash(a.delivery_fee)+'</div><span class="state-text '+(a.is_active?"good":"bad")+'">'+(a.is_active?"Active":"Paused")+'</span><div class="area-actions"><button type="button" class="action-link" data-edit-area="'+a.id+'">Edit</button><button type="button" class="action-link danger-link" data-delete-area="'+a.id+'">Delete</button></div></div>').join("")||'<div class="surface empty-state">No delivery areas configured. Customers will use Not Listed and the default fee until areas are added.</div>';
- $("areasList").querySelectorAll("[data-edit-area]").forEach(b=>b.onclick=()=>editArea(b.dataset.editArea));
- $("areasList").querySelectorAll("[data-delete-area]").forEach(b=>b.onclick=()=>deleteArea(b.dataset.deleteArea,b));
+ const active=S.areas.filter(a=>a.is_archived!==true&&a.is_active===true);
+ const deactivated=S.areas.filter(a=>a.is_archived!==true&&a.is_active!==true);
+ const deleted=S.areas.filter(a=>a.is_archived===true);
+ const activeList=$("areasList"),deactivatedList=$("deactivatedAreasList"),deletedList=$("deletedAreasList");
+ if(activeList){activeList.innerHTML=renderAreaRows(active,"active","No active delivery areas. Add an area or reactivate one below.");bindAreaActions(activeList);}
+ if(deactivatedList){deactivatedList.innerHTML=renderAreaRows(deactivated,"deactivated","No deactivated delivery areas.");bindAreaActions(deactivatedList);}
+ if(deletedList){deletedList.innerHTML=renderAreaRows(deleted,"deleted","No deleted delivery areas.");bindAreaActions(deletedList);}
+ const toggle=$("toggleDeletedAreas"),panel=$("deletedAreasPanel");
+ if(toggle&&panel){
+  toggle.hidden=deleted.length===0;
+  if(!deleted.length)panel.hidden=true;
+  const updateToggle=()=>{toggle.textContent=(panel.hidden?"Show":"Hide")+" deleted delivery areas ("+deleted.length+")";toggle.setAttribute("aria-expanded",String(!panel.hidden));};
+  toggle.onclick=()=>{panel.hidden=!panel.hidden;updateToggle();};
+  updateToggle();
+ }
  renderDefaultDeliveryFee();
 }
-
 
 function localDayShift(day,delta){const d=new Date(String(day)+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+Number(delta||0));return d.toISOString().slice(0,10);}
 function localMonthShift(month,delta){const [y,m]=String(month).split("-").map(Number),d=new Date(Date.UTC(y,m-1+Number(delta||0),1));return d.toISOString().slice(0,7);}
@@ -531,34 +553,47 @@ function openEditor(title,eyebrow,html,save,refreshAfterSave=()=>{}){
 function closeEditor(){if($("editorDialog").open)$("editorDialog").close();}
 function editArea(id){
  const area=S.areas.find(x=>x.id===id);
- const html='<div class="form-grid"><label>Area name<input name="name" required maxlength="120" value="'+esc(area?area.name:"")+'"></label><label>Urdu name<input name="name_ur" dir="rtl" value="'+esc(area?area.name_ur||"": "")+'"></label><label>Delivery fee (PKR)<input name="fee" type="number" min="0" step="0.01" required value="'+(area?area.delivery_fee:0)+'"></label><label>Sort order<input name="sort" type="number" min="0" value="'+(area?area.sort_order:0)+'"></label><label class="check-row"><input type="checkbox" name="active" '+(!area||area.is_active?"checked":"")+'> Accept deliveries here</label></div>';
+ const archived=!!(area&&area.is_archived===true);
+ const activeControl='<label class="check-row"><input type="checkbox" name="active" '+(area&&area.is_active?"checked":"")+(archived?" disabled":"")+'> Accept deliveries here</label>';
+ const archiveNote=archived?'<p class="muted full-field">This area is archived. Its saved Active or Deactivated status is retained until you restore it.</p>':"";
+ const html='<div class="form-grid"><label>Area name<input name="name" required maxlength="120" value="'+esc(area?area.name:"")+'"></label><label>Urdu name<input name="name_ur" dir="rtl" value="'+esc(area?area.name_ur||"": "")+'"></label><label>Delivery fee (PKR)<input name="fee" type="number" min="0" step="0.01" required value="'+(area?area.delivery_fee:0)+'"></label><label>Sort order<input name="sort" type="number" min="0" value="'+(area?area.sort_order:0)+'"></label>'+activeControl+archiveNote+'</div>';
  openEditor(area?"Edit delivery area":"Add delivery area","DELIVERY COVERAGE",html,async fd=>{
-  const payload={branch_id:S.branch.id,area_id:area?area.id:null,name:String(fd.get("name")||"").trim(),name_ur:String(fd.get("name_ur")||"").trim()||null,delivery_fee:Number(fd.get("fee")),sort_order:Number(fd.get("sort")||0),is_active:fd.has("active")};
+  const payload={branch_id:S.branch.id,area_id:area?area.id:null,name:String(fd.get("name")||"").trim(),name_ur:String(fd.get("name_ur")||"").trim()||null,delivery_fee:Number(fd.get("fee")),sort_order:Number(fd.get("sort")||0),is_active:archived?area.is_active:fd.has("active")};
   if(!payload.name||!Number.isFinite(payload.delivery_fee)||payload.delivery_fee<0)throw Error("Enter a valid area name and fee.");
   await deliveryConfigCommand("area_upsert",payload);
  },loadDeliveryConfig);
 }
-async function deleteArea(id,button){
+async function setAreaActive(id,nextActive,button){
  const area=S.areas.find(item=>item.id===id);
- if(!area||!S.branch)return;
- const confirmed=window.confirm(
-  'Permanently delete “'+area.name+'” from this branch? It will no longer appear as a delivery choice at checkout. Saved orders are never changed; deletion is blocked if any saved order uses this area.'
- );
- if(!confirmed)return;
- if(button){button.disabled=true;button.textContent="Deleting…";}
+ if(!area||!S.branch||area.is_archived===true||area.is_active===nextActive)return;
+ const prompt=nextActive
+  ?'Reactivate “'+area.name+'”? It will return to Active delivery areas and become available at checkout again.'
+  :'Temporarily deactivate “'+area.name+'”? It will move to the Deactivated delivery areas section and stop appearing at checkout. You can reactivate it later.';
+ if(!window.confirm(prompt))return;
+ const previous=button?button.textContent:"";
+ if(button){button.disabled=true;button.textContent=nextActive?"Reactivating…":"Deactivating…";}
  try{
-  await deliveryConfigCommand("area_delete",{branch_id:S.branch.id,area_id:area.id});
- }catch(error){
-  toast(error.message,true);
-  if(button){button.disabled=false;button.textContent="Delete";}
-  return;
- }
+  await deliveryConfigCommand("area_upsert",{branch_id:S.branch.id,area_id:area.id,name:area.name,name_ur:area.name_ur||null,delivery_fee:Number(area.delivery_fee),sort_order:Number(area.sort_order)||0,is_active:nextActive});
+  try{await loadDeliveryConfig();toast(nextActive?"Delivery area reactivated.":"Delivery area deactivated.");}
+  catch(error){toast("The area status was saved, but the list could not refresh. Reopen Delivery areas to verify.",true);}
+ }catch(error){toast(error.message,true);}
+ finally{if(button){button.disabled=false;button.textContent=previous;}}
+}
+async function setAreaArchived(id,archived,button){
+ const area=S.areas.find(item=>item.id===id);
+ if(!area||!S.branch||area.is_archived===archived)return;
+ const prompt=archived
+  ?'Move “'+area.name+'” to Deleted delivery areas? This is a reversible archive, not permanent deletion. The area will be hidden from checkout, and its record and historical order links will be preserved.'
+  :'Restore “'+area.name+'” from Deleted delivery areas? It will return to Active or Deactivated delivery areas according to its saved delivery-acceptance setting.';
+ if(!window.confirm(prompt))return;
+ const previous=button?button.textContent:"";
+ if(button){button.disabled=true;button.textContent=archived?"Archiving…":"Restoring…";}
  try{
-  await loadDeliveryConfig();
-  toast('Delivery area “'+area.name+'” deleted.');
- }catch(error){
-  toast('“'+area.name+'” was deleted, but the list could not refresh. Reopen Delivery areas to verify.',true);
- }
+  await deliveryConfigCommand("area_archive_set",{branch_id:S.branch.id,area_id:area.id,is_archived:archived});
+  try{await loadDeliveryConfig();toast(archived?"Delivery area moved to Deleted delivery areas.":"Delivery area restored.");}
+  catch(error){toast("The archive status was saved, but the list could not refresh. Reopen Delivery areas to verify.",true);}
+ }catch(error){toast(error.message,true);}
+ finally{if(button){button.disabled=false;button.textContent=previous;}}
 }
 
 function clearStaffSetupDialog(){

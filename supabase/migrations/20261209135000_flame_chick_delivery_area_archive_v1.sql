@@ -1,6 +1,12 @@
--- Adds a guarded Admin/Owner delivery-area delete action to the existing command.
--- Orders retain their restrictive FK; this action refuses to delete a referenced area.
+-- Adds a reversible archive status and Admin/Owner archive/restore action to delivery areas.
+-- No delivery-area or historical-order row is ever physically deleted.
 BEGIN;
+
+ALTER TABLE public.delivery_areas
+  ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN public.delivery_areas.is_archived IS
+  'Soft-delete marker for delivery areas. Archived rows are retained for history and excluded from customer checkout.';
 
 -- Reconciles the production-applied delivery configuration command into source control.
 -- Remote version: 20261124142950. Already applied; do not reapply to Production.
@@ -30,7 +36,7 @@ DECLARE
   v_area public.delivery_areas%ROWTYPE;
   v_settings public.branch_delivery_settings%ROWTYPE;
   v_num numeric;
-  v_linked_orders bigint;
+  v_is_archived boolean;
 BEGIN
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'DELIVERY_CONFIG_AUTH_REQUIRED' USING ERRCODE='42501';
@@ -62,7 +68,7 @@ BEGIN
     RAISE EXCEPTION 'DELIVERY_CONFIG_ADMIN_REQUIRED' USING ERRCODE='42501';
   END IF;
 
-  IF v_action NOT IN ('list','area_upsert','default_fee_set','area_delete') THEN
+  IF v_action NOT IN ('list','area_upsert','default_fee_set','area_archive_set') THEN
     RAISE EXCEPTION 'DELIVERY_CONFIG_ACTION_INVALID' USING ERRCODE='22023';
   END IF;
 
@@ -78,9 +84,9 @@ BEGIN
         SELECT 1 FROM pg_catalog.jsonb_object_keys(v_payload) k(key)
         WHERE k.key<>ALL(ARRAY['branch_id','delivery_fee'])
       ))
-     OR (v_action='area_delete' AND EXISTS (
+     OR (v_action='area_archive_set' AND EXISTS (
         SELECT 1 FROM pg_catalog.jsonb_object_keys(v_payload) k(key)
-        WHERE k.key<>ALL(ARRAY['branch_id','area_id'])
+        WHERE k.key<>ALL(ARRAY['branch_id','area_id','is_archived'])
       )) THEN
     RAISE EXCEPTION 'DELIVERY_CONFIG_FIELD_NOT_ALLOWED' USING ERRCODE='22023';
   END IF;
@@ -101,9 +107,10 @@ BEGIN
     RAISE EXCEPTION 'DELIVERY_CONFIG_BRANCH_UNAVAILABLE' USING ERRCODE='P0002';
   END IF;
 
-  IF v_action='area_delete' THEN
-    IF pg_catalog.jsonb_typeof(v_payload->'area_id') IS DISTINCT FROM 'string' THEN
-      RAISE EXCEPTION 'DELIVERY_CONFIG_AREA_ID_REQUIRED' USING ERRCODE='22023';
+  IF v_action='area_archive_set' THEN
+    IF pg_catalog.jsonb_typeof(v_payload->'area_id') IS DISTINCT FROM 'string'
+       OR pg_catalog.jsonb_typeof(v_payload->'is_archived') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'DELIVERY_CONFIG_ARCHIVE_FIELDS_REQUIRED' USING ERRCODE='22023';
     END IF;
     BEGIN
       v_area_id:=(v_payload->>'area_id')::uuid;
@@ -113,41 +120,23 @@ BEGIN
     IF v_area_id IS NULL THEN
       RAISE EXCEPTION 'DELIVERY_CONFIG_AREA_ID_REQUIRED' USING ERRCODE='22023';
     END IF;
+    v_is_archived:=(v_payload->>'is_archived')::boolean;
 
-    -- Lock the exact branch/tenant-scoped row before checking references.
-    -- The FK takes a key-share lock when a new order is inserted, so this
-    -- serializes a concurrent order insert against deletion.
-    SELECT a.* INTO v_area
-    FROM public.delivery_areas a
+    UPDATE public.delivery_areas a
+    SET is_archived=v_is_archived,updated_by=v_actor
     WHERE a.id=v_area_id
       AND a.restaurant_id=v_restaurant_id
       AND a.branch_id=v_branch_id
-    FOR UPDATE;
+    RETURNING a.* INTO v_area;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'DELIVERY_CONFIG_AREA_NOT_FOUND' USING ERRCODE='P0002';
     END IF;
 
-    -- Orders retain a RESTRICT FK to delivery_areas. Never detach an area
-    -- from a historical order; refuse deletion and let Admin pause it instead.
-    SELECT pg_catalog.count(*) INTO v_linked_orders
-    FROM public.orders o
-    WHERE o.restaurant_id=v_restaurant_id
-      AND o.branch_id=v_branch_id
-      AND o.delivery_area_id=v_area_id;
-    IF v_linked_orders>0 THEN
-      RAISE EXCEPTION 'DELIVERY_CONFIG_AREA_IN_USE' USING ERRCODE='23503';
-    END IF;
-
-    DELETE FROM public.delivery_areas a
-    WHERE a.id=v_area_id
-      AND a.restaurant_id=v_restaurant_id
-      AND a.branch_id=v_branch_id;
-
     RETURN pg_catalog.jsonb_build_object(
       'ok',true,
-      'deleted_area_id',v_area.id,
-      'deleted_area_name',v_area.name,
-      'branch_id',v_branch_id
+      'area_id',v_area.id,
+      'is_archived',v_area.is_archived,
+      'is_active',v_area.is_active
     );
   END IF;
 
@@ -161,7 +150,7 @@ BEGIN
           pg_catalog.jsonb_build_object(
             'id',a.id,'name',a.name,'name_ur',a.name_ur,
             'delivery_fee',a.delivery_fee,'sort_order',a.sort_order,
-            'is_active',a.is_active,'created_at',a.created_at,'updated_at',a.updated_at
+            'is_active',a.is_active,'is_archived',a.is_archived,'created_at',a.created_at,'updated_at',a.updated_at
           ) ORDER BY a.sort_order,a.name,a.id
         )
         FROM public.delivery_areas a
@@ -311,6 +300,6 @@ GRANT EXECUTE ON FUNCTION public.flame_chick_delivery_configuration_command(text
   TO authenticated;
 
 COMMENT ON FUNCTION public.flame_chick_delivery_configuration_command(text,jsonb) IS
-  'Authenticated Admin/Owner-only command for branch delivery area create, update, guarded delete and Not Listed fee management.';
+  'Authenticated Admin/Owner-only command for branch delivery area create, update, reversible archive/restore and Not Listed fee management.';
 
 COMMIT;
