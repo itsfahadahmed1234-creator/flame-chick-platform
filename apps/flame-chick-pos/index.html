@@ -4648,7 +4648,7 @@ async function renderTablesModal(){
     const target=findTable(btn.dataset.openTable);
     const remote=remoteDineChecksByTable.get(String(btn.dataset.openTable))||(target?remoteDineChecksByTable.get(String(target.name)):null);
     if(remote&&target&&!await getOpenDineCheckForTable_(target)){
-      showToast(`${target.name} already has active Production check ${remote.OrderNumber||remote.serverOrderNumber||remote.serverOrderId||remote.OrderID||''}. Choose another available table; the existing order has not been changed.`);
+      await openRemoteDineInCheck(remote,target);
       return;
     }
     if(btn.classList.contains('disabled')){
@@ -4966,7 +4966,7 @@ async function saveLocalOrder(){
       else{delete order.arrivalTime;delete order.prepareAt;delete order.kitchenTiming;}
       order=prepareLocalPosSyncOrder(order,{bumpRevision:true,preserveCatalog:!!order.serverOrderId});
       if(appendItems){
-        order.pendingDineInAppend={baseServerRevision:appendBaseRevision,items:appendItems.map(line=>({...line}))};
+        order.pendingDineInAppend={baseServerRevision:appendBaseRevision,requestId:crypto.randomUUID(),items:appendItems.map(line=>({...line}))};
       }
     }else{
       const localOrderId='LOCAL-'+new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)+'-'+crypto.randomUUID().slice(0,8);
@@ -5274,8 +5274,17 @@ async function syncPendingUnifiedPosOrderPass(){
           staffRole:flameChickStaffProfile.role
         });
         if(pendingAppend){
+          const fullOrderPayload=window.FlameChickPosSyncV3.buildSyncPayload(
+            {...order,pendingDineInAppend:undefined,pendingPayment:undefined},
+            catalogSnapshot,flameChickStaffProfile.branch_id,{
+              contract:window.FlameChickCatalogV3,dealView:window.FlameChickCatalogV3DealView,
+              staffRole:flameChickStaffProfile.role
+            }
+          );
           payload.amendment_mode='append';
           payload.base_server_revision=Number(pendingAppend.baseServerRevision);
+          payload.amendment_request_id=String(pendingAppend.requestId||'');
+          payload.full_order_items=fullOrderPayload.items;
         }
         const latestBefore=await get(STORES.orders,candidate.id)||order;
         latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
@@ -6164,6 +6173,125 @@ async function fetchServerHistory(tab,cursor){
   const response=await flameChickOrderRequest('GET',query);
   const rows=(Array.isArray(response.data)?response.data:[]).map(flameChickNormalizeOrder).map(normalizeHistoryOrder).filter(Boolean);
   return {rows,hasMore:response.has_more===true,nextCursor:response.next_cursor||null};
+}
+
+function buildRemoteDineInCartItems(remote){
+  const raw=remote?.raw||remote||{};
+  const rows=Array.isArray(raw.order_items)?raw.order_items:[];
+  return rows.map(line=>{
+    const quantity=Math.max(1,Math.trunc(Number(line.quantity)||1));
+    const modifiers=(Array.isArray(line.order_item_modifiers)?line.order_item_modifiers:[])
+      .filter(modifier=>!modifier.order_item_component_id)
+      .map(modifier=>({
+        groupId:String(modifier.modifier_group_id||''),
+        modifierGroupId:String(modifier.modifier_group_id||''),
+        modifierId:String(modifier.modifier_id||''),
+        name:String(modifier.modifier_name_snapshot||'Modifier'),
+        groupName:String(modifier.modifier_group_name_snapshot||'Extras'),
+        price:Number(modifier.unit_price_snapshot)||0
+      }));
+    const contents=modifiers.map(modifier=>modifier.groupName+': '+modifier.name+
+      (modifier.price>0?' (+Rs. '+money(modifier.price)+')':''));
+    if(line.line_kind==='product'){
+      const variantId=String(line.product_variant_id||''),productId=String(line.product_id||'');
+      if(!variantId||!productId)throw new Error('A saved table item is missing its published product or size reference.');
+      const modifierKey=modifiers.map(modifier=>modifier.modifierId).sort().join(',');
+      const name=String(line.product_name_snapshot||'Item')+
+        (line.variant_label_snapshot&&!/^regular$/i.test(String(line.variant_label_snapshot))
+          ?' — '+String(line.variant_label_snapshot):'');
+      const base=Number(line.unit_price_snapshot)||0;
+      const modifierTotal=modifiers.reduce((sum,modifier)=>sum+modifier.price,0);
+      return {key:'REMOTE-PRODUCT:'+variantId+':'+modifierKey,itemId:variantId,variantId,productId,
+        itemName:name,quantity,price:base+modifierTotal,basePrice:base,modifierTotal,modifiers,contents,
+        type:'normal',description:String(line.item_notes||'')};
+    }
+    if(line.line_kind==='deal'){
+      const snapshot=line.item_snapshot&&typeof line.item_snapshot==='object'?line.item_snapshot:{};
+      const dealId=String(line.deal_id||''),dealVariantId=String(snapshot.dealVariantId||'');
+      if(!dealId||!dealVariantId)throw new Error('A saved deal is missing its published deal option reference.');
+      const componentRows=Array.isArray(line.order_item_components)?line.order_item_components:[];
+      const componentGroupsMap=new Map(),componentContents=[];
+      for(const component of componentRows){
+        const groupId=String(component.deal_component_id||'');
+        const componentSnapshot=component.component_snapshot&&typeof component.component_snapshot==='object'?component.component_snapshot:{};
+        const componentOptionId=String(componentSnapshot.componentOptionId||'');
+        const productId=String(component.selected_product_id||''),productVariantId=String(component.selected_variant_id||'');
+        if(!groupId||!componentOptionId||!productId||!productVariantId)
+          throw new Error('A saved deal component could not be restored safely. Ask a Manager to review this table.');
+        const componentModifiers=(Array.isArray(component.order_item_modifiers)?component.order_item_modifiers:[])
+          .map(modifier=>({modifierGroupId:String(modifier.modifier_group_id||''),modifierIds:[String(modifier.modifier_id||'')].filter(Boolean)}));
+        const group=componentGroupsMap.get(groupId)||{componentGroupId:groupId,components:[]};
+        const savedQuantity=Math.max(1,Math.trunc(Number(component.quantity)||quantity));
+        group.components.push({componentOptionId,productId,productVariantId,quantity:Math.max(1,Math.trunc(savedQuantity/quantity)),modifiers:componentModifiers});
+        componentGroupsMap.set(groupId,group);
+        componentContents.push(String(component.name_snapshot||'Included item')+(component.variant_snapshot?' '+String(component.variant_snapshot):''));
+      }
+      const linePrice=Number(line.line_total)/quantity;
+      return {key:'REMOTE-DEAL:'+dealId+':'+dealVariantId+':'+componentRows.map(component=>
+        String(component.component_snapshot?.componentOptionId||'')+'x'+String(component.quantity||1)
+      ).sort().join(','),itemId:dealId,dealId,dealVariantId,itemName:String(line.deal_title_snapshot||'Deal'),
+        quantity,price:Number.isFinite(linePrice)?linePrice:Number(line.unit_price_snapshot)||0,
+        type:'deal',contents:componentContents,componentGroups:[...componentGroupsMap.values()],
+        notes:String(line.item_notes||'')};
+    }
+    throw new Error('A saved table contains an unsupported order line. Nothing was changed.');
+  });
+}
+
+async function openRemoteDineInCheck(remote,table){
+  if(!remote?.serverOrderId||!table)return;
+  const raw=remote.raw||{};
+  const status=String(raw.status||remote.status||'').toLowerCase();
+  const paymentStatus=String(raw.payment_status||remote.paymentStatus||'unpaid').toLowerCase();
+  if(!['new','accepted','preparing','ready','served'].includes(status)||paymentStatus!=='unpaid'||
+     Number(raw.paid_amount??remote.paidAmount)>0){
+    showToast(table.name+' is not an editable unpaid Production check.');return;
+  }
+  if(!Array.isArray(raw.order_items)||!raw.order_items.length){
+    showToast('Production did not return the saved items for '+table.name+'. Nothing was changed.');return;
+  }
+  let items;
+  try{items=buildRemoteDineInCartItems(remote);}
+  catch(error){showToast(error?.message||'The saved table items could not be restored.');return;}
+  const localOrderId='REMOTE-'+String(remote.serverOrderId);
+  let order={
+    localOrderId,syncOrderId:String(remote.syncOrderId||remote.serverLocalOrderId||''),
+    serverOrderId:String(remote.serverOrderId),serverOrderNumber:String(raw.order_number||remote.OrderNumber||''),
+    serverLocalOrderId:String(remote.serverLocalOrderId||remote.syncOrderId||''),
+    serverLocalRevision:Number(raw.local_revision??remote.serverLocalRevision)||0,
+    serverStatus:status,serverSyncContentSignature:'',
+    orderSource:'POS',fulfillmentType:'Dine-in',createdAt:raw.created_at||remote.createdAt||new Date().toISOString(),
+    updatedAt:raw.updated_at||remote.updatedAt||new Date().toISOString(),
+    customerName:String(raw.customer_name||remote.customerName||'Dine-in Customer'),
+    phone:String(raw.customer_phone||remote.phone||''),notes:String(raw.notes||remote.notes||''),
+    tableId:String(raw.table_reference||remote.TableID||table.id),tableNumber:String(raw.table_label_snapshot||remote.TableNumber||table.name),
+    items,subtotal:Number(raw.subtotal??remote.subtotal)||0,discount:Number(raw.discount_amount)||0,
+    deliveryFee:0,total:Number(raw.total??remote.total)||0,
+    paymentMethod:String(raw.payment_method_summary||remote.paymentMethod||'Cash'),
+    paymentStatus:'Unpaid',paidAmount:0,balanceDue:Number(raw.balance_due??remote.balanceDue)||0,
+    catalogPublicationId:String(raw.catalog_publication_id||''),
+    catalogVersion:Number(raw.catalog_version)||0,
+    localRevision:Number(raw.local_revision??remote.serverLocalRevision)||1,
+    syncStatus:'synced',syncAttempts:0,checkoutPending:false
+  };
+  if(!order.syncOrderId||!order.serverLocalRevision||!order.catalogPublicationId||!order.catalogVersion){
+    showToast('Production did not return a complete order identity, revision and catalog version. Nothing was changed.');return;
+  }
+  if(!catalogSnapshot||catalogSnapshot.schemaVersion!==3||
+     String(order.catalogPublicationId)!==String(catalogSnapshot.publicationId)||
+     Number(order.catalogVersion)!==Number(catalogSnapshot.publicationNumber)){
+    showToast('This open check uses an older menu publication. Refresh and review the table with a Manager before adding items.');
+    return;
+  }
+  try{
+    const payload=window.FlameChickPosSyncV3.buildSyncPayload(order,catalogSnapshot,flameChickStaffProfile.branch_id,{
+      contract:window.FlameChickCatalogV3,dealView:window.FlameChickCatalogV3DealView,
+      staffRole:flameChickStaffProfile.role
+    });
+    order.serverSyncContentSignature=window.FlameChickPosSyncV3.syncPayloadContentSignature(payload);
+  }catch(error){showToast(error?.message||'The current catalog cannot safely verify these saved table items.');return;}
+  await put(STORES.orders,order);
+  await openOrStartTable(table.id);
 }
 
 // A table's current check must never depend on the first 15 History rows.
