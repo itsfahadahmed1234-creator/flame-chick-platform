@@ -7,7 +7,7 @@ const migration = readFileSync("supabase/migrations/20261209120300_flame_chick_d
 const baseMigration = readFileSync("supabase/migrations/20261124142950_flame_chick_delivery_configuration_admin_v1.sql", "utf8");
 
 test("delivery-area delete remains inside the existing authenticated Admin/Owner command", () => {
-  assert.match(migration, /v_actor := auth\.uid\(\)/);
+  assert.match(migration, /v_actor uuid := auth\.uid\(\)/);
   assert.match(migration, /ur\.role_key IN \('admin','owner'\)/);
   assert.match(migration, /IF v_actor_role IS NULL THEN[\s\S]*DELIVERY_CONFIG_ADMIN_REQUIRED/);
   assert.match(migration, /v_action NOT IN \('list','area_upsert','default_fee_set','area_delete'\)/);
