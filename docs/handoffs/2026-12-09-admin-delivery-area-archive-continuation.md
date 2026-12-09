@@ -66,9 +66,24 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Earlier Admin Static Checks #572 passed 249 tests for the superseded hard-delete proposal; it is not relevant to acceptance of this archive design.
 - The additive migration was applied to Production on 2026-12-09 and is recorded in Supabase migration history as version `20261209104705` (`flame_chick_delivery_area_archive_v1`). The migration added `is_archived boolean NOT NULL DEFAULT false`; verification confirmed the one existing delivery-area row remains unarchived, RLS remains enabled, the Admin/Owner-only RPC permissions remain intact, and the Orders restrictive FK remains unchanged. No delivery-area/order row was mutated.
 - PR #60 remains open, unmerged and draft. The additive Production migration is applied; PR merge, Admin Pages deployment and Order API deployment have not been authorized or performed.
-- No Production delivery-area/configuration/order/customer/auth/catalog/storage/secret setting was changed. No Supabase logs were accessed.
+- No delivery-area/configuration/order/customer/auth/catalog/storage business row or secret setting was changed by the deployment. No Supabase logs were accessed.
 
-## Deployment and migration ordering for later approval
+## Production migration and Order API deployment checkpoint
+
+- Production schema migration applied successfully on 2026-12-09; Supabase migration ledger version `20261209104705`.
+- Verified the `is_archived boolean NOT NULL DEFAULT false` column; the single existing delivery-area row remained unarchived; RLS, authenticated-only public wrapper permissions and Orders `RESTRICT` FK remained unchanged.
+- Existing `flame-chick-order-api` deployed as **version 21 ACTIVE**, keeping `verify_jwt=false`. Deployment was based on the actual version 20 deployed bundle and changed exactly one line: `query.set("is_archived","eq.false");` directly after `is_active=eq.true` in the customer delivery-area query. The same five files were kept. Read-back confirmed this filter exists exactly once and function version/config are correct.
+- Important source drift: the current deployed version 20 bundle is not identical to the newer Order API source on the PR base branch. The PR diff itself adds only the archive filter, but the base branch contains other Order API updates not present in Production. We intentionally did not deploy those unrelated changes. Before any future Order API replacement, reconcile and review the deployed version 21 snapshot versus repository code.
+- No runtime endpoint invocation was performed in this deployment step because the available connector exposes deploy and read-back but no safe function-invocation action; no browser/customer order or payment action was used. Existing synthetic Order API CI remains the automated route check. Do not use Supabase logs for validation.
+- No real customer order, quote submission, archive action, delivery-area status change or other database row mutation was performed.
+
+## Remaining release steps
+
+1. Obtain separate explicit approval to merge/release PR #60 and deploy Admin Pages with the three-list UI.
+2. After Admin Pages is deployed, verify grouping and controls in the browser. Do not press archive/deactivate/restore on the existing Production area unless a separate test plan and approval explicitly cover that data change.
+3. Keep source/deployment reconciliation for Order API as a tracked task before any later Edge Function upgrade.
+
+
 
 This source changes both Admin and the customer Order API. A future release must:
 1. Production migration is applied and verified (ledger version `20261209104705`).
