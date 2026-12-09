@@ -5058,31 +5058,49 @@ async function saveLocalOrder(){
     const orderStatus=isPreorder?'Scheduled':'Open';
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
     if(order){
-      if(order.pendingDineInAppend){
-        showToast('The previous table additions are still synchronizing. Keep this table open and retry after Production acknowledges them.');
+      const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+      if(!offlineQueue){showToast('The Dine-in offline safety module is unavailable. Nothing was changed.');return;}
+      if(order.localDineInClosedPendingSync===true){
+        showToast('This table has already been paid locally and is waiting for synchronization. Do not add or collect items again.');
+        return;
+      }
+      if(order.syncStatus==='needs_review'){
+        showToast('This table has a synchronization conflict. A Manager must review it before adding items.');
         return;
       }
       const editableServerStatuses=['new','accepted','preparing','ready','served'];
-      if(order.serverOrderId&&order.serverStatus&&
-         (!editableServerStatuses.includes(String(order.serverStatus).toLowerCase())||
-          String(order.paymentStatus||'unpaid').toLowerCase()!=='unpaid'||
-          Number(order.paidAmount||0)>0)){
+      const serverPaymentStatus=String(order.serverPaymentStatus||order.paymentStatus||'unpaid').toLowerCase();
+      const serverPaidAmount=Number(order.serverPaidAmount??order.paidAmount)||0;
+      if(order.serverOrderId&&
+         (!editableServerStatuses.includes(String(order.serverStatus||'').toLowerCase())||
+          serverPaymentStatus!=='unpaid'||serverPaidAmount>0)){
         showToast('This Dine-in check has been paid or is no longer open for item changes. Reopen the current unpaid table check before editing.');return;
       }
       let appendItems=null;
+      let appendQueue=[];
       let appendBaseRevision=0;
       if(order.serverOrderId){
         if(!Number.isSafeInteger(Number(order.serverLocalRevision))||Number(order.serverLocalRevision)<1){
           showToast('The Production revision for this table is missing. Reopen the table after reconnecting; nothing was changed.');
           return;
         }
-        try{appendItems=buildDineInAppendItems(order.items,cart);}
-        catch(error){showToast(error?.message||'Only new Dine-in items can be added to this Production check.');return;}
+        if(String(customerName)!==String(order.customerName||'')||
+           String(phone)!==String(order.phone||'')||
+           String($('notes').value.trim())!==String(order.notes||'')){
+          showToast('For an existing Production table, keep customer and note details unchanged while adding items. Only new items or increased quantities can be added.');
+          return;
+        }
+        try{
+          appendQueue=offlineQueue.normalizeAppendQueue(order);
+          appendItems=buildDineInAppendItems(order.items,cart);
+        }catch(error){showToast(error?.message||'Only new Dine-in items can be added to this Production check.');return;}
         if(!appendItems.length){
           showToast('No new items were added. '+(table?table.name:'The table')+' remains open.');
           return;
         }
-        appendBaseRevision=Number(order.serverLocalRevision);
+        appendBaseRevision=appendQueue.length
+          ?Number(appendQueue[appendQueue.length-1].localRevision)
+          :Number(order.serverLocalRevision);
       }
       order.updatedAt=now;order.customerName=customerName;order.phone=phone;order.notes=$('notes').value.trim();
       order.items=cart.map(x=>({...x}));order.subtotal=subtotal;order.deliveryFee=0;order.deliveryFeeWaived=false;order.deliveryFeeBeforeWaiver=null;
@@ -5093,7 +5111,19 @@ async function saveLocalOrder(){
       else{delete order.arrivalTime;delete order.prepareAt;delete order.kitchenTiming;}
       order=prepareLocalPosSyncOrder(order,{bumpRevision:true,preserveCatalog:!!order.serverOrderId});
       if(appendItems){
-        order.pendingDineInAppend={baseServerRevision:appendBaseRevision,requestId:crypto.randomUUID(),items:appendItems.map(line=>({...line}))};
+        try{
+          order=offlineQueue.enqueueAppend(order,{
+            baseServerRevision:appendBaseRevision,
+            localRevision:order.localRevision,
+            requestId:crypto.randomUUID(),
+            items:appendItems.map(line=>({...line})),
+            fullItems:order.items.map(line=>({...line})),
+            createdAt:now
+          });
+        }catch(error){showToast(error?.message||'The new Dine-in items could not be queued safely.');return;}
+      }else if(appendQueue.length){
+        order.pendingDineInAppends=appendQueue;
+        delete order.pendingDineInAppend;
       }
     }else{
       const localOrderId='LOCAL-'+new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)+'-'+crypto.randomUUID().slice(0,8);
@@ -5106,7 +5136,7 @@ async function saveLocalOrder(){
       });
       if(isPreorder){order.arrivalTime=arrivalISO;order.prepareAt=prepareAtISO;order.kitchenTiming='schedule';}
     }
-    await put(STORES.orders,order);await put(STORES.queue,order);
+    await persistPosOrderAndQueue(order,true);
     activeDineCheckId=order.localOrderId;
     showToast(isPreorder?('Scheduled · arrive '+formatArrivalTime(arrivalISO)+' · prepare '+formatArrivalTime(prepareAtISO)):(table?table.name:'Check')+' saved locally and queued for Production sync');
     cart=[];$('customerName').value='';$('phone').value='';$('notes').value='';renderCart();
