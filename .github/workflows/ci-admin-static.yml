@@ -41,7 +41,7 @@ on:
       - "tests/admin-invitation-acceptance.test.mjs"
       - "tests/admin-navigation-access.test.mjs"
       - "tests/delivery-area-archive.test.mjs"
-      - "supabase/migrations/20261209135000_flame_chick_delivery_area_archive_v1.sql"
+      - "supabase/migrations/20261209104705_flame_chick_delivery_area_archive_v1.sql"
       - "tests/catalog-v3-admin.test.mjs"
       - "tests/catalog-v3-media.test.mjs"
       - "tests/catalog-v3-importer.test.mjs"
