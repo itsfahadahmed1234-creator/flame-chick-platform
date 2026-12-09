@@ -71,8 +71,8 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Verified the `is_archived boolean NOT NULL DEFAULT false` column; the one existing delivery-area row remained unarchived; RLS, authenticated-only public wrapper permissions, internal `SECURITY DEFINER` and Orders `RESTRICT` FK remained unchanged.
 - Existing `flame-chick-order-api` deployed as **version 21 ACTIVE**, keeping `verify_jwt=false`. Deployment was based on the actual version 20 deployed bundle and changed exactly one line: `query.set("is_archived","eq.false");` directly after `is_active=eq.true` in the customer delivery-area query. All five existing files were kept. Read-back confirmed this filter exists exactly once and function version/config are correct.
 - Important source drift: the deployed version 20 bundle was not identical to the newer Order API source on the PR base branch. We intentionally excluded unrelated repository source changes from version 21. Before any future Order API replacement, reconcile the deployed version 21 snapshot against repository source.
-- No runtime Order API endpoint invocation was performed because the available Supabase connector exposes deploy and read-back, but no safe function-invocation action. No browser/customer checkout, real order, payment, archive, deactivation or restore action was performed. Do not use Supabase logs for validation.
-- No real customer order, quote submission or delivery-area/order business-row mutation was performed as part of this deployment.
+- No runtime Order API endpoint invocation was performed because the available Supabase connector exposes deploy and read-back, but no safe function-invocation action. No browser/customer checkout, real order, payment, archive, deactivation or restore action was performed as part of the API deployment itself. Do not use Supabase logs for validation.
+- No real customer order or quote submission was performed as part of this feature deployment.
 
 ## Admin Pages production deployment checkpoint
 
@@ -83,21 +83,23 @@ Archive is independent of active status. Archiving an active area preserves `is_
 - Existing Pages configuration remained unchanged: project `flamechickadmin`, production branch `cloudflare/admin-production`, root `apps/flame-chick-admin`, blank build command, output directory `.`, path include `apps/flame-chick-admin/*`, no Pages Functions. No environment variables or project settings were edited.
 - The deployed Pages project still has only the existing domain `flamechickadmin.pages.dev`; no custom-domain/DNS change was made.
 
-## Remaining live acceptance boundary
+## Live Production acceptance — confirmed by user
 
-- The already-open Admin browser tabs were opened before the release and their captured page content is stale; they still show the old Delivery areas grouping. The current deployment is confirmed in Cloudflare, but fresh browser rendering of the new grouping has not yet been observed.
-- Operator instruction: hard-refresh `https://flamechickadmin.pages.dev/` with **Ctrl+F5**, sign in as Admin or Owner, open **Delivery areas**, and visually verify:
-  1. Active delivery areas in the main list.
-  2. Deactivated delivery areas in a visible separate section immediately below Active.
-  3. Deleted delivery areas behind “Show deleted delivery areas”.
-- Do not click Deactivate, Reactivate, Delete/Archive or Restore on the existing Production area during this visual check. No dedicated disposable/test area was created. Any state-changing acceptance test needs its own explicit test plan and authorization to avoid changing actual checkout availability.
-- The old open browser tab can contain stale authenticated UI state; refresh it before concluding whether the page is current. This handoff does not claim live UI acceptance.
+The user subsequently tested the deployed Admin delivery-area controls in Production and explicitly confirmed:
+
+- **Deactivation works properly.**
+- **Deletion / reversible archive works properly.**
+- **Restore works properly.**
+
+This is user-confirmed live acceptance of the delivered state-changing workflow. It supersedes the earlier pre-test note that browser acceptance was outstanding. No further deactivation, archive or restore action should be repeated merely for verification.
+
+Acceptance scope is exactly what the user reported. Do not claim a separate reactivate action, customer checkout test, order creation, or payment test unless separately reported. Continue preserving historical delivery-area rows and order references. The user's acceptance message did not report an unintended change to the existing Production area.
 
 ## Hard guardrails
 
 - Never use Supabase Logs Explorer, log-query APIs, Log Ingestion, log drains, or any alternate Supabase log interface.
 - Do not modify `main`.
-- Do not merge PR #60 or deploy the Order API/Admin Pages without separate explicit approval. The Production migration is already applied.
+- PR #60 is merged and the Order API/Admin Pages releases are deployed. Do not make further Production data, schema, application or deployment changes without explicit scope and approval.
 - Keep Supabase Free; no staging project or paid upgrade.
 - Do not alter POS or Rider.
 - Preserve all historical orders and delivery-area rows permanently.
