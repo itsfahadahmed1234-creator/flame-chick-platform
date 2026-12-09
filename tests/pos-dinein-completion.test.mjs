@@ -10,6 +10,7 @@ const syncV3 = readFileSync("apps/flame-chick-pos/sync-v3.js", "utf8");
 const posPricingApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
 const trustedOrderPricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
 const revisionMigration = readFileSync("supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql", "utf8");
+const dineInAppendMigration = readFileSync("supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql", "utf8");
 const posSyncSqlTest = readFileSync("supabase/tests/flame_chick_pos_order_sync_v1.sql", "utf8");
 
 function sourceBetween(source, startMarker, endMarker) {
@@ -93,26 +94,48 @@ test("the POS sync adapter forwards authorised roles to the server-side Flame Ho
   assert.match(trustedOrderPricing, /OUTSIDE_DEAL_HOURS/);
 });
 
-test("POS server-history lookups read the rows array returned by paginated history", () => {
+test("Production table and payment verification do not rely on the newest History page", () => {
   const history = sourceBetween(
     html,
     "async function fetchServerHistory(tab,cursor){",
-    "function mergeHistoryRows("
+    "async function fetchServerOrderById("
   );
   assert.match(history, /return \{rows,hasMore:response\.has_more===true,nextCursor:response\.next_cursor\|\|null\};/);
   assert.match(history, /if\(tab==='pos'\)query\.source='pos'/);
 
+  const exactLookup = sourceBetween(html, "async function fetchServerOrderById(", "// One compact branch-scoped query");
+  assert.match(exactLookup, /board:'all',limit:'1',source:'pos',order_id:id/);
+  assert.match(exactLookup, /item\?\.id\|\|'\'\)===id/);
+
+  const openBoard = sourceBetween(html, "async function fetchServerOpenDineInChecks(){", "function mergeHistoryRows(");
+  assert.match(openBoard, /board:'open_dinein',limit:'100',source:'pos',fulfillment_type:'dine_in'/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
-  assert.match(tables, /const serverRows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
-  assert.match(tables, /for\(const remote of serverRows\)/);
+  assert.match(tables, /const serverRows=await fetchServerOpenDineInChecks\(\);/);
+  assert.match(tables, /await openRemoteDineInCheck\(remote,target\)/);
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
-  assert.match(paymentPreflight, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
-  assert.match(paymentPreflight, /remote=rows\.find\(/);
+  assert.match(paymentPreflight, /remote=await fetchServerOrderById\(order\.serverOrderId\)/);
   assert.match(paymentPreflight, /Could not verify the current Production check\. Nothing was changed; reconnect and retry payment\./);
   const verifyFailureIndex = paymentPreflight.indexOf("Could not verify the current Production check.");
   const firstPersistIndex = paymentPreflight.indexOf("await put(STORES.orders,order);");
-  assert.ok(verifyFailureIndex >= 0 && (firstPersistIndex < 0 || verifyFailureIndex < firstPersistIndex), "Production preflight must fail before the order or payment intent is written.");
+  assert.ok(verifyFailureIndex >= 0 && (firstPersistIndex < 0 || verifyFailureIndex < firstPersistIndex),
+    "Production preflight must fail before the order or payment intent is written.");
+
+  const remoteHydration = sourceBetween(html,"function buildRemoteDineInCartItems(","// A table's current check must never depend");
+  assert.match(remoteHydration,/order_item_modifiers/);
+  assert.match(remoteHydration,/order_item_components/);
+  assert.match(remoteHydration,/serverSyncContentSignature/);
+
+  const append = sourceBetween(html,"function buildDineInAppendItems(","function prepareLocalPosSyncOrder(");
+  assert.match(append,/Items already sent to the kitchen cannot be removed/);
+  assert.match(append,/quantity can only stay the same or increase/);
+  assert.match(append,/identityOf\(original\)!==identityOf\(latest\)/);
+
+  const sync = sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(sync,/payload\.amendment_mode='append'/);
+  assert.match(sync,/payload\.base_server_revision=Number\(pendingAppend\.baseServerRevision\)/);
+  assert.match(sync,/payload\.full_order_items=fullOrderPayload\.items/);
+  assert.match(sync,/latest\.serverSyncContentSignature=window\.FlameChickPosSyncV3\.syncPayloadContentSignature\(fullOrderPayload\)/);
 
   const legacy = sourceBetween(html, "async function reconcileLocalOrderByLegacyFingerprint(order){", "function prepareLocalPosSyncOrder(");
   assert.match(legacy, /const serverRows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
@@ -122,11 +145,21 @@ test("POS server-history lookups read the rows array returned by paginated histo
   assert.match(paid, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
   assert.match(paid, /const remote=rows\.find\(/);
 
-  const activeCheck = sourceBetween(html, "async function findActiveProductionDineInCheck(order){", "async function syncPendingUnifiedPosOrderPass(){");
-  assert.match(activeCheck, /const rows=\(await fetchServerHistory\('pos'\)\)\.rows;/);
-  assert.match(activeCheck, /return rows\.find\(/);
-
   assert.doesNotMatch(html, /fetchServerHistory\('POS'/);
+});
+
+test("Dine-in amendments are append-only and the database preserves kitchen lines", () => {
+  assert.match(dineInAppendMigration,/v_amendment_mode text:='replace'/);
+  assert.match(dineInAppendMigration,/v_existing\.local_revision<>v_base_server_revision/);
+  assert.match(dineInAppendMigration,/v_existing\.status NOT IN \('new','accepted','preparing','ready','served'\)/);
+  assert.match(dineInAppendMigration,/INSERT INTO public.order_status_history[\s\S]*pos_dine_in_items_added/);
+  assert.match(dineInAppendMigration,/SELECT COALESCE\(pg_catalog\.max\(line_number\),0\)/);
+  assert.match(dineInAppendMigration,/v_full_order_total<>v_existing\.total\+v_total/);
+  assert.match(dineInAppendMigration,/POS_DINE_IN_APPEND_CONFLICT/);
+  assert.match(posSyncSqlTest,/POS_DINE_IN_APPEND_FAILED/);
+  assert.match(posSyncSqlTest,/POS_DINE_IN_APPEND_REPLAY_FAILED/);
+  assert.match(posSyncSqlTest,/POS_DINE_IN_APPEND_STALE_REVISION_NOT_REJECTED/);
+  assert.match(posSyncSqlTest,/POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
 });
 
 test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
