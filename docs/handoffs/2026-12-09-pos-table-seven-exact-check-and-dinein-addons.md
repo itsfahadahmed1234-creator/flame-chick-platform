@@ -181,7 +181,7 @@ The Supabase log query quota was exceeded. Do not query Supabase logs, Logs Expl
 
 ## December 10, 2026 — Isolated Cloudflare Dine-in review build published
 
-- Corrected the POS-only review-version workflow after its first upload attempt failed because the GitHub Actions YAML contained escaped variable expressions. The workflow now passes `\${{ secrets.CLOUDFLARE_API_TOKEN }}` normally and uses normal shell expansion for the token check, commit SHA and step summary.
+- Corrected the POS-only review-version workflow after its first upload attempt failed because the GitHub Actions YAML contained escaped variable expressions. The workflow now passes `${{ secrets.CLOUDFLARE_API_TOKEN }}` normally and uses normal shell expansion for the token check, commit SHA and step summary.
 - Workflow-only correction commit: `32cec33f837f2cff99cd5897d40ff4571d967d87`. It changed only `.github/workflows/deploy-flame-chick-pos-review-version.yml`; no POS runtime source, other app, release branch or main branch was changed by this correction.
 - The corrected POS review job completed its POS regression suite, allowlisted asset build and Wrangler dry-run, then successfully uploaded **Worker version 29** to the existing `flamechickpos` Worker with preview alias `dinein-review`.
 - **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
