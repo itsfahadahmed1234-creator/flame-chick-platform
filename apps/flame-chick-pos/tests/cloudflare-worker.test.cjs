@@ -104,3 +104,15 @@ test('browser build includes the brand favicon and shared image resolver integra
   assert.match(html, /const src=posPublicImageUrl\(imagePath\)/);
   assert.match(html, /const url=posPublicImageUrl\(product\.imageCurrentPath\)/);
 });
+
+
+test('Dine-in review Version URL is enabled and its exact HTTPS origin is allowed by the QZ signer', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'));
+  const reviewOrigin = 'https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev';
+  assert.equal(config.name, 'flamechickpos');
+  assert.equal(config.preview_urls, true);
+  assert.ok(workerSource.includes("'" + reviewOrigin + "'"));
+  assert.match(workerSource, /url\.protocol === 'https:'/);
+  assert.match(workerSource, /url\.origin === value/);
+  assert.match(workerSource, /!url\.port/);
+});
