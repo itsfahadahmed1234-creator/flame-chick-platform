@@ -13,7 +13,7 @@ The most recent operational work is the POS Dine-in offline payment / table amen
 
 - Draft PR [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61), title: **POS: fix exact Dine-in check verification and add append-only table items**.
 - Work branch: `fix/pos-dinein-table-amendments-2026-12-09`.
-- Latest verified branch head: `7ab758e8e3eef6054ecd3b54cd9f4ee31fb9b502` (2026-12-10; latest commit is a documentation correction).
+- Latest recorded branch head after the 2026-12-10 POS reliability follow-up and handoff updates: `26ff321d154c9638d332091640282822c58c0279` (documentation-only commits follow the validated code/test head `d9c43acb3186c5a55a87b38df4f482772d4a7c64`).
 - Target: `release/pos-rider-delivery-optimization-2026-11-28`.
 - PR is **open, Draft, unmerged**. Do not merge or promote without the user's explicit approval.
 - Detailed implementation, offline queue semantics, full acceptance checklist and test evidence: [`docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/fix/pos-dinein-table-amendments-2026-12-09/docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md).
@@ -131,3 +131,30 @@ At the 2026-12-10 repository check, the API also listed open PRs #40, #22, #17 a
 5. Before any production POS deployment, verify the actual current Worker version/traffic, reconcile the deployed Order API bundle against source, recheck checks, and get explicit approval.
 
 No application code, live database data, secret values, Cloudflare settings, or production traffic were changed during the 2026-12-10 handoff reconciliation itself.
+
+
+## 7. POS Dine-in reliability continuation — December 10, 2026
+
+The newest POS work is still isolated to PR #61; do not rebuild or change another app.
+
+- PR #61 is open, Draft and unmerged. Working branch: `fix/pos-dinein-table-amendments-2026-12-09`; latest branch head after handoff-only commits: `26ff321d154c9638d332091640282822c58c0279`. The code/test head validated by CI is `d9c43acb3186c5a55a87b38df4f482772d4a7c64`.
+- Fixed unsafe empty-ID equality in the POS Dine-in table hydration: a Production row is hidden only by a matching non-empty immutable server/local Dine-in UUID. Invalid/missing Production board responses retain the last valid table snapshot rather than rendering an empty board.
+- Offline board behavior is fail-closed: old known occupied tables stay visible; old empty tables are marked Unverified and disabled; an explicitly locally-closed table remains reusable on that same POS terminal. Other terminals continue to rely on Production state until sync.
+- Fixed outbox error classification: retry transient network failures, `STAFF_AUTH_REQUIRED` 401/403, 408/425/429/5xx and uncertain 503 acknowledgement outcomes while retaining stable idempotency identities; preserve real role, business, catalog, table and revision conflicts in Needs review.
+- Four project-owned validation workflows passed on code/test head `d9c43ac`: promotion `48562748036`, arrival/layout `48562747970`, offline history `48562748060`, disposable local Supabase Dine-in recovery `48562748125`.
+- Realtime did not receive a speculative rewrite. Current code already has reconnect backoff (5s start, capped 60s), fallback board polling every 30s, and Live safety refresh every 120s. Fallback means the Realtime channel is not subscribed; polling remains active. Diagnose persistent Fallback in the browser using non-secret channel/status evidence before changing socket lifecycle code.
+- The existing review URL remains `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`, but version 29 predates these fixes. No new review upload or live deployment was performed. That review Worker connects to Production Supabase; saved orders, table amendments and payments are real Production writes. Do not perform operational tests until the user authorizes an updated version and exact test scope.
+- The Dine-in Production migration and `flame-chick-order-api` v22 deployment remain as recorded above; this follow-up did not alter Supabase schema/function/data, Worker traffic, QZ binding/secret, or other apps.
+- Supabase Logs Explorer/log-query prohibition remains absolute and was respected. No Supabase log query was made.
+- Latest detailed POS details and acceptance boundaries are in `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` on the POS work branch. Its December 10 reliability section is authoritative.
+
+### Immediate next POS actions
+
+1. Publish a fresh **review-only version** of the current PR #61 POS source if the user wants to browser-test these new fixes. This must remain a version/alias upload only; never shift the live deployment.
+2. Before authorizing operational browser tests, explicitly state that this preview shares Production Supabase and any saved order/table/payment action is a Production write. Obtain authorization for the intended test actions.
+3. Browser-test occupied tables over online → offline → reconnect, a previously-empty table disabled while offline, and same-terminal reuse after a locally-confirmed close. Preserve current Production customer/order records.
+4. Review automatic retry for a transient failure versus manual Needs review for real role/revision/table conflicts. Inspect the known stale Needs review order separately; do not clear it or collect payment again before exact reconciliation.
+5. Diagnose Realtime Fallback using browser-side status transitions only; no Supabase Logs, Logs Explorer or log-query API.
+6. Keep PR #61 Draft/unmerged until the user accepts browser behavior and explicitly approves merge/release.
+
+This section supersedes the earlier PR #61 branch-head and "next POS step is read-only review of version 29" pointers above. Version 29 is an older code snapshot, not the updated reliability candidate.
