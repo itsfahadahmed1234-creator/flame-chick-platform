@@ -4,7 +4,7 @@
 
 **Draft PR #61**: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61  
 **Work branch**: `fix/pos-dinein-table-amendments-2026-12-09`  
-**Head commit**: `d021a6b88d4ac17cec85b84928918e8e1fd063ff`  
+**Current branch head (after review workflow correction)**: `32cec33f837f2cff99cd5897d40ff4571d967d87`  
 **Target branch**: `release/pos-rider-delivery-optimization-2026-11-28`  
 **Target base SHA at PR creation**: `690694b0853a74c505f917082060874f25997b68`
 
@@ -177,3 +177,22 @@ No hosted Supabase migration, Production order/payment mutation, POS Worker depl
 ## Absolute Supabase log restriction
 
 The Supabase log query quota was exceeded. Do not query Supabase logs, Logs Explorer, supabase_logs, log-ingestion usage or any other Supabase log retrieval surface. GitHub Actions output and disposable local tests are permitted and have been used instead.
+
+
+## December 10, 2026 — Isolated Cloudflare Dine-in review build published
+
+- Corrected the POS-only review-version workflow after its first upload attempt failed because the GitHub Actions YAML contained escaped variable expressions. The workflow now passes `\${{ secrets.CLOUDFLARE_API_TOKEN }}` normally and uses normal shell expansion for the token check, commit SHA and step summary.
+- Workflow-only correction commit: `32cec33f837f2cff99cd5897d40ff4571d967d87`. It changed only `.github/workflows/deploy-flame-chick-pos-review-version.yml`; no POS runtime source, other app, release branch or main branch was changed by this correction.
+- The corrected POS review job completed its POS regression suite, allowlisted asset build and Wrangler dry-run, then successfully uploaded **Worker version 29** to the existing `flamechickpos` Worker with preview alias `dinein-review`.
+- **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Cloudflare read-only version metadata: version ID `601b7644-b374-4ace-87a1-b351368fd22f`, version number `29`, created `2026-12-10T07:41:46.829429Z`, `has_preview=true`, alias `dinein-review`, source message includes commit `32cec33f837f2cff99cd5897d40ff4571d967d87`.
+- **Live POS traffic was not changed.** The existing deployment remains 100% on Worker version 28 (`955d7b9d-9cbd-4e97-8045-9062771930ef`); no deployment was created for version 29.
+- Version settings retain the existing `ASSETS` binding and `QZ_SIGNING_PRIVATE_KEY` secret binding, compatibility date `2026-11-27`, and usage model `standard`. Only the secret binding's presence/type was verified. Its value was never read, exposed, replaced or regenerated.
+- The review version uses the existing live Production Supabase backend resources. Treat the URL as code-isolated review, **not** a test database. Do not create test orders, payments, table changes or other Production data during review without separate explicit approval.
+- PR #61 remains Draft/open/unmerged and targets `release/pos-rider-delivery-optimization-2026-11-28`. GitHub `main`, the release branch, Website, Admin, Rider and hosted Supabase schema/data remain unchanged.
+- The public hostname could not be fetched from this execution environment because external DNS resolution was unavailable. Publication, preview availability, alias metadata and the unchanged live deployment were verified through Cloudflare's authenticated read-only API; browser reachability should be confirmed by opening the review URL.
+- The Supabase log-query/Logs Explorer restriction remains absolute and was respected. No Supabase logs or Log Ingestion were accessed.
+
+### Next browser review
+
+Open the review URL above and sign in using an authorised POS account. Restrict the first review to page loading, Tables visibility, saved-check reopening/read-only inspection and UI state. The review Worker shares Production backend resources; do not save amendments, collect payments, close tables, create checks or otherwise write Production records until separately authorised. Do not merge PR #61 or change live traffic until browser acceptance and explicit approval.
