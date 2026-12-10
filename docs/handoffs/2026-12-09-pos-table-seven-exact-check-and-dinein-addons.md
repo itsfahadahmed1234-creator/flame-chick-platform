@@ -271,3 +271,30 @@ The tests cover identity matching, cached occupied tables, unverified empty tabl
 - Live POS traffic remains on the existing live deployment; no Worker traffic shift, production migration/function change, Production order/payment write, PR merge, release-branch change, Website/Admin/Rider edit, or `main` edit was performed in this follow-up.
 - PR #61 remains Draft/open/unmerged. Browser acceptance remains outstanding.
 - Absolute Supabase log-query/Logs Explorer restriction was respected. GitHub Actions workflow logs are separate from Supabase logs.
+
+
+## December 10, 2026 — Cloudflare review version 33 published for the latest POS fixes
+
+- **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Worker: `flamechickpos`; version **33**; version ID `9d6e779b-bc9a-419b-88e2-99089520c890`.
+- Preview alias: `dinein-review`; Cloudflare reports `has_preview=true`, `workers/triggered_by=version_upload`.
+- Exact application source commit uploaded: `af82114ac3be5ba4a7b70725298f9810851c05b9` (`docs(pos): clarify idempotent outbox retry boundaries`). This is the latest POS branch head at the time of upload. The application changes include the offline table-visibility/identity safeguards and sync retry classifier; the final commit itself adds clarifying code comments without changing runtime behavior.
+- GitHub review-version workflow: [run 48582989916](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48582989916), successful. It ran the complete `npm run test:cloudflare` suite, allowlisted public-asset build (13 files), Wrangler `deploy --dry-run`, and `wrangler versions upload --preview-alias dinein-review --strict`. Cloudflare reports two updated assets uploaded: `/index.html` and `/sync-coordinator.js`; the other 11 allowlisted assets were reused.
+- All four POS PR validation workflows passed on the same source commit: promotion [48583006139](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006139), arrival/layout [48583006262](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006262), offline history [48583006020](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006020), disposable local Supabase Dine-in revision/payment recovery [48583006051](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006051).
+- **Live POS unchanged:** Cloudflare's latest deployment record still assigns version 28 (`955d7b9d-9cbd-4e97-8045-9062771930ef`) 100% of traffic. Version 33 was uploaded only; no deployment/traffic percentage change occurred.
+- Existing Worker settings were retained: compatibility date `2026-11-27`, usage model `standard`, bindings `ASSETS` and `QZ_SIGNING_PRIVATE_KEY`. Secret value was not read or changed.
+- **Reachability caveat:** the version upload succeeded and Cloudflare returns the version/alias metadata, but a direct unauthenticated GET from the Cloudflare execution runtime returned HTTP 403, and the external web fetcher could not open the preview hostname. The page's public/browser reachability therefore still needs confirmation by opening the URL in the user's browser. Do not interpret the version upload metadata alone as proof that the application screen loaded successfully.
+- The preview Worker continues to use existing live Production Supabase resources. This is not a disposable database. Page loading and read-only inspection do not intentionally write orders; saving checks, adding items, collecting payments or closing tables are real Production writes. No Production order/payment/table write was created as part of this upload.
+- PR #61 remains Draft/open/unmerged. No live POS promotion, production traffic shift, Production DB or Edge Function change, QZ secret change, Website/Admin/Rider edit, or `main` edit occurred.
+- Supabase Logs Explorer/log-query/Log Ingestion were not accessed; GitHub Actions logs were used only to verify the build workflow.
+
+### Browser verification instructions
+
+Open the review URL above in a new browser tab, sign in with an authorised POS account, and first verify only:
+1. The POS page loads and login succeeds.
+2. The Tables view renders.
+3. Known occupied Dine-in checks remain visible.
+4. A previously-empty table is shown as unverified/disabled when offline.
+5. The review build shows the correct live/fallback connection state.
+
+Do not create checks, append items, take payments, close tables or otherwise write Production until separately authorised. After page loading is confirmed, the planned online → offline → reconnect table-state test can be explicitly scoped.
