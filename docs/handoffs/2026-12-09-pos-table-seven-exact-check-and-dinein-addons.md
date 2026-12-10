@@ -224,3 +224,50 @@ Open the review URL above and sign in using an authorised POS account. Restrict 
 - PR #61 remains Draft/open/unmerged on `fix/pos-dinein-table-amendments-2026-12-09`. No `main`, release branch, Cloudflare live deployment, Website, Admin or Rider changes were made.
 
 This deployment section supersedes earlier statements in this handoff that the migration was unapplied and the Order API was undeployed. The remaining acceptance step is browser verification of the review URL and POS flows; Production writes made during that test remain real Production records.
+
+
+## December 10, 2026 follow-up — offline table visibility and safe sync recovery
+
+Source branch: `fix/pos-dinein-table-amendments-2026-12-09`
+Draft PR: [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61)
+Code/test head validated: `d9c43acb3186c5a55a87b38df4f482772d4a7c64`
+
+### Table visibility and offline safety
+
+- Fixed Production-row suppression in `dinein-offline-queue.js`: a remote check is hidden only when a local **Dine-in** record matches a non-empty immutable server order UUID or POS local order UUID. Empty IDs no longer compare equal, and Delivery rows cannot suppress a Dine-in check.
+- The Dine-in board now treats a missing/invalid Production response as unavailable rather than as an empty table list; it retains the last valid branch snapshot instead of replacing it with an empty result.
+- While the connection is not live, known occupied checks from the last verified snapshot remain visible. Tables that were empty in that old snapshot are disabled as **UNVERIFIED**, because another terminal may have occupied them while this POS was disconnected.
+- The local cashier-confirmed close exception remains intact: the same terminal can reuse a table it locally marked Paid/Completed while its payment sync is pending. Other terminals continue to treat the Production check as occupied until the backend acknowledges it.
+- These safeguards are scoped to the POS table board and do not alter Dine-in payment semantics or the Online Delivery flow.
+
+### Sync retry classification
+
+- Added an explicit failure classifier in `sync-coordinator.js` and used it in the POS outbox handler.
+- A `STAFF_AUTH_REQUIRED` 401/403 is treated as a retryable authentication/session failure; an actual role denial such as `STAFF_ROLE_REQUIRED` remains a manual-review error.
+- Network failures, HTTP 408/425/429/5xx, and uncertain 503 acknowledgements (`POS_SYNC_ACK_MISMATCH`, `POS_DINE_IN_PAYMENT_ACK_MISMATCH`) remain retryable. They retain the same local order identity and stable request/payment idempotency IDs.
+- Explicit 4xx business/validation/conflict errors, including Dine-in revision conflicts and `POS_TABLE_ALREADY_OCCUPIED`, remain in **Needs review**. The classifier does not blindly replay genuine conflicts.
+- The legacy exact expired-session message migration remains narrowly scoped; unknown historic Needs review records are not automatically cleared.
+
+### Realtime indicator interpretation — not yet browser-accepted
+
+- The inspected implementation already schedules Realtime reconnect with exponential backoff (starting at 5 seconds, capped at 60 seconds), polls the order/delivery boards every 30 seconds while in Fallback, and uses a 120-second safety refresh when Realtime is subscribed. Session refresh updates the Realtime auth token when the client is present.
+- Therefore **Fallback** means the Realtime channel is not currently subscribed; it does not mean the POS has stopped all automatic refresh. Polling fallback is intentional resilience behavior. A sustained fallback still needs browser-side diagnosis of the actual channel lifecycle/status and network/session conditions. Do not label the connection Live unless the channel reports `SUBSCRIBED`.
+- No speculative Realtime/socket rewrite was made without an observed browser failure reason. The next step is to collect safe browser-side status evidence from the review POS (status transitions and non-secret error codes only), then address the proven cause. Do not use Supabase Logs, Logs Explorer, or any Supabase log-query surface.
+
+### Validation on code/test head
+
+All four project-owned PR workflows passed on `d9c43acb3186c5a55a87b38df4f482772d4a7c64`:
+- POS session and Dine-in promotion: [run 48562748036](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48562748036).
+- POS arrival/layout: [run 48562747970](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48562747970).
+- POS offline-history reconciliation: [run 48562748060](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48562748060).
+- Disposable local Supabase Dine-in revision/payment recovery: [run 48562748125](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48562748125).
+
+The tests cover identity matching, cached occupied tables, unverified empty tables, same-terminal local table reuse, and transient-versus-permanent sync failure classification. The disposable database workflow is local-only; it did not query or write to hosted Production.
+
+### Deployment and acceptance boundary
+
+- The existing Cloudflare review URL is `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`, but the published version 29 predates the above `d9c43ac` follow-up. The new POS code has **not** been uploaded to a new review version in this follow-up.
+- The review Worker uses live Production Supabase resources. Any saved check, amendment, payment or table closure through it writes to Production. Do not perform operational testing until the user authorizes the updated review build and the specific test actions.
+- Live POS traffic remains on the existing live deployment; no Worker traffic shift, production migration/function change, Production order/payment write, PR merge, release-branch change, Website/Admin/Rider edit, or `main` edit was performed in this follow-up.
+- PR #61 remains Draft/open/unmerged. Browser acceptance remains outstanding.
+- Absolute Supabase log-query/Logs Explorer restriction was respected. GitHub Actions workflow logs are separate from Supabase logs.
