@@ -328,6 +328,32 @@
     );
   }
 
+  // A local-only check may be moved before its first Production save is confirmed.
+  // Rebase only the pending initial-create snapshot's table identity, and only
+  // when no other non-additive core field already differs. Keep the same local
+  // revision: if the old request actually committed, the server's same-revision
+  // request-hash guard rejects a different table payload instead of replacing it.
+  function rebaseInitialDineInTable(order, tableId, tableNumber) {
+    if (!isDineIn(order) || order.serverOrderId || order.serverLocalOrderId ||
+        order.pendingPayment || order.localDineInClosedPendingSync === true ||
+        !order.initialDineInSyncSnapshot ||
+        typeof order.initialDineInSyncSnapshot !== 'object') return null;
+    const changes = getInitialDineInCoreChanges(order, order.initialDineInSyncSnapshot);
+    if (changes.some(field => field !== 'tableId' && field !== 'tableNumber')) return null;
+    const nextTableId = String(tableId ?? '').trim();
+    const nextTableNumber = String(tableNumber ?? '').trim();
+    if (!nextTableId || !nextTableNumber) return null;
+    const next = clone(order);
+    next.tableId = nextTableId;
+    next.tableNumber = nextTableNumber;
+    next.initialDineInSyncSnapshot = {
+      ...clone(order.initialDineInSyncSnapshot),
+      tableId: nextTableId,
+      tableNumber: nextTableNumber
+    };
+    return next;
+  }
+
   function hasEarlierLocalClosePending(order, rows) {
     if (!isDineIn(order) || (!order?.tableId && !order?.tableNumber)) return false;
     const id = String(order.localOrderId || '');
@@ -356,6 +382,7 @@
     isSafeCachedDineInCheck,
     hasLocalDineInMatch,
     getInitialDineInCoreChanges,
+    rebaseInitialDineInTable,
     buildDineInAppendItemsFromRemote
   });
 });
