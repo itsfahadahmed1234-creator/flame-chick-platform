@@ -173,9 +173,14 @@ test("a locally paid check releases its table only on this POS while other termi
   assert.match(tables,/\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
   assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
-  assert.match(hydration,/const localMatch=localRows\.some\(local=>/);
-  assert.match(hydration,/String\(local\.syncOrderId\|\|''\)===String\(remote\.localOrderId\|\|''\)/);
+  assert.match(hydration,/const localMatch=offlineQueue\?\.hasLocalDineInMatch\(localRows,remote\)===true/);
   assert.match(hydration,/if\(localMatch\)continue/);
+  const identityHelper=sourceBetween(
+    readFileSync("apps/flame-chick-pos/dinein-offline-queue.js","utf8"),
+    "function hasLocalDineInMatch(","function hasEarlierLocalClosePending("
+  );
+  assert.match(identityHelper,/remoteServerId&&localServerId&&remoteServerId===localServerId/);
+  assert.match(identityHelper,/remoteLocalId&&localLocalId&&remoteLocalId===localLocalId/);
   assert.match(hydration,/if\(tableId\)remoteDineChecksByTable\.set/);
 });
 
@@ -419,12 +424,13 @@ test("offline Dine-in table board keeps verified occupancy and fails closed on u
   assert.match(hydration,/state='cached'/);
   assert.match(hydration,/remote\?\.raw\?\.fulfillment_type/);
   assert.match(hydration,/hasLocalDineInMatch\(localRows,remote\)/);
-  assert.match(hydration,/POS_DINE_IN_BOARD_RESPONSE_INVALID/);
-  assert.match(hydration,/last verified table snapshot will be retained/);
+  const boardFetch=sourceBetween(html,"async function fetchServerOpenDineInChecks(){","const REMOTE_DINEIN_SNAPSHOT_VERSION=1;");
+  assert.match(boardFetch,/POS_DINE_IN_BOARD_RESPONSE_INVALID/);
+  assert.match(boardFetch,/last verified table snapshot will be retained/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
   assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
-  assert.match(tables,/localDineInClosedPendingSync!==true/);
+  assert.match(tables,/localDineInClosedPendingSync===true/);
   assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'/);
   assert.match(tables,/locallyReleased/);
   assert.match(tables,/unverified\?'UNVERIFIED':'AVAILABLE'/);
@@ -453,7 +459,7 @@ test("local Production-row suppression requires a matching non-empty immutable i
 test("an offline stale snapshot disables previously-empty tables but allows this POS to reuse a locally released table",()=>{
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'&&!order&&!isCurrent&&!locallyReleased/);
-  assert.match(tables,/local\.localDineInClosedPendingSync!==true/);
+  assert.match(tables,/local\.localDineInClosedPendingSync===true/);
   assert.match(tables,/locallyReleased\?'RELEASED HERE'/);
   assert.match(tables,/const disabled=\(moving/);
 });
