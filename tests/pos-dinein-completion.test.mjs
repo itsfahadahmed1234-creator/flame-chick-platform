@@ -360,6 +360,49 @@ test("initial Dine-in create response loss recovers by exact local UUID and neve
   assert.match(syncPass,/POS_DINE_IN_RECOVERY_CONFLICT/);
 });
 
+test("moving an unconfirmed local Dine-in check rebases only its pending table identity",()=>{
+  const baseline={
+    fulfillmentType:"Dine-in",localRevision:1,
+    tableId:"TABLE-1",tableNumber:"Table 1",
+    customerName:"Guest",phone:"",notes:"",discount:0,
+    catalogPublicationId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",catalogVersion:3,
+    items:[{itemId:"VAR-1",quantity:1,price:500}]
+  };
+  const order={
+    ...baseline,localOrderId:"LOCAL-1",syncOrderId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+    initialDineInSyncSnapshot:{...baseline,items:baseline.items.map(item=>({...item}))},
+    items:[...baseline.items.map(item=>({...item})),{itemId:"VAR-2",quantity:1,price:120}]
+  };
+  const moved=dineInOfflineQueue.rebaseInitialDineInTable(order,"TABLE-2","Table 2");
+  assert.ok(moved);
+  assert.equal(moved.tableId,"TABLE-2");
+  assert.equal(moved.tableNumber,"Table 2");
+  assert.equal(moved.localRevision,1,"the revision stays fixed so an old committed request cannot be overwritten");
+  assert.equal(moved.initialDineInSyncSnapshot.tableId,"TABLE-2");
+  assert.equal(moved.initialDineInSyncSnapshot.tableNumber,"Table 2");
+  assert.deepEqual(moved.initialDineInSyncSnapshot.items,baseline.items,"the immutable original item baseline is preserved");
+  assert.deepEqual(moved.items,order.items,"offline additions are preserved");
+  assert.deepEqual(dineInOfflineQueue.getInitialDineInCoreChanges(moved,moved.initialDineInSyncSnapshot),[]);
+  assert.equal(order.tableId,"TABLE-1","the input order is not mutated");
+
+  assert.equal(dineInOfflineQueue.rebaseInitialDineInTable({...order,phone:"changed"},"TABLE-2","Table 2"),null,
+    "other core differences must not be hidden by a table rebase");
+  assert.equal(dineInOfflineQueue.rebaseInitialDineInTable({...order,serverOrderId:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},"TABLE-2","Table 2"),null,
+    "a server-linked check must never be rebased locally");
+  assert.equal(dineInOfflineQueue.rebaseInitialDineInTable({...order,pendingPayment:{requestId:"pay-1"}},"TABLE-2","Table 2"),null,
+    "a pending payment must not be rebased");
+});
+
+test("table-transfer recovery guards an in-flight create and an existing Production identity",()=>{
+  const transfer=sourceBetween(html,"async function transferActiveDineCheckToTable(","async function openOrStartTable(");
+  assert.match(transfer,/rebaseInitialDineInTable(order,target.id,target.name)/);
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(syncPass,/getInitialDineInCoreChanges(latest,baseline)/);
+  assert.match(syncPass,/getInitialDineInCoreChanges(latest,orderToSend)/);
+  assert.match(syncPass,/The Production check may still exist under its original table identity/);
+  assert.match(dineInAppendMigration,/IF v_revision=v_existing.local_revision THEN[\s\S]*?IF v_existing.request_hash<>v_request_hash THEN[\s\S]*?POS_ORDER_REVISION_CONFLICT/);
+});
+
 test("initial Dine-in retry reports non-additive field names without exposing saved values",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(syncPass,/getInitialDineInCoreChanges\(order,baseline\)/);
