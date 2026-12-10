@@ -4765,6 +4765,7 @@ async function openOrStartTable(tableId){
           showToast(t.name+' was paid or moved to a locked Production state. Nothing was changed.');
           return;
         }
+        // Hydrate the exact table selected by the operator, not a stale modal-scoped variable.
         await openRemoteDineInCheck(remote,t,existing);
         return;
       }
