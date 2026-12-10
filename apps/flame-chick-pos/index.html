@@ -5945,12 +5945,8 @@ async function syncPendingUnifiedPosOrderPass(){
           }
         }catch(lookupError){console.warn('Could not identify active Production Dine-in table after sync conflict.',lookupError);}
       }
-      const status=Number(syncError?.status)||0;
-      const code=String(syncError?.code||'');
-      const expiredStaffSession=status===401&&code==='STAFF_AUTH_REQUIRED';
-      const retryableHttp=expiredStaffSession||status===408||status===425||status===429||status>=500;
-      const permanent=(status>=400&&status<500&&!retryableHttp)||
-        /^POS_(CATALOG|ITEM|DEAL|MODIFIER|CUSTOMER|DELIVERY|FULFILLMENT|TABLE|PAYMENT|ORDER_FIELDS|DINE_IN_APPEND|DINE_IN_PAYMENT)/.test(code);
+      const failureClass=window.FlameChickPosSyncCoordinator.classifySyncFailure(syncError);
+      const permanent=failureClass.permanent;
       latest.syncStatus=permanent?'needs_review':'failed';
       latest.syncAttempts=(Number(latest.syncAttempts)||0)+1;
       latest.lastSyncError=String(syncError?.message||'POS synchronization failed').slice(0,500);
