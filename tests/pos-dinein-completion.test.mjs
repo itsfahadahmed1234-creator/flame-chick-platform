@@ -412,18 +412,50 @@ test("the original POS creation time is carried through sync as placed_at withou
 });
 
 
-test("offline Dine-in table board uses a branch-specific saved Production snapshot and fails closed when status is unknown",()=>{
+test("offline Dine-in table board keeps verified occupancy and fails closed on unknown tables",()=>{
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
   assert.match(hydration,/open-dinein-production-v1:/);
   assert.match(hydration,/STORES\.settings/);
   assert.match(hydration,/state='cached'/);
   assert.match(hydration,/remote\?\.raw\?\.fulfillment_type/);
+  assert.match(hydration,/hasLocalDineInMatch\(localRows,remote\)/);
+  assert.match(hydration,/POS_DINE_IN_BOARD_RESPONSE_INVALID/);
+  assert.match(hydration,/last verified table snapshot will be retained/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
   assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
-  assert.match(tables,/snapshotUnavailable&&!order&&!isCurrent/);
-  assert.match(tables,/UNVERIFIED/);
+  assert.match(tables,/localDineInClosedPendingSync!==true/);
+  assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'/);
+  assert.match(tables,/locallyReleased/);
+  assert.match(tables,/unverified\?'UNVERIFIED':'AVAILABLE'/);
   assert.match(tables,/disabled aria-disabled="true"/);
+});
+
+test("local Production-row suppression requires a matching non-empty immutable identity",()=>{
+  const remote={serverOrderId:"e3333333-3333-4333-8333-333333333351",localOrderId:"e3333333-3333-4333-8333-333333333352"};
+  assert.equal(dineInOfflineQueue.hasLocalDineInMatch([
+    {fulfillmentType:"Dine-in",serverOrderId:"",syncOrderId:""}
+  ],remote),false);
+  assert.equal(dineInOfflineQueue.hasLocalDineInMatch([
+    {fulfillmentType:"Dine-in",serverOrderId:"e3333333-3333-4333-8333-333333333359",syncOrderId:""}
+  ],remote),false);
+  assert.equal(dineInOfflineQueue.hasLocalDineInMatch([
+    {fulfillmentType:"Dine-in",serverOrderId:remote.serverOrderId,syncOrderId:""}
+  ],remote),true);
+  assert.equal(dineInOfflineQueue.hasLocalDineInMatch([
+    {fulfillmentType:"Dine-in",serverOrderId:"",syncOrderId:remote.localOrderId}
+  ],remote),true);
+  assert.equal(dineInOfflineQueue.hasLocalDineInMatch([
+    {fulfillmentType:"Delivery",serverOrderId:remote.serverOrderId,syncOrderId:remote.localOrderId}
+  ],remote),false);
+});
+
+test("an offline stale snapshot disables previously-empty tables but allows this POS to reuse a locally released table",()=>{
+  const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
+  assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'&&!order&&!isCurrent&&!locallyReleased/);
+  assert.match(tables,/local\.localDineInClosedPendingSync!==true/);
+  assert.match(tables,/locallyReleased\?'RELEASED HERE'/);
+  assert.match(tables,/const disabled=\(moving/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
