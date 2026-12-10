@@ -108,9 +108,13 @@ test("Production table and payment verification do not rely on the newest Histor
 
   const openBoard = sourceBetween(html, "async function fetchServerOpenDineInChecks(){", "function mergeHistoryRows(");
   assert.match(openBoard, /board:'open_dinein',limit:'100',source:'pos',fulfillment_type:'dine_in'/);
+  const openBoardCache = sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
+  assert.match(openBoardCache,/await fetchServerOpenDineInChecks\(\)/);
+  assert.match(openBoardCache,/STORES\.settings/);
+  assert.match(openBoardCache,/open-dinein-production-v1:/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
-  assert.match(tables, /const serverRows=await fetchServerOpenDineInChecks\(\);/);
-  assert.match(tables, /await openRemoteDineInCheck\(remote,target\)/);
+  assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
+  assert.match(tables,/await openRemoteDineInCheck\(remote,target\)/);
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
   assert.match(paymentPreflight, /remote=await fetchServerOrderById\(order\.serverOrderId\)/);
@@ -166,12 +170,13 @@ test("a locally paid check releases its table only on this POS while other termi
   assert.match(localLookup,/status==='completed' \|\| status==='cancelled' \|\| status==='merged'/);
   assert.match(localLookup,/paymentStatus\|\|'Unpaid'\)\.toLowerCase\(\)==='paid'/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
-  assert.match(tables,/\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);
   assert.match(tables,/\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
-  assert.match(tables,/const localMatch=orders\.some\(local=>/);
-  assert.match(tables,/String\(local\.syncOrderId\|\|''\)===String\(remote\.localOrderId\|\|''\)/);
-  assert.match(tables,/if\(localMatch\)continue/);
-  assert.match(tables,/if\(localMatch\)continue[\s\S]*?remoteDineChecksByTable\.set/);
+  assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
+  const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
+  assert.match(hydration,/const localMatch=localRows\.some\(local=>/);
+  assert.match(hydration,/String\(local\.syncOrderId\|\|''\)===String\(remote\.localOrderId\|\|''\)/);
+  assert.match(hydration,/if\(localMatch\)continue/);
+  assert.match(hydration,/if\(tableId\)remoteDineChecksByTable\.set/);
 });
 
 test("printer failure cannot undo a locally committed Dine-in payment or re-occupy its table",()=>{
@@ -412,7 +417,7 @@ test("offline Dine-in table board uses a branch-specific saved Production snapsh
   assert.match(hydration,/open-dinein-production-v1:/);
   assert.match(hydration,/STORES\.settings/);
   assert.match(hydration,/state='cached'/);
-  assert.match(hydration,/remote\.raw\?\.fulfillment_type/);
+  assert.match(hydration,/remote\?\.raw\?\.fulfillment_type/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
   assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
