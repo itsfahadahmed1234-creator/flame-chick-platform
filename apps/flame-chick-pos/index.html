@@ -2044,7 +2044,8 @@ function scheduleFlameChickRealtimeReconnect(generation){
     void startFlameChickRealtime();
   },delay);
 }
-function startFlameChickRealtimeFallback(generation=flameChickRealtimeGeneration){
+function startFlameChickRealtimeFallback(){
+  const generation=arguments.length?arguments[0]:flameChickRealtimeGeneration;
   if(generation!==flameChickRealtimeGeneration||!navigator.onLine)return;
   flameChickRealtimeState='polling';
   setOnlineInboxStatus('fallback','Fallback','Realtime is reconnecting. Automatic refresh remains active.');
