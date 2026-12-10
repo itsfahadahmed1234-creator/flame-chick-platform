@@ -4701,6 +4701,13 @@ async function renderTablesModal(){
   const orders=await all(STORES.orders);
   await hydrateRemoteDineInTableIndex(orders);
   const openByTable=new Map();
+  const locallyReleasedTables=new Set();
+  for(const local of orders){
+    if(String(local?.fulfillmentType||'').toLowerCase()!=='dine-in'||
+       local.localDineInClosedPendingSync!==true)continue;
+    for(const key of [local.tableId,local.tableNumber].map(value=>String(value||'').trim()).filter(Boolean))
+      locallyReleasedTables.add(key);
+  }
   for(const order of orders){
     if(order.fulfillmentType!=='Dine-in')continue;
     const status=String(order.status||'').toLowerCase();
@@ -4722,15 +4729,20 @@ async function renderTablesModal(){
       :remoteDineSnapshotMeta.state==='cached'
         ?'Offline / connection limited · Occupied tables are shown from the last saved Production snapshot ('+
           (remoteDineSnapshotMeta.savedAt?new Date(remoteDineSnapshotMeta.savedAt).toLocaleString():'time unavailable')+
-          '). Other terminals may have changed since that snapshot.'
+          '). Other terminals may have changed; unverified empty tables are disabled. This POS can reuse a table it has locally closed.'
         :'Production table status could not be verified on this POS. Unknown tables are disabled until a branch snapshot is available.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{
     const order=openByTable.get(String(table.id))||openByTable.get(String(table.name));
     const isCurrent=current&&String(current.id)===String(table.id);
-    const unverified=snapshotUnavailable&&!order&&!isCurrent;
-    const state=isCurrent?'CURRENT':(order?'OPEN':(unverified?'UNVERIFIED':'AVAILABLE'));
+    const locallyReleased=!order&&[String(table.id),String(table.name)].some(key=>locallyReleasedTables.has(key));
+    // A cached snapshot can prove that a table was occupied, but cannot prove
+    // that a previously-empty table stayed empty while this terminal was offline.
+    // Fail closed until a live Production snapshot returns; preserve the explicit
+    // local-close exception so this POS can reuse its own just-released table.
+    const unverified=remoteDineSnapshotMeta.state!=='live'&&!order&&!isCurrent&&!locallyReleased;
+    const state=isCurrent?'CURRENT':(order?'OPEN':(locallyReleased?'RELEASED HERE':(unverified?'UNVERIFIED':'AVAILABLE')));
     const disabled=(moving&&(isCurrent||!!order))||unverified;
     return '<button type="button" class="table-tile '+(order?'open ':'')+(isCurrent?'current ':'')+(disabled?'disabled':'')+
       '" data-open-table="'+esc(table.id)+'" '+(disabled?'disabled aria-disabled="true"':'')+'>'+
@@ -6976,12 +6988,20 @@ async function fetchServerOrderByLocalId(syncOrderId){
 // One compact branch-scoped query loads every active Dine-in check, including
 // Served tables, without truncating the board to the newest History page.
 async function fetchServerOpenDineInChecks(){
-  if(!FLAME_CHICK_ORDER_API_READY||!flameChickStaffSession?.access_token||!navigator.onLine)return [];
+  if(!FLAME_CHICK_ORDER_API_READY||!flameChickStaffSession?.access_token||!navigator.onLine){
+    const error=new Error('The live Dine-in Production board is unavailable; the last verified table snapshot will be retained.');
+    error.code='POS_DINE_IN_BOARD_UNAVAILABLE';
+    throw error;
+  }
   const response=await flameChickOrderRequest('GET',{
     board:'open_dinein',limit:'100',source:'pos',fulfillment_type:'dine_in'
   });
-  return (Array.isArray(response.data)?response.data:[])
-    .map(flameChickNormalizeOrder).map(normalizeHistoryOrder).filter(Boolean);
+  if(!response||!Array.isArray(response.data)){
+    const error=new Error('Production returned an invalid Dine-in board response; the last verified table snapshot will be retained.');
+    error.code='POS_DINE_IN_BOARD_RESPONSE_INVALID';
+    throw error;
+  }
+  return response.data.map(flameChickNormalizeOrder).map(normalizeHistoryOrder).filter(Boolean);
 }
 const REMOTE_DINEIN_SNAPSHOT_VERSION=1;
 function isOpenProductionDineIn(remote){
@@ -7028,12 +7048,13 @@ async function hydrateRemoteDineInTableIndex(localOrders){
     }
   }
   const localRows=Array.isArray(localOrders)?localOrders:[];
+  const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   for(const remote of rows||[]){
-    const localMatch=localRows.some(local=>
-      (!!local.serverOrderId&&String(local.serverOrderId)===String(remote.serverOrderId||''))||
-      String(local.syncOrderId||'')===String(remote.localOrderId||''));
-    // This terminal's local Paid/Completed check intentionally releases only
-    // its own table. Other terminals still occupy the table from Production.
+    // Suppress the server copy only when a non-empty immutable identity matches
+    // a local Dine-in record on this terminal. Legacy blank IDs are not matches.
+    const localMatch=offlineQueue?.hasLocalDineInMatch(localRows,remote)===true;
+    // A locally cashier-confirmed close releases only this POS terminal. Other
+    // terminals keep seeing the remote Production row until its payment syncs.
     if(localMatch)continue;
     const tableId=String(remote.TableID||'').trim();
     const tableLabel=String(remote.TableNumber||'').trim();
