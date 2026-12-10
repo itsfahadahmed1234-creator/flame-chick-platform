@@ -303,6 +303,31 @@
     });
   }
 
+  // Compare only fields that cannot change through append-only Dine-in recovery.
+  // Normalize null/empty and surrounding whitespace, but never return/log PII.
+  function normalizeInitialDineInCoreValue(field, value) {
+    if (field === 'discount' || field === 'catalogVersion') {
+      const number = Number(value ?? 0);
+      return Number.isFinite(number) ? number : null;
+    }
+    const text = String(value ?? '').trim();
+    return field === 'catalogPublicationId' ? text.toLowerCase() : text;
+  }
+
+  function getInitialDineInCoreChanges(current, baseline) {
+    if (!current || typeof current !== 'object' || !baseline || typeof baseline !== 'object') {
+      return ['snapshot'];
+    }
+    const fields = [
+      'tableId','tableNumber','customerName','phone','notes','discount',
+      'catalogPublicationId','catalogVersion'
+    ];
+    return fields.filter(field =>
+      normalizeInitialDineInCoreValue(field, current[field]) !==
+      normalizeInitialDineInCoreValue(field, baseline[field])
+    );
+  }
+
   function hasEarlierLocalClosePending(order, rows) {
     if (!isDineIn(order) || (!order?.tableId && !order?.tableNumber)) return false;
     const id = String(order.localOrderId || '');
@@ -330,6 +355,7 @@
     hasEarlierLocalClosePending,
     isSafeCachedDineInCheck,
     hasLocalDineInMatch,
+    getInitialDineInCoreChanges,
     buildDineInAppendItemsFromRemote
   });
 });
