@@ -9,6 +9,7 @@ const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
 const paymentCollection = readFileSync("apps/flame-chick-pos/payment-collection.js", "utf8");
 const syncCoordinator = readFileSync("apps/flame-chick-pos/sync-coordinator.js", "utf8");
+const syncCoordinatorRuntime = require("../apps/flame-chick-pos/sync-coordinator.js");
 const syncV3 = readFileSync("apps/flame-chick-pos/sync-v3.js", "utf8");
 const posPricingApi = readFileSync("supabase/functions/flame-chick-order-api/index.ts", "utf8");
 const trustedOrderPricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
@@ -474,15 +475,21 @@ test("Realtime fallback reconnects with backoff and ignores callbacks from stale
   assert.match(realtime,/if\(status==='SUBSCRIBED'\)/);
 });
 
-test("expired staff-session failures retry while genuine conflicts remain Needs review",()=>{
+test("transient session and acknowledgement failures retry while genuine conflicts remain Needs review",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
-  assert.match(syncPass,/expiredStaffSession=status===401&&code==='STAFF_AUTH_REQUIRED'/);
-  assert.match(syncPass,/retryableHttp=expiredStaffSession/);
-  assert.match(syncPass,/permanent=\(status>=400&&status<500&&!retryableHttp\)/);
+  assert.match(syncPass,/classifySyncFailure\(syncError\)/);
   assert.match(syncPass,/Previous staff-session expiry will be retried/);
   assert.match(syncPass,/schedulePosOrderSyncRetry\(\)/);
-  assert.match(syncPass,/String\(row\.lastSyncError\|\|' '\)\.trim\(\)===expiredSessionMessage|String\(row\.lastSyncError\|\|'\'\)\.trim\(\)===expiredSessionMessage/);
   assert.doesNotMatch(syncPass,/row\.syncStatus==='needs_review'\)[\s\S]{0,150}row\.syncStatus='pending'/);
-  const indicator=sourceBetween(html,"function historySyncState(order){","\nfunction historyStatusText(");
+  const classify=syncCoordinatorRuntime.classifySyncFailure;
+  assert.equal(classify({status:403,code:"STAFF_AUTH_REQUIRED"}).permanent,false);
+  assert.equal(classify({status:403,code:"STAFF_AUTH_REQUIRED"}).retryable,true);
+  assert.equal(classify({status:403,code:"STAFF_ROLE_REQUIRED"}).permanent,true);
+  assert.equal(classify({status:503,code:"POS_DINE_IN_PAYMENT_ACK_MISMATCH"}).retryable,true);
+  assert.equal(classify({status:503,code:"POS_SYNC_ACK_MISMATCH"}).retryable,true);
+  assert.equal(classify({status:409,code:"POS_DINE_IN_APPEND_CONFLICT"}).permanent,true);
+  assert.equal(classify({status:409,code:"POS_TABLE_ALREADY_OCCUPIED"}).permanent,true);
+  assert.equal(classify({name:"TypeError",message:"Failed to fetch"}).retryable,true);
+  const indicator=sourceBetween(html,"function historySyncState(order){","\\nfunction historyStatusText(");
   assert.ok(indicator.indexOf("if(sync==='needs_review')")<indicator.indexOf("if(serverHasCurrentRevision"));
 });
