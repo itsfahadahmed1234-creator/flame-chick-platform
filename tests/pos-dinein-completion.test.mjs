@@ -52,7 +52,7 @@ test("offline Dine-in payment is durably recorded and releases the local table b
   assert.match(html,/Confirm Payment & Close Table/);
 });
 
-test("payment intents stay separate from order revisions and require their own Production acknowledgement", () => {
+test("payment intents stay separate from order revisions and sync queue clears only after exact Production acknowledgement", () => {
   assert.match(paymentCollection, /pendingPayment:\s*\{/);
   assert.doesNotMatch(paymentCollection, /localRevision:\s*syncRevision/);
   assert.match(syncCoordinator, /function paymentIntentAcknowledged\(/);
@@ -161,10 +161,17 @@ test("Dine-in amendments are append-only and the database preserves kitchen line
   assert.match(posSyncSqlTest,/POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
 });
 
-test("Tables view excludes remotely completed Dine-in checks and locally completed checks", () => {
-  const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
-  assert.match(tables, /\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);
-  assert.match(tables, /\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
+test("a locally paid check releases its table only on this POS while other terminals still see the unsynced Production check occupied", () => {
+  const localLookup=sourceBetween(html,"async function getOpenDineCheckForTable_","async function renderScheduledOrders");
+  assert.match(localLookup,/status==='completed' \|\| status==='cancelled' \|\| status==='merged'/);
+  assert.match(localLookup,/paymentStatus\|\|'Unpaid'\)\.toLowerCase\(\)==='paid'/);
+  const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
+  assert.match(tables,/\['completed','cancelled','rejected','returned'\]\.includes\(status\)/);
+  assert.match(tables,/\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
+  assert.match(tables,/const localMatch=orders\.some\(local=>/);
+  assert.match(tables,/String\(local\.syncOrderId\|\|''\)===String\(remote\.localOrderId\|\|''\)/);
+  assert.match(tables,/if\(localMatch\)continue/);
+  assert.match(tables,/if\(localMatch\)continue[\s\S]*?remoteDineChecksByTable\.set/);
 });
 
 test("printer failure cannot undo a locally committed Dine-in payment or re-occupy its table",()=>{
