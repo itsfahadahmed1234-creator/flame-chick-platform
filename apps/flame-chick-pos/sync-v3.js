@@ -315,6 +315,25 @@
   function orderContentSignature(order,snapshot,branchId,dependencies) {
     return syncPayloadContentSignature(buildSyncPayload(order,snapshot,branchId,dependencies));
   }
+  // The Order API projection can omit line_kind. The database CHECK constraint
+  // enforces mutually exclusive product/deal FK shapes; infer only from a
+  // complete valid shape and reject any supplied discriminator that disagrees.
+  function remoteOrderLineKind(line) {
+    if (!isRecord(line)) return null;
+    const explicit = String(line.line_kind || '').trim().toLowerCase();
+    const productId = String(line.product_id || '').trim();
+    const variantId = String(line.product_variant_id || '').trim();
+    const dealId = String(line.deal_id || '').trim();
+    const productShape = UUID_RE.test(productId) && UUID_RE.test(variantId) && !dealId;
+    const dealShape = UUID_RE.test(dealId) && !productId && !variantId;
+    if (explicit === 'product') return productShape ? 'product' : null;
+    if (explicit === 'deal') return dealShape ? 'deal' : null;
+    if (explicit) return null;
+    if (productShape) return 'product';
+    if (dealShape) return 'deal';
+    return null;
+  }
+
   function serverOrderMatchesSyncPayload(order,payload,serverOrder) {
     if (!isRecord(order)||!isRecord(payload)||!isRecord(serverOrder)) return false;
     const raw=isRecord(serverOrder.raw)?serverOrder.raw:serverOrder;
@@ -338,7 +357,8 @@
       const local=payload.items[i],remote=remoteItems[i];
       if(Number(local.quantity)!==Number(remote.quantity)||
          String(local.notes||"").trim()!==String(remote.item_notes||"").trim())return false;
-      if(local.kind==="product"&&remote.line_kind==="product"){
+      const remoteKind = remoteOrderLineKind(remote);
+      if(local.kind==="product"&&remoteKind==="product"){
         const localModifiers=[];
         for(const group of (Array.isArray(local.modifiers)?local.modifiers:[]))
           for(const id of (Array.isArray(group.modifier_ids)?group.modifier_ids:[]))
@@ -355,7 +375,7 @@
            stableJson(localModifiers)!==stableJson(remoteModifiers))return false;
         continue;
       }
-      if(local.kind!=="deal"||remote.line_kind!=="deal"||
+      if(local.kind!=="deal"||remoteKind!=="deal"||
          String(local.deal_id||"")!==String(remote.deal_id||""))return false;
       const itemSnapshot=isRecord(remote.item_snapshot)?remote.item_snapshot:{};
       if(String(itemSnapshot.dealVariantId||"")!==String(local.deal_variant_id||""))return false;
@@ -415,6 +435,6 @@
   return Object.freeze({
     UUID_RE, ensureIdentity, nextRevision, normalizeFulfillment,
     buildSyncPayload, syncPayloadContentSignature, orderContentSignature,
-    serverOrderMatchesSyncPayload, acknowledgementMatches, isRecoverableHttpStatus
+    serverOrderMatchesSyncPayload, remoteOrderLineKind, acknowledgementMatches, isRecoverableHttpStatus
   });
 });
