@@ -11,6 +11,7 @@ const ALLOWED_ORIGINS = new Set([
   'https://flame-chick-pos-production-two.vercel.app',
   'https://flame-chick-pos-production.vercel.app',
   'https://flamechickpos.itsfahadahmed1234.workers.dev',
+  // Exact public Dine-in review Version URL; no wildcard workers.dev origin is allowed.
   'https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev'
 ]);
 const rateBuckets = new Map();
