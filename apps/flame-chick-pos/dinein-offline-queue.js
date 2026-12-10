@@ -283,6 +283,26 @@
       paymentStatus === 'unpaid' && Number(order.serverPaidAmount ?? order.paidAmount ?? 0) === 0;
   }
 
+  // A Production row may be suppressed only when this terminal has the same
+  // non-empty immutable server order ID or POS local UUID. Empty legacy IDs
+  // must never compare equal, and unrelated/non-Dine-in local rows cannot hide
+  // a Production table.
+  function hasLocalDineInMatch(localOrders, remote) {
+    const remoteServerId = String(remote?.serverOrderId || remote?.OrderID || remote?.raw?.id || '').trim();
+    const remoteLocalId = String(remote?.localOrderId || remote?.serverLocalOrderId ||
+      remote?.ServerLocalOrderID || remote?.raw?.local_order_id || '').trim();
+    if (!remoteServerId && !remoteLocalId) return false;
+    return (Array.isArray(localOrders) ? localOrders : []).some(local => {
+      if (!isDineIn(local)) return false;
+      const localServerId = String(local?.serverOrderId || '').trim();
+      const localLocalId = String(local?.syncOrderId || local?.serverLocalOrderId || '').trim();
+      return Boolean(
+        (remoteServerId && localServerId && remoteServerId === localServerId) ||
+        (remoteLocalId && localLocalId && remoteLocalId === localLocalId)
+      );
+    });
+  }
+
   function hasEarlierLocalClosePending(order, rows) {
     if (!isDineIn(order) || (!order?.tableId && !order?.tableNumber)) return false;
     const id = String(order.localOrderId || '');
@@ -309,6 +329,7 @@
     isTemporaryNetworkFailure,
     hasEarlierLocalClosePending,
     isSafeCachedDineInCheck,
+    hasLocalDineInMatch,
     buildDineInAppendItemsFromRemote
   });
 });
