@@ -25,7 +25,7 @@ jobs:
         working-directory: apps/flame-chick-pos
     env:
       CLOUDFLARE_ACCOUNT_ID: 831422f51dea96c387ae8917d451a6bf
-      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       VERCEL_TELEMETRY_DISABLED: "1"
     steps:
       - name: Check out this review candidate only
@@ -55,15 +55,15 @@ jobs:
         run: |
           set -euo pipefail
           test "$CLOUDFLARE_ACCOUNT_ID" = "831422f51dea96c387ae8917d451a6bf"
-          test -n "\${CLOUDFLARE_API_TOKEN:-}"
+          test -n "${CLOUDFLARE_API_TOKEN:-}"
           npx wrangler versions upload \
             --config wrangler.jsonc \
             --preview-alias dinein-review \
             --strict \
-            --message "Dine-in offline review candidate \${GITHUB_SHA}"
+            --message "Dine-in offline review candidate ${GITHUB_SHA}"
           {
             echo "### Flame Chick POS review version"
-            echo "- Source commit: \${GITHUB_SHA}"
+            echo "- Source commit: ${GITHUB_SHA}"
             echo "- Worker: flamechickpos"
             echo "- Review URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev"
             echo "- Upload mode: version only; no deployment or traffic percentage changed"
