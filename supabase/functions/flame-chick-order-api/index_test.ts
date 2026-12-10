@@ -255,7 +255,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       const payload = JSON.parse(String(init?.body || "{}")).p_payload;
       posSyncPayloads.push(payload);
       if (payload.source!=="pos" || payload.actor_user_id!=="aa000000-0000-4000-8000-000000000001" ||
-          payload.branch_id!==branchId || payload.fulfillment_type!=="pickup" ||
+          payload.branch_id!==branchId || payload.fulfillment_type!=="dine_in" ||
           payload.payment_method_summary!==null || payload.total!==payload.subtotal ||
           !/^[0-9a-f]{64}$/.test(String(payload.request_hash))) {
         return new Response(JSON.stringify({message:"POS canonical payload invalid"}),{status:400});
@@ -264,7 +264,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
         ok:true,already_processed:false,order_id:"99000000-0000-4000-8000-000000000099",
         order_number:"FC-261124-0099",local_order_id:payload.local_order_id,
         local_revision:payload.local_revision,status:"new",payment_status:"unpaid",
-        fulfillment_type:"pickup",subtotal:payload.subtotal,delivery_fee:0,total:payload.total,
+        fulfillment_type:"dine_in",subtotal:payload.subtotal,delivery_fee:0,total:payload.total,
         paid_amount:0,balance_due:payload.total,currency_code:"PKR",created_at:databaseNow
       }),{status:200});
     }
@@ -276,9 +276,12 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       action:"sync_pos_order",
       local_order_id:localOrderId,
       local_revision:1,
+      pos_created_at:"2026-11-23T10:00:00.000Z",
       publication_id:publicationId,
       version_id:"sha256:"+snapshotSha256,
-      fulfillment_type:"pickup",
+      fulfillment_type:"dine_in",
+      table_reference:"TABLE-01",
+      table_label_snapshot:"Table 1",
       customer:{name:"Walk-in Customer",phone:""},
       items:[{
         kind:"product",productId,productVariantId:variantId,quantity:1,modifiers:[],
@@ -304,6 +307,16 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       throw new Error("Authenticated V3 POS sync failed or trusted browser totals: "+JSON.stringify(first));
     }
 
+    if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
+      throw new Error("The authenticated Order API did not preserve the POS creation timestamp.");
+    }
+    const payloadCountBeforeInvalidTime = posSyncPayloads.length;
+    const invalidTime = await invokePos({ ...body, pos_created_at: "not-a-valid-timestamp" });
+    if (invalidTime.status !== 400 || invalidTime.body.error?.code !== "POS_CREATED_AT_INVALID" ||
+        posSyncPayloads.length !== payloadCountBeforeInvalidTime) {
+      throw new Error("The Order API did not reject an invalid POS creation timestamp before the database RPC.");
+    }
+
     const exactRetry = await invokePos(body);
     if (exactRetry.status!==201 || exactRetry.body.ok!==true || Array.from(posSyncPayloads).length!==2 ||
         posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash) {
@@ -318,7 +331,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       throw new Error("A changed POS payload at the same revision did not receive a different canonical fingerprint.");
     }
 
-    console.log("Authenticated POS sync: staff auth, trusted branch, V3 price, exact-retry fingerprint stability and changed-payload fingerprint conflict passed.");
+    console.log("Authenticated POS Dine-in sync: staff auth, trusted branch, V3 price, original placement timestamp, exact-retry fingerprint stability and changed-payload fingerprint conflict passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }

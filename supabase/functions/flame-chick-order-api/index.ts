@@ -800,6 +800,19 @@ async function buildStaffPosSyncPayload(
       !["delivery","pickup","dine_in"].includes(fulfillmentType)) {
     return websiteError("POS_ORDER_IDENTITY_INVALID","A UUID local order ID, positive revision and supported fulfilment type are required.",400);
   }
+  let posCreatedAt: string | null = null;
+  if (body.pos_created_at !== undefined && body.pos_created_at !== null) {
+    if (fulfillmentType !== "dine_in") {
+      return websiteError("POS_CREATED_AT_FULFILLMENT_INVALID","The original POS creation time is only valid for Dine-in orders.",400);
+    }
+    const rawCreatedAt = typeof body.pos_created_at === "string" ? body.pos_created_at.trim() : "";
+    const createdAtMs = rawCreatedAt ? Date.parse(rawCreatedAt) : NaN;
+    if (!rawCreatedAt || !Number.isFinite(createdAtMs) || createdAtMs > Date.now() + 5 * 60_000) {
+      return websiteError("POS_CREATED_AT_INVALID","The original POS order creation time is invalid.",400);
+    }
+    posCreatedAt = new Date(createdAtMs).toISOString();
+  }
+
   if (context.role === "rider" || !["owner","admin","manager","cashier"].includes(context.role)) {
     return websiteError("POS_STAFF_ROLE_REQUIRED","An active Cashier, Manager, Admin or Owner role is required to synchronize POS orders.",403);
   }
@@ -991,6 +1004,7 @@ async function buildStaffPosSyncPayload(
     local_order_id:localOrderId,
     idempotency_key:"flame-chick-pos-"+localOrderId,
     local_revision:Number(revision),
+    pos_created_at:posCreatedAt,
     fulfillment_type:fulfillmentType,
     customer_name:customerName,
     customer_phone:customerPhone || null,

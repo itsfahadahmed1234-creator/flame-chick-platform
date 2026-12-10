@@ -1977,10 +1977,22 @@ async function flameChickStaffApiFetch(url,method,body){
 async function flameChickOrderRequest(method,query,body){
   const url=API_URL+(method==='GET'?'?'+new URLSearchParams(query||{}).toString():'');
   const {response:r,data}=await flameChickStaffApiFetch(url,method,body);
-  if(r.status===401)throw new Error(data?.error?.message||'The POS service did not accept the staff session. Your saved login has been retained.');
+  if(r.status===401){const e=new Error(data?.error?.message||'The POS service did not accept the staff session. Your saved login has been retained.');e.status=r.status;e.code=data?.error?.code||'STAFF_AUTH_REQUIRED';throw e;}
   if(r.status===403){const e=new Error(data?.error?.message||'Your Flame Chick account does not have permission to view or manage orders.');e.status=r.status;e.code=data?.error?.code||'FORBIDDEN';throw e;}
   if(!r.ok||data.ok===false){const e=new Error(data?.error?.message||'Flame Chick order request failed.');e.status=r.status;e.code=data?.error?.code||'ORDER_API_ERROR';throw e;}
   return data;
+}
+function flameChickProductionCheckErrorMessage(error,stage='edit'){
+  const status=Number(error?.status)||0;
+  const code=String(error?.code||'').toUpperCase();
+  if(status===401||code==='STAFF_AUTH_REQUIRED')return 'Your POS staff session could not be verified. Sign in again; no table or payment was changed.';
+  if(status===403||code==='FORBIDDEN'||code==='POS_STAFF_ROLE_REQUIRED')return 'Your staff account is not authorised to verify this Production check. Nothing was changed.';
+  if(status===404)return 'Production could not find this exact Dine-in check. Refresh the table board; nothing was changed.';
+  if(status===409)return 'This Production check has changed or conflicts with the saved revision. Nothing was changed; refresh and review it.';
+  if(status>=500)return 'Production could not verify this check because the service returned an error. Nothing was changed; retry later.';
+  return stage==='payment'
+    ?'Could not verify the current Production check. Nothing was changed; reconnect and retry payment.'
+    :'Could not verify this Production check. Nothing was changed; reconnect and retry.';
 }
 async function flameChickDeliveryRequest(method,query,body){
   const url=FLAME_CHICK_DELIVERY_API+(method==='GET'?'?'+new URLSearchParams(query||{}).toString():'');
@@ -2257,7 +2269,7 @@ function flameChickNormalizeOrder(row){
     return {itemName:name+variant+(mods.length?' — '+mods.join(', '):''),quantity:Number(it.quantity)||1,price:Number(it.unit_price_snapshot)||0,lineTotal:Number(it.line_total)||0,description:[...mods,...comps].join(', '),contents:[...mods,...comps]};
   });
   const statusMap={new:'Pending',accepted:'Accepted',preparing:'Preparing',ready:'Ready','out_for_delivery':'Out for Delivery',delivered:'Delivered',collected:'Collected',served:'Served',completed:'Completed',rejected:'Rejected',cancelled:'Cancelled'};
-  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.created_at||row.placed_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',ServerLocalOrderID:row.local_order_id||'',ServerLocalRevision:Number(row.local_revision)||0,TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,DeliveryFeeWaived:row.delivery_fee_waived===true,DeliveryFeeBeforeWaiver:row.delivery_fee_before_waiver===null||row.delivery_fee_before_waiver===undefined?null:Number(row.delivery_fee_before_waiver)||0,Total:Number(row.total)||0,items,itemsReady:Array.isArray(row.order_items),raw:row};
+  return {OrderID:row.id,OrderNumber:row.order_number,DateTime:row.placed_at||row.created_at,UpdatedAt:row.updated_at,OrderSource:row.source,LocalOrderID:row.local_order_id||'',ServerLocalOrderID:row.local_order_id||'',ServerLocalRevision:Number(row.local_revision)||0,TableID:row.table_reference||'',TableNumber:row.table_label_snapshot||row.table_reference||'',Status:statusMap[row.status]||row.status,CustomerName:row.customer_name,Phone:row.customer_phone,Address:row.delivery_address||'',Area:row.delivery_area_name_snapshot||'',FulfillmentType:row.fulfillment_type==='delivery'?'Delivery':row.fulfillment_type==='dine_in'?'Dine-in':'Takeaway',PaymentMethod:row.payment_method_summary||'',ProposedPaymentMethod:row.proposed_payment_method||'',PaymentStatus:row.payment_status||'unpaid',PaidAmount:Number(row.paid_amount)||0,BalanceDue:row.balance_due===null||row.balance_due===undefined?Math.max(0,(Number(row.total)||0)-(Number(row.paid_amount)||0)):Number(row.balance_due),Notes:row.notes,Subtotal:Number(row.subtotal)||0,DeliveryFee:Number(row.delivery_fee)||0,DeliveryFeeWaived:row.delivery_fee_waived===true,DeliveryFeeBeforeWaiver:row.delivery_fee_before_waiver===null||row.delivery_fee_before_waiver===undefined?null:Number(row.delivery_fee_before_waiver)||0,Total:Number(row.total)||0,items,itemsReady:Array.isArray(row.order_items),raw:row};
 }
 function flameChickPaymentDisplay(order){
   const status=String(order?.PaymentStatus??order?.paymentStatus??"unpaid").toLowerCase();
@@ -4753,7 +4765,7 @@ async function openOrStartTable(tableId){
           showToast(t.name+' was paid or moved to a locked Production state. Nothing was changed.');
           return;
         }
-        await openRemoteDineInCheck(remote,table,existing);
+        await openRemoteDineInCheck(remote,t,existing);
         return;
       }
       const remoteStatus=String(remote.raw?.status||remote.status||'').toLowerCase();
@@ -4780,7 +4792,7 @@ async function openOrStartTable(tableId){
          window.FlameChickPosDineInOfflineQueue.isSafeCachedDineInCheck(existing)){
         showToast(t.name+' reopened from this POS cached check · changes will sync when connectivity returns.');
       }else{
-        showToast('Could not verify '+t.name+' in Production. Nothing was changed; reconnect and retry.');
+        showToast(flameChickProductionCheckErrorMessage(error,'edit'));
         return;
       }
     }
@@ -4888,7 +4900,7 @@ async function takePaymentAndCloseTable(){
         if(offlineQueue.isTemporaryNetworkFailure(error)&&offlineQueue.isSafeCachedDineInCheck(order)){
           usingCachedCheck=true;
         }else{
-          showToast('Could not verify the current Production check. Nothing was changed; reconnect and retry payment.');
+          showToast(flameChickProductionCheckErrorMessage(error,'payment'));
           return;
         }
       }
@@ -6793,7 +6805,7 @@ async function openRemoteDineInCheck(remote,table,existingLocalOrder=null){
     serverLocalOrderId:String(remote.serverLocalOrderId||remote.syncOrderId||''),
     serverLocalRevision:Number(raw.local_revision??remote.serverLocalRevision)||0,
     serverStatus:status,serverSyncContentSignature:'',
-    orderSource:'POS',fulfillmentType:'Dine-in',createdAt:raw.created_at||remote.createdAt||new Date().toISOString(),
+    orderSource:'POS',fulfillmentType:'Dine-in',createdAt:raw.placed_at||raw.created_at||remote.createdAt||new Date().toISOString(),
     updatedAt:raw.updated_at||remote.updatedAt||new Date().toISOString(),
     customerName:String(raw.customer_name||remote.customerName||'Dine-in Customer'),
     phone:String(raw.customer_phone||remote.phone||''),notes:String(raw.notes||remote.notes||''),

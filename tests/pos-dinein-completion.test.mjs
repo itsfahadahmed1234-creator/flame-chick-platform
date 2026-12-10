@@ -383,3 +383,25 @@ test("local edits made while the initial Dine-in create is in flight become an a
   assert.match(syncPass,/baseServerRevision:responseRevision/);
   assert.match(syncPass,/offlineQueue\.enqueueAppend\(latest/);
 });
+
+test("remote Dine-in refresh uses the selected table and preserves fail-closed error classification",()=>{
+  assert.match(html,/await openRemoteDineInCheck\(remote,t,existing\)/);
+  const orderRequest=sourceBetween(html,"async function flameChickOrderRequest(","function flameChickProductionCheckErrorMessage(");
+  assert.match(orderRequest,/r\.status===401\)[\s\S]*?e\.status=r\.status;e\.code=data\?\.error\?\.code\|\|'STAFF_AUTH_REQUIRED'/);
+  const messages=sourceBetween(html,"function flameChickProductionCheckErrorMessage(","async function flameChickDeliveryRequest(");
+  assert.match(messages,/status===401/);
+  assert.match(messages,/status===403/);
+  assert.match(messages,/status>=500/);
+  assert.match(html,/showToast\(flameChickProductionCheckErrorMessage\(error,'payment'\)\)/);
+});
+
+test("the original POS creation time is carried through sync as placed_at without replacing server created_at",()=>{
+  assert.match(html,/DateTime:row\.placed_at\|\|row\.created_at/);
+  assert.match(syncV3,/pos_created_at/);
+  assert.match(posPricingApi,/body\.pos_created_at/);
+  assert.match(posPricingApi,/pos_created_at:posCreatedAt/);
+  assert.match(dineInAppendMigration,/v_pos_created_at timestamptz/);
+  assert.match(dineInAppendMigration,/COALESCE\(v_pos_created_at,v_now\),v_now,v_now/);
+  assert.match(posSyncSqlTest,/placed_at FROM public\.orders[\s\S]*IS DISTINCT FROM pos_created_at/);
+  assert.match(posSyncSqlTest,/created_at FROM public\.orders[\s\S]*<=pos_created_at/);
+});

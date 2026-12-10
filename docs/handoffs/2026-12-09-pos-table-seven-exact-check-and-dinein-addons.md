@@ -199,3 +199,13 @@ The Supabase log query quota was exceeded. Do not query Supabase logs, Logs Expl
 ### Next browser review
 
 Open the review URL above and sign in using an authorised POS account. Restrict the first review to page loading, Tables visibility, saved-check reopening/read-only inspection and UI state. The review Worker shares Production backend resources; do not save amendments, collect payments, close tables, create checks or otherwise write Production records until separately authorised. Do not merge PR #61 or change live traffic until browser acceptance and explicit approval.
+
+## 2026-12-10 follow-up — Dine-in table hydration and original POS placement time
+
+- Corrected remote-revision hydration to pass the selected table object (t) into openRemoteDineInCheck; this branch previously referenced an undefined table variable.
+- Preserved HTTP 401 status/code from the Order API and added clear fail-closed messages for session, permission, missing order, revision conflict and service failures. Temporary network fallback remains limited to the existing safe cached-check predicate.
+- POS Dine-in sync carries the immutable local creation time as pos_created_at. The trusted API validates it, and the existing protected sync RPC migration uses it only for orders.placed_at on initial insert. orders.created_at and orders.updated_at remain server timestamps; later revisions/retries do not overwrite original placed_at.
+- Added POS UI, Order API and disposable SQL regression assertions for the table argument, error classification, timestamp validation and delayed-sync timestamp preservation.
+- This work is isolated to fix/pos-dinein-table-amendments-2026-12-09 / Draft PR #61. The migration remains unapplied and the Edge Function remains undeployed. No Production Supabase schema/data, live Worker traffic, main/release branch, Website, Admin or Rider was changed.
+- The review Worker continues to share Production backend resources. Do not create/amend orders, close tables or collect payment through its review URL.
+- Re-run all project-owned workflows on the follow-up head. Browser acceptance and explicit approval remain prerequisites before any Production migration, Edge Function deployment, merge or live traffic change.

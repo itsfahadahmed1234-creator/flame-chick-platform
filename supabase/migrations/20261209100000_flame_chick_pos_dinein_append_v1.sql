@@ -55,13 +55,27 @@ BEGIN
   v_new:=$new$  v_fully_paid boolean:=false; v_next_status text;
   v_amendment_mode text:='replace'; v_base_server_revision bigint;
   v_full_order_subtotal numeric(12,2); v_full_order_total numeric(12,2);
-  v_amendment_request_id uuid; v_appending boolean:=false;$new$;
+  v_amendment_request_id uuid; v_appending boolean:=false;
+  v_pos_created_at timestamptz;$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_DECLARATION_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
   v_old:=$old$  v_items:=p_payload->'items'; v_delivery:=p_payload->'delivery';$old$;
   v_new:=$new$  v_items:=p_payload->'items'; v_delivery:=p_payload->'delivery';
+  IF p_payload ? 'pos_created_at' AND pg_catalog.jsonb_typeof(p_payload->'pos_created_at') NOT IN ('string','null') THEN
+    RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_CREATED_AT_INVALID','message','The original POS order creation time is invalid.'));
+  END IF;
+  IF NULLIF(pg_catalog.btrim(p_payload->>'pos_created_at'),'') IS NOT NULL THEN
+    BEGIN
+      v_pos_created_at:=(p_payload->>'pos_created_at')::timestamptz;
+    EXCEPTION WHEN OTHERS THEN
+      RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_CREATED_AT_INVALID','message','The original POS order creation time is invalid.'));
+    END;
+    IF v_pos_created_at>v_now+interval '5 minutes' THEN
+      RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_CREATED_AT_INVALID','message','The original POS order creation time cannot be in the future.'));
+    END IF;
+  END IF;
   v_amendment_mode:=COALESCE(NULLIF(pg_catalog.lower(pg_catalog.btrim(p_payload->>'amendment_mode')),''),'replace');
   IF v_amendment_mode NOT IN ('replace','append') THEN
     RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object('code','POS_DINE_IN_APPEND_INVALID','message','The Dine-in amendment mode is invalid.'));
@@ -235,10 +249,17 @@ $new$;
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_ACK_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
+  v_old:=$old$      v_table_reference,v_table_label,v_scheduled_for,v_prepare_at,v_kitchen_timing,v_now,v_now,v_now,'staff','POS order received')$old$;
+  v_new:=$new$      v_table_reference,v_table_label,v_scheduled_for,v_prepare_at,v_kitchen_timing,COALESCE(v_pos_created_at,v_now),v_now,v_now,'staff','POS order received')$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_CREATED_AT_INSERT_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
   IF pg_catalog.strpos(v_definition,'v_appending boolean:=false')=0
      OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
      OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
-     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal')=0 THEN
+     OR pg_catalog.strpos(v_definition,'v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal')=0
+     OR pg_catalog.strpos(v_definition,'COALESCE(v_pos_created_at,v_now)')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_PATCH_NOT_COMPLETE';
   END IF;
 
@@ -258,7 +279,8 @@ BEGIN
      OR pg_catalog.strpos(v_definition,'pos_dine_in_items_added')=0
      OR pg_catalog.strpos(v_definition,'POS_DINE_IN_APPEND_CONFLICT')=0
      OR pg_catalog.strpos(v_definition,'v_full_order_subtotal IS DISTINCT FROM v_existing.subtotal+v_subtotal')=0
-     OR pg_catalog.strpos(v_definition,'v_existing_payment.received_by_user_id<>v_actor_id')>0 THEN
+     OR pg_catalog.strpos(v_definition,'v_existing_payment.received_by_user_id<>v_actor_id')>0
+     OR pg_catalog.strpos(v_definition,'COALESCE(v_pos_created_at,v_now)')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_DINEIN_APPEND_VERIFICATION_FAILED';
   END IF;
   IF NOT EXISTS (

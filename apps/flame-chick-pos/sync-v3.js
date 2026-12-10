@@ -257,10 +257,16 @@
     if (proposedPaymentMethod !== null && !['cod', 'cash', 'card', 'online'].includes(proposedPaymentMethod)) {
       throw fail('Choose COD, Cash, Card or Online as the customer\'s preferred Delivery payment method.', 'POS_DELIVERY_PAYMENT_PREFERENCE_INVALID');
     }
+    const posCreatedAtText = fulfillment_type === 'dine_in' ? String(identity.createdAt || '').trim() : '';
+    const posCreatedAtMs = posCreatedAtText ? Date.parse(posCreatedAtText) : NaN;
+    if (posCreatedAtText && !Number.isFinite(posCreatedAtMs)) {
+      throw fail('The saved POS order creation time is invalid.', 'POS_CREATED_AT_INVALID');
+    }
     const payload = {
       action: 'sync_pos_order',
       local_order_id: identity.syncOrderId,
       local_revision: identity.localRevision,
+      ...(posCreatedAtText ? { pos_created_at: new Date(posCreatedAtMs).toISOString() } : {}),
       publication_id: snapshot.publicationId,
       version_id: snapshot.versionId,
       fulfillment_type,
