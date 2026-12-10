@@ -190,6 +190,9 @@ The Supabase log query quota was exceeded. Do not query Supabase logs, Logs Expl
 - Version settings retain the existing `ASSETS` binding and `QZ_SIGNING_PRIVATE_KEY` secret binding, compatibility date `2026-11-27`, and usage model `standard`. Only the secret binding's presence/type was verified. Its value was never read, exposed, replaced or regenerated.
 - The review version uses the existing live Production Supabase backend resources. Treat the URL as code-isolated review, **not** a test database. Do not create test orders, payments, table changes or other Production data during review without separate explicit approval.
 - PR #61 remains Draft/open/unmerged and targets `release/pos-rider-delivery-optimization-2026-11-28`. GitHub `main`, the release branch, Website, Admin, Rider and hosted Supabase schema/data remain unchanged.
+
+- **Preview hostname enabled:** Cloudflare's Worker subdomain setting now reads `enabled=true` and `previews_enabled=true`. The existing primary `workers.dev` route was already enabled and remains enabled; this change only permits the version/alias preview URLs. Cloudflare documentation confirms aliased preview URLs use `<ALIAS>-<WORKER_NAME>.<SUBDOMAIN>.workers.dev`. The configured review hostname is therefore `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`. The separate live deployment routing remains 100% on version 28.
+
 - The public hostname could not be fetched from this execution environment because external DNS resolution was unavailable. Publication, preview availability, alias metadata and the unchanged live deployment were verified through Cloudflare's authenticated read-only API; browser reachability should be confirmed by opening the review URL.
 - The Supabase log-query/Logs Explorer restriction remains absolute and was respected. No Supabase logs or Log Ingestion were accessed.
 
