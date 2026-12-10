@@ -6108,3 +6108,20 @@ Detailed record: `docs/handoffs/2026-12-05-pos-product-kind-catalog-compatibilit
 ## December 10, 2026 — new-chat and latest POS Dine-in pointer
 
 Read `docs/handoffs/2026-12-10-new-chat-master-continuation.md` on `cloudflare/admin-production` for the cross-branch starting point. Current POS candidate is Draft PR #61 on `fix/pos-dinein-table-amendments-2026-12-09`, latest head `bd60cb54a0e2d099257585dd34dc64761b307a12`. The project-owned checks pass; review-only Cloudflare version upload fails on masked Actions token authentication (HTTP 400 / code 9106), so the review version is not yet available and no Production traffic changed. The exact failure and next safe steps are in `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`. The active December 10 offline Dine-in local payment/table-release requirement supersedes earlier wording in this long file. See that detailed handoff. Do not touch `main`, merge/deploy, mutate Production data or access any Supabase log surface without explicit user authorization.
+
+
+## CURRENT POS DINE-IN REVIEW BUILD — ISOLATED CLOUDFLARE VERSION 29 — 2026-12-10
+
+- The offline Dine-in work remains isolated on `fix/pos-dinein-table-amendments-2026-12-09`, Draft PR #61. It is not merged to `release/pos-rider-delivery-optimization-2026-11-28`.
+- Corrected the review-version workflow's escaped GitHub Actions expressions and shell variable references. Workflow-only commit: `32cec33f837f2cff99cd5897d40ff4571d967d87`. The fix changed only `.github/workflows/deploy-flame-chick-pos-review-version.yml`.
+- The POS-only review workflow passed its regression suite, allowlisted asset build and Wrangler dry-run, then uploaded **Worker version 29** to the existing `flamechickpos` Worker with preview alias `dinein-review`.
+- **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Version ID: `601b7644-b374-4ace-87a1-b351368fd22f`; Cloudflare metadata reports `has_preview=true`, alias `dinein-review`, source commit `32cec33f837f2cff99cd5897d40ff4571d967d87`.
+- **Live POS remains unchanged:** Cloudflare's deployment list shows the active deployment at 100% on version 28 (`955d7b9d-9cbd-4e97-8045-9062771930ef`). Version 29 was uploaded as a preview version only; no traffic deployment or percentage change was created.
+- Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` binding remain present. The signing-secret value was not read or changed. Compatibility date remains `2026-11-27`; usage model remains `standard`.
+- The review version uses the existing live Production Supabase resources; it is not an isolated test database. No test order/payment/table operation or hosted database change is allowed without separate explicit approval.
+- PR #61 remains Draft/open/unmerged. GitHub `main`, release branch, Website, Admin and Rider remain untouched. The unrelated Cloudflare build failure for the separate `flame-chick-platform` Worker is not this POS review upload.
+- External DNS resolution was unavailable in the execution environment, so the public review hostname was not browser-fetched here. Cloudflare's authenticated read-only API confirmed the successful preview version, alias and unchanged live deployment. Open the URL to confirm browser reachability.
+- Absolute Supabase log-query/Logs Explorer restriction remains in force; no Supabase logs or Log Ingestion were accessed.
+
+Detailed continuation and browser-acceptance constraints: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` (December 10 review-build section).
