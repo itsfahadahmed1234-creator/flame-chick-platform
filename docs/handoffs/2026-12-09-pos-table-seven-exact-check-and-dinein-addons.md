@@ -209,3 +209,18 @@ Open the review URL above and sign in using an authorised POS account. Restrict 
 - This work is isolated to fix/pos-dinein-table-amendments-2026-12-09 / Draft PR #61. The migration remains unapplied and the Edge Function remains undeployed. No Production Supabase schema/data, live Worker traffic, main/release branch, Website, Admin or Rider was changed.
 - The review Worker continues to share Production backend resources. Do not create/amend orders, close tables or collect payment through its review URL.
 - Re-run all project-owned workflows on the follow-up head. Browser acceptance and explicit approval remain prerequisites before any Production migration, Edge Function deployment, merge or live traffic change.
+
+
+## 2026-12-10 follow-up — approved Production backend deployment
+
+- Applied migration file `supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql` to Supabase Production project `adkrxfnawdiljhjaavnj`. Supabase recorded the migration ledger entry as version `20261210103056`, name `flame_chick_pos_dinein_append_v1`.
+- Post-apply database verification passed: append mode is installed, the `pos_dine_in_items_added` audit event is installed, initial Dine-in `placed_at` uses the validated POS creation time, and `flame_chick_sync_pos_order(jsonb)` remains owned by postgres with an empty search path and EXECUTE limited to `service_role`.
+- Deployed `flame-chick-order-api` from PR #61 head `ffac5e43b6c562d8afd16b62670e20818ed65794`. Production reports version **22**, status ACTIVE, and `verify_jwt=false` unchanged. All five deployed files (index plus the four local modules) match the branch source byte-for-byte; no new environment variables or secrets were introduced.
+- Read-only route compatibility checks confirmed the POS requests the `open_dinein` board with `source=pos` and `fulfillment_type=dine_in`, matching the Edge Function filters. Exact local-order lookup, append fields and `pos_created_at` are present in the deployed API source.
+- Four project-owned PR workflows are green on the deployed source head, including the disposable local Supabase regression suite. No production order, payment, table amendment or customer-data write was created by this deployment.
+- The Cloudflare review alias remains `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`; it remains a review-only version and no live Worker traffic was shifted. It uses the now-updated shared Production Supabase backend. Any test that saves an order, adds items, closes a table or collects payment therefore writes to Production; do not treat it as a disposable database.
+- A public HTTP/browser smoke check could not be completed from the tool runtime because external DNS resolution was unavailable. Supabase's control plane confirms function version 22 is ACTIVE. Open the review URL in the browser to confirm reachability before testing the POS screens.
+- The Supabase Logs Explorer/log-query prohibition remains in force and was respected. No Supabase log-query tool or Logs Explorer was used.
+- PR #61 remains Draft/open/unmerged on `fix/pos-dinein-table-amendments-2026-12-09`. No `main`, release branch, Cloudflare live deployment, Website, Admin or Rider changes were made.
+
+This deployment section supersedes earlier statements in this handoff that the migration was unapplied and the Order API was undeployed. The remaining acceptance step is browser verification of the review URL and POS flows; Production writes made during that test remain real Production records.
