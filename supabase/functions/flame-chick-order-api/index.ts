@@ -695,7 +695,7 @@ async function callRpc(name: "flame_chick_create_order" | "flame_chick_create_we
   return { ok: true as const, data };
 }
 
-async function readOrderBoard(board: string, limit: number, branchId: string, filters: { orderId?: string; source?: string; fulfillmentType?: string } = {}) {
+async function readOrderBoard(board: string, limit: number, branchId: string, filters: { orderId?: string; localOrderId?: string; source?: string; fulfillmentType?: string } = {}) {
   const allowedBoards: Record<string, string[]> = {
     orders: ["new", "accepted"],
     preparing: ["preparing", "ready"],
@@ -721,6 +721,12 @@ async function readOrderBoard(board: string, limit: number, branchId: string, fi
       return { ok:false as const, status:400, body:{ok:false,error:{code:"ORDER_ID_INVALID",message:"A valid order id is required."}} };
     }
     query.set("id", "eq." + filters.orderId);
+  }
+  if (filters.localOrderId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(filters.localOrderId)) {
+      return { ok:false as const, status:400, body:{ok:false,error:{code:"LOCAL_ORDER_ID_INVALID",message:"A valid POS local order ID is required."}} };
+    }
+    query.set("local_order_id", "eq." + filters.localOrderId);
   }
   if (filters.source && ["website","pos","whatsapp","phone","third_party","manual","other"].includes(filters.source)) {
     query.set("source", "eq." + filters.source);
@@ -1110,6 +1116,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     const requestedLimit = Number(url.searchParams.get("limit") ?? 50);
     const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(Math.trunc(requestedLimit), 100)) : 50;
     const orderId = (url.searchParams.get("order_id") ?? "").trim();
+    const localOrderId = (url.searchParams.get("local_order_id") ?? "").trim();
     const source = (url.searchParams.get("source") ?? "").trim().toLowerCase();
     const fulfillmentType = (url.searchParams.get("fulfillment_type") ?? "").trim().toLowerCase();
     if(board==="history"){
@@ -1122,6 +1129,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     }
     const result = await readOrderBoard(board, limit, context.branch_id, {
       ...(orderId ? {orderId} : {}),
+      ...(localOrderId ? {localOrderId} : {}),
       ...(source ? {source} : {}),
       ...(fulfillmentType ? {fulfillmentType} : {})
     });

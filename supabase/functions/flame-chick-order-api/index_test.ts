@@ -466,11 +466,23 @@ Deno.test("authenticated POS order board supports exact Table lookup and a branc
        qExact.get("branch_id")!=="eq."+branchId||qExact.get("source")!=="eq.pos"){
       throw new Error("Exact Production order lookup did not enforce server ID and staff branch scope: "+JSON.stringify({exact,query:qExact?.toString()}));
     }
+    const localOrderId="bb000000-0000-4000-8000-000000000007";
+    const byLocal=await invokeBoard("board=all&limit=1&source=pos&local_order_id="+localOrderId);
+    const qLocal=orderQueries[2];
+    if(byLocal.status!==200||byLocal.body.ok!==true||
+       qLocal.get("local_order_id")!=="eq."+localOrderId||
+       qLocal.get("branch_id")!=="eq."+branchId||qLocal.get("source")!=="eq.pos"){
+      throw new Error("Exact local POS order recovery did not enforce immutable local ID and staff branch scope: "+JSON.stringify({byLocal,query:qLocal?.toString()}));
+    }
     const invalid=await invokeBoard("board=open_dinein&limit=100&source=pos");
-    if(invalid.status!==400||invalid.body.error?.code!=="DINE_IN_BOARD_FILTER_REQUIRED"||orderQueries.length!==2){
+    if(invalid.status!==400||invalid.body.error?.code!=="DINE_IN_BOARD_FILTER_REQUIRED"||orderQueries.length!==3){
       throw new Error("Open Dine-in board accepted missing fulfilment filter: "+JSON.stringify(invalid));
     }
-    console.log("POS order board: exact Table 7 lookup and branch-scoped active Dine-in query passed.");
+    const invalidLocal=await invokeBoard("board=all&limit=1&source=pos&local_order_id=not-a-uuid");
+    if(invalidLocal.status!==400||invalidLocal.body.error?.code!=="LOCAL_ORDER_ID_INVALID"||orderQueries.length!==3){
+      throw new Error("Exact local POS recovery accepted an invalid local ID: "+JSON.stringify(invalidLocal));
+    }
+    console.log("POS order board: exact Table 7 lookup, exact local POS recovery and branch-scoped active Dine-in query passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
