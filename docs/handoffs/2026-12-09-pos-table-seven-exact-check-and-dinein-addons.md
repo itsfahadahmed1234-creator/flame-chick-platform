@@ -298,3 +298,63 @@ Open the review URL above in a new browser tab, sign in with an authorised POS a
 5. The review build shows the correct live/fallback connection state.
 
 Do not create checks, append items, take payments, close tables or otherwise write Production until separately authorised. After page loading is confirmed, the planned online → offline → reconnect table-state test can be explicitly scoped.
+
+
+## December 10, 2026 — remote Dine-in line restoration and initial-create recovery diagnostics
+
+### User-reported review failures
+
+While reviewing the version-33 POS candidate, the user reported that opening Production tables 2, 5 and 7 stopped with:
+`A saved table contains an unsupported order line. Nothing was changed.`
+Table 10 remained selectable. The Local POS Orders queue also showed a `needs_review` Dine-in order with:
+`The initial Dine-in order changed beyond append-only additions before Production confirmed it.`
+
+### Root cause and code correction — table reopening
+
+- The trusted Order API's GET `orders` projection selected `order_items` fields such as `product_id`, `product_variant_id`, `deal_id`, quantity and item snapshots, but omitted `line_kind`.
+- The Dine-in client hydrator had treated `line_kind` as mandatory. That made remote Production rows appear unsupported even though the database's `order_items_line_kind_check` constraint guarantees mutually exclusive shapes:
+  - product line: non-null product ID + variant ID, null deal ID;
+  - deal line: non-null deal ID, null product ID + variant ID.
+- Added `remoteOrderLineKind(line)` in `apps/flame-chick-pos/sync-v3.js`. If the projection omits `line_kind`, it infers the kind only from a complete valid UUID FK shape. If a discriminator is supplied, it must agree with that shape. Ambiguous, incomplete or contradictory shapes still fail closed. It does not infer a line from product/deal names, prices, labels or client-controlled fields.
+- Both Production table reconstruction (`index.html`) and exact initial-create recovery matching (`sync-v3.js`) now use the same resolver. This resolves the schema/API projection mismatch without changing or redeploying the Production Order API or database.
+
+### Root cause handling — Needs review / initial Dine-in recovery
+
+- The original recovery check compared immutable core fields with strict raw equality before retrying an initial Dine-in create after a lost response. Harmless representation differences (for example null versus empty phone, whitespace-only notes, numeric string versus number, or UUID letter casing) could be mistaken for a real non-additive edit.
+- Added `getInitialDineInCoreChanges(current, baseline)` in `dinein-offline-queue.js`. It normalizes harmless empty/whitespace formatting, numeric values and UUID case, then returns only changed field names for table ID/label, customer name, phone, notes, discount and catalog publication/version. It never returns or logs the saved customer values.
+- The former generic core-change message now reports only the differing field labels. It explicitly says the local order/additions/payment remain preserved and that this retry did not submit a replacement Production order.
+- This is still deliberately fail-closed. A real difference in customer, table, notes, discount or catalog identity is not silently accepted; do not bypass it, clear the queue row or create a replacement order. The actual field-level mismatch for the user's existing local order is not known until the updated UI reports it.
+- The existing Needs review row was not edited, deleted, cleared, force-synced or otherwise mutated by this code change. No Production order/payment was submitted by the implementation or deployment workflow.
+
+### Regression coverage and CI
+
+Functional/test commit: `fa2d40e5c33a0f2c97265a5748e198173a7e8913`.
+The four project-owned PR workflows passed on that functional head:
+- Arrival/layout: [48596982683](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982683).
+- Offline-history reconciliation: [48596982734](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982734).
+- POS session/Dine-in promotion: [48596982671](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982671).
+- Disposable local Supabase Dine-in revision/payment recovery: [48596982672](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982672).
+
+The subsequent `2088c713d33e1fa887b8c5de6425ff3b1e84ab2c` commit only clarifies the remote-kind inference code comment; it has no runtime behavior change. On that exact upload head:
+- The review-version workflow [48597382008](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48597382008) passed the complete `npm run test:cloudflare` suite, allowlisted build, Wrangler dry-run and version-only upload.
+- The POS promotion validation [48597382007](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48597382007) passed the complete POS/release suite, asset build and Wrangler dry-run.
+- The disposable local Supabase regression on the functional head passed its full migration history and Dine-in revisions/served-payment/idempotent-replay/table-release scenario. It ran in an isolated local stack without Supabase log services; it did not access hosted Production.
+
+### Latest review version — Cloudflare Worker version 35
+
+- Review URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Worker `flamechickpos`, version **35**, version ID `58b8d96a-4ba9-4960-87d5-e821b8d0829d`, preview alias `dinein-review`, `has_preview=true`.
+- Uploaded source: `2088c713d33e1fa887b8c5de6425ff3b1e84ab2c`.
+- **Live POS remains version 28 at 100% traffic** (version ID `955d7b9d-9cbd-4e97-8045-9062771930ef`). Version 35 was uploaded only; no version deployment or traffic percentage change occurred.
+- Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` bindings remain present. Compatibility date `2026-11-27` and usage model `standard` remain unchanged; private signing-secret value was not read or changed.
+- The review Worker shares Production Supabase resources. Version upload/CI created no order, item amendment, payment or table-close data. Do not create/save checks, append items, take payment or close tables while reviewing without specific authorization.
+- No Production migration, Edge Function update, API projection change, RLS/RPC change, merge, live traffic shift, main/release branch update, Website/Admin/Rider change or Supabase log query was made.
+
+### User verification sequence
+
+1. Open the existing review URL and hard-refresh (Ctrl+Shift+R) so the browser loads version 35's changed `index.html` and `sync-v3.js`.
+2. Sign in and open Tables. Verify tables 2, 5 and 7 now reconstruct from Production and display their saved product/deal lines. Table 10 should remain as before. Stop at inspection; do not save table edits.
+3. In Local POS Orders, preserve the existing needs-review row. Do not delete it, replace it, collect payment again or repeatedly retry it blindly. Its next retry may now report changed field names only; that message is the needed diagnostic. Share the exact field names, not customer values, before any reconciliation or Production write is approved.
+4. The updated core-mismatch path fails before creating a replacement order. If it reports a genuine core-field difference, keep the record in Needs review for a deliberate reconciliation; do not bypass the conflict guard.
+
+PR #61 remains Draft/open/unmerged. Browser acceptance of these two reported failures is outstanding.
