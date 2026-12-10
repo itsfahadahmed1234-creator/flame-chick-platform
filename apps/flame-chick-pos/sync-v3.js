@@ -358,10 +358,9 @@
         const groupId=String(group.component_group_id||"");
         for(const component of (Array.isArray(group.components)?group.components:[])){
           const modifiers=[];
-          for(const modifierGroup of (Array.isArray(component.modifiers)?component.modifiers:[])){
+          for(const modifierGroup of (Array.isArray(component.modifiers)?component.modifiers:[]))
             for(const modifierId of (Array.isArray(modifierGroup.modifier_ids)?modifierGroup.modifier_ids:[]))
               modifiers.push(String(modifierGroup.modifier_group_id||"")+":"+String(modifierId));
-          }
           modifiers.sort();
           localComponents.push({
             groupId,
@@ -391,8 +390,8 @@
           modifiers
         });
       }
-      const sortComponents=rows=>rows.map(row=>stableJson(row)).sort();
-      if(stableJson(sortComponents(localComponents))!==stableJson(sortComponents(remoteComponents)))return false;
+      const canonical=rows=>rows.map(row=>stableJson(row)).sort();
+      if(stableJson(canonical(localComponents))!==stableJson(canonical(remoteComponents)))return false;
     }
     return true;
   }

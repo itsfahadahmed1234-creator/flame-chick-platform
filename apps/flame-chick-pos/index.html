@@ -5466,6 +5466,115 @@ async function syncPendingUnifiedPosOrderPass(){
         error.code='POS_CATALOG_STALE';error.status=409;throw error;
       }
 
+      // Recover a first save whose server response was lost. This lookup is
+      // used only when the initial immutable create snapshot proves that a POST
+      // was already attempted; new offline drafts do not trigger extra reads.
+      if(isDineIn&&!order.serverOrderId&&order.initialDineInSyncSnapshot){
+        const recovered=await fetchServerOrderByLocalId(order.syncOrderId);
+        if(recovered){
+          let latest=await get(STORES.orders,candidate.id)||order;
+          const baseline=latest.initialDineInSyncSnapshot;
+          const raw=recovered.raw||{};
+          const baseRevision=Number(baseline?.localRevision||0);
+          const remoteRevision=Number(recovered.serverLocalRevision||0);
+          const remoteStatus=String(raw.status||recovered.status||'').toLowerCase();
+          const remotePayment=String(raw.payment_status||recovered.paymentStatus||'unpaid').toLowerCase();
+          const baselinePayload=window.FlameChickPosSyncV3.buildSyncPayload(
+            baseline,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
+          );
+          const remoteIdentityMatches=
+            String(raw.local_order_id||recovered.serverLocalOrderId||'')===String(order.syncOrderId)&&
+            String(raw.source||'').toLowerCase()==='pos'&&
+            String(raw.fulfillment_type||'').toLowerCase()==='dine_in'&&
+            String(raw.table_reference||'')===String(baseline.tableId||'')&&
+            String(raw.table_label_snapshot||'')===String(baseline.tableNumber||'')&&
+            remoteRevision===baseRevision&&
+            String(raw.catalog_publication_id||'')===String(baseline.catalogPublicationId||'')&&
+            Number(raw.catalog_version||0)===Number(baseline.catalogVersion||0)&&
+            String(raw.customer_name||'')===String(baseline.customerName||'')&&
+            String(raw.customer_phone||'')===String(baseline.phone||'')&&
+            String(raw.notes||'')===String(baseline.notes||'');
+          if(!remoteIdentityMatches||
+             !window.FlameChickPosSyncV3.serverOrderMatchesSyncPayload(baseline,baselinePayload,recovered)){
+            const error=new Error('Production has this local order identity, but its saved check differs from the original POS snapshot. No local items or payment were overwritten; Manager review is required.');
+            error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+          }
+          const activeUnpaid=['new','accepted','preparing','ready','served'].includes(remoteStatus)&&
+            remotePayment==='unpaid'&&Number(raw.paid_amount||0)===0;
+          const remoteItems=buildRemoteDineInCartItems(recovered);
+          let additions=[];
+          try{
+            additions=offlineQueue.buildDineInAppendItemsFromRemote(remoteItems,latest.items||[]);
+          }catch(error){
+            error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+          }
+          latest.serverOrderId=String(recovered.serverOrderId||recovered.OrderID||raw.id||'');
+          latest.serverOrderNumber=String(raw.order_number||recovered.OrderNumber||'');
+          latest.serverLocalOrderId=String(raw.local_order_id||recovered.serverLocalOrderId||'');
+          latest.serverLocalRevision=remoteRevision;
+          latest.serverStatus=remoteStatus;
+          latest.serverPaymentStatus=remotePayment;
+          latest.serverPaidAmount=Number(raw.paid_amount)||0;
+          latest.serverBalanceDue=Number(raw.balance_due)||0;
+          if(!latest.serverOrderId){
+            const error=new Error('The recovered local POS identity did not include a Production order ID. The local order is preserved.');
+            error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+          }
+          if(additions.length){
+            if(!activeUnpaid){
+              const error=new Error('The recovered Production check is no longer active and unpaid. Local add-ons were preserved for Manager review.');
+              error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+            }
+            latest.localRevision=remoteRevision+1;
+            latest=offlineQueue.enqueueAppend(latest,{
+              baseServerRevision:remoteRevision,
+              localRevision:remoteRevision+1,
+              requestId:crypto.randomUUID(),
+              items:additions.map(line=>({...line})),
+              fullItems:(latest.items||[]).map(line=>({...line})),
+              createdAt:new Date().toISOString()
+            });
+            latest.syncStatus='pending';
+            await persistPosOrderAndQueue(latest,true);
+          }else{
+            latest.localRevision=remoteRevision;
+            latest.serverSyncContentSignature=window.FlameChickPosSyncV3.syncPayloadContentSignature(baselinePayload);
+            if(latest.localDineInClosedPendingSync===true&&latest.pendingPayment){
+              // A previously accepted same-revision request can safely replay
+              // the exact payment UUID; the database verifies its idempotency.
+              latest.syncStatus='pending';
+              await persistPosOrderAndQueue(latest,true);
+            }else if(activeUnpaid){
+              latest.status=remoteStatus==='served'?'Served':'Open';
+              latest.paymentStatus='Unpaid';
+              latest.paidAmount=0;
+              latest.balanceDue=Number(raw.balance_due??raw.total)||Number(raw.total)||0;
+              latest.syncStatus='synced';
+              latest.checkoutPending=false;
+              await persistPosOrderAndQueue(latest,false);
+              sent++;
+              continue;
+            }else{
+              latest.status=remoteStatus==='completed'?'Completed':
+                remoteStatus==='cancelled'?'Cancelled':
+                remoteStatus==='rejected'?'Rejected':
+                remoteStatus==='returned'?'Returned':
+                remoteStatus==='served'?'Served':String(raw.status||'Open');
+              latest.paymentStatus=remotePayment==='paid'?'Paid':
+                remotePayment==='partially_paid'?'Partially Paid':'Unpaid';
+              latest.paidAmount=Number(raw.paid_amount)||0;
+              latest.balanceDue=Number(raw.balance_due)||0;
+              latest.syncStatus='synced';
+              latest.checkoutPending=false;
+              await persistPosOrderAndQueue(latest,false);
+              sent++;
+              continue;
+            }
+          }
+          order=latest;
+        }
+      }
+
       let appendRows=isDineIn?offlineQueue.normalizeAppendQueue(order):[];
       if(appendRows.length){
         // Migrate the previous single-operation field to an immutable,
@@ -5581,11 +5690,46 @@ async function syncPendingUnifiedPosOrderPass(){
         error.code='POS_DINE_IN_APPEND_CONFLICT';error.status=409;throw error;
       }
 
-      const payload=window.FlameChickPosSyncV3.buildSyncPayload(order,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions);
-      const latestBefore=await get(STORES.orders,candidate.id)||order;
-      latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
-      latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
-      await persistPosOrderAndQueue(latestBefore,true);
+      const initialCreateDineIn=isDineIn&&!order.serverOrderId;
+      let orderToSend=order;
+      if(initialCreateDineIn){
+        let baseline=order.initialDineInSyncSnapshot;
+        if(!baseline){
+          baseline={...order,items:(order.items||[]).map(line=>({...line}))};
+          delete baseline.initialDineInSyncSnapshot;
+          delete baseline.pendingDineInAppend;
+          delete baseline.pendingDineInAppends;
+          delete baseline.pendingPayment;
+        }
+        let offlineAdditions=[];
+        try{offlineAdditions=buildDineInAppendItems(baseline.items||[],order.items||[]);}
+        catch(error){error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;}
+        const sameCore=String(order.tableId||'')===String(baseline.tableId||'')&&
+          String(order.tableNumber||'')===String(baseline.tableNumber||'')&&
+          String(order.customerName||'')===String(baseline.customerName||'')&&
+          String(order.phone||'')===String(baseline.phone||'')&&
+          String(order.notes||'')===String(baseline.notes||'')&&
+          Number(order.discount||0)===Number(baseline.discount||0);
+        if(!sameCore){
+          const error=new Error('The initial Dine-in order changed beyond append-only additions before Production confirmed it. Local data is preserved for Manager review.');
+          error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+        }
+        orderToSend={...baseline,items:(baseline.items||[]).map(line=>({...line}))};
+        if(!offlineAdditions.length&&order.localDineInClosedPendingSync===true&&order.pendingPayment){
+          orderToSend.pendingPayment=order.pendingPayment;
+        }
+        const latestBefore=await get(STORES.orders,candidate.id)||order;
+        latestBefore.initialDineInSyncSnapshot=baseline;
+        latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
+        latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
+        await persistPosOrderAndQueue(latestBefore,true);
+      }else{
+        const latestBefore=await get(STORES.orders,candidate.id)||order;
+        latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
+        latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
+        await persistPosOrderAndQueue(latestBefore,true);
+      }
+      const payload=window.FlameChickPosSyncV3.buildSyncPayload(orderToSend,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions);
       if($('syncText'))$('syncText').textContent='Syncing '+(index+1)+' / '+candidates.length+' · '+String(order.fulfillmentType||'POS');
       const response=await flameChickOrderRequest('POST',null,payload);
       if(!window.FlameChickPosSyncV3.acknowledgementMatches(payload,response)){
@@ -5593,6 +5737,50 @@ async function syncPendingUnifiedPosOrderPass(){
         error.code='POS_SYNC_ACK_MISMATCH';error.status=503;throw error;
       }
       let latest=await get(STORES.orders,candidate.id)||order;
+      if(initialCreateDineIn){
+        const responseRevision=Number(response.local_revision);
+        const latestRevision=Number(latest.localRevision||1);
+        if(latestRevision!==responseRevision){
+          let additions=[];
+          try{additions=buildDineInAppendItems(orderToSend.items||[],latest.items||[]);}
+          catch(error){error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;}
+          const sameCore=String(latest.tableId||'')===String(orderToSend.tableId||'')&&
+            String(latest.tableNumber||'')===String(orderToSend.tableNumber||'')&&
+            String(latest.customerName||'')===String(orderToSend.customerName||'')&&
+            String(latest.phone||'')===String(orderToSend.phone||'')&&
+            String(latest.notes||'')===String(orderToSend.notes||'')&&
+            Number(latest.discount||0)===Number(orderToSend.discount||0)&&
+            String(latest.catalogPublicationId||'')===String(orderToSend.catalogPublicationId||'')&&
+            Number(latest.catalogVersion||0)===Number(orderToSend.catalogVersion||0);
+          if(!sameCore||!additions.length||
+             !['new','accepted','preparing','ready','served'].includes(String(response.status||'').toLowerCase())||
+             String(response.payment_status||'unpaid').toLowerCase()!=='unpaid'||Number(response.paid_amount||0)>0){
+            const error=new Error('The initial Production save completed while this local Dine-in table also changed. The local changes are preserved for Manager review.');
+            error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+          }
+          latest.serverOrderId=String(response.order_id);
+          latest.serverOrderNumber=String(response.order_number||'');
+          latest.serverLocalOrderId=String(response.local_order_id||'');
+          latest.serverLocalRevision=responseRevision;
+          latest.serverStatus=String(response.status||'').toLowerCase();
+          latest.serverPaymentStatus='unpaid';latest.serverPaidAmount=0;
+          latest.serverBalanceDue=Number(response.balance_due)||Number(response.total)||0;
+          latest.localRevision=responseRevision+1;
+          latest=offlineQueue.enqueueAppend(latest,{
+            baseServerRevision:responseRevision,
+            localRevision:responseRevision+1,
+            requestId:crypto.randomUUID(),
+            items:additions.map(line=>({...line})),
+            fullItems:(latest.items||[]).map(line=>({...line})),
+            createdAt:new Date().toISOString()
+          });
+          latest.serverSyncContentSignature=window.FlameChickPosSyncV3.syncPayloadContentSignature(payload);
+          latest.syncStatus='pending';latest.checkoutPending=false;
+          await persistPosOrderAndQueue(latest,true);
+          sent++;
+          continue;
+        }
+      }
       latest=applyServerState(latest,response);
       latest.serverSyncContentSignature=window.FlameChickPosSyncV3.syncPayloadContentSignature(payload);
       let paymentAcknowledged=false;
@@ -6654,6 +6842,23 @@ async function fetchServerOrderById(serverOrderId){
   });
   const rows=(Array.isArray(response.data)?response.data:[]);
   const row=rows.find(item=>String(item?.id||'')===id)||null;
+  return row?normalizeHistoryOrder(flameChickNormalizeOrder(row)):null;
+}
+
+async function fetchServerOrderByLocalId(syncOrderId){
+  const id=String(syncOrderId||'').trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)){
+    throw new Error('The local POS order recovery identifier is invalid. Keep the order queued and retry.');
+  }
+  if(!FLAME_CHICK_ORDER_API_READY||!flameChickStaffSession?.access_token||!navigator.onLine){
+    throw new Error('Connect to Production and sign in before recovering this local Dine-in order.');
+  }
+  const response=await flameChickOrderRequest('GET',{
+    board:'all',limit:'1',source:'pos',local_order_id:id
+  });
+  const rows=Array.isArray(response.data)?response.data:[];
+  const row=rows.find(item=>String(item?.localOrderId||item?.LocalOrderID||item?.local_order_id||'')===id&&
+    String(item?.OrderSource||item?.source||'').toLowerCase()==='pos')||null;
   return row?normalizeHistoryOrder(flameChickNormalizeOrder(row)):null;
 }
 

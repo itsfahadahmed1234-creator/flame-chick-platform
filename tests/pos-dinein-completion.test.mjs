@@ -309,14 +309,7 @@ test("offline payment confirmation and receipt text remain scoped to Dine-in and
 });
 
 
-test("recovered initial Dine-in payload comparison supports normal products and complete deal component selections",()=>{
-  const syncSource=readFileSync("apps/flame-chick-pos/sync-v3.js","utf8");
-  assert.match(syncSource,/local\.kind==="deal"&&remote\.line_kind==="deal"/);
-  assert.match(syncSource,/itemSnapshot\.dealVariantId/);
-  assert.match(syncSource,/snapshot\.componentOptionId/);
-  assert.match(syncSource,/component\.order_item_modifiers/);
-  assert.match(syncSource,/function serverOrderMatchesSyncPayload/);
-});
+
 
 
 test("recovered Production checks identify existing product and deal lines independent of local or server row keys",()=>{
@@ -355,4 +348,31 @@ test("local edits made while initial Dine-in create is in flight become one appe
   assert.match(syncPass,/latest\.localRevision=responseRevision\+1/);
   assert.match(syncPass,/baseServerRevision:responseRevision/);
   assert.match(syncPass,/latest=offlineQueue\.enqueueAppend\(latest/);
+});
+
+
+test("recovered initial Dine-in payload comparison supports normal products and full deal component selections",()=>{
+  const syncSource=readFileSync("apps/flame-chick-pos/sync-v3.js","utf8");
+  assert.match(syncSource,/local\.kind!=="deal"\|\|remote\.line_kind!=="deal"/);
+  assert.match(syncSource,/itemSnapshot\.dealVariantId/);
+  assert.match(syncSource,/snapshot\.componentOptionId/);
+  assert.match(syncSource,/component\.order_item_modifiers/);
+  assert.match(syncSource,/function serverOrderMatchesSyncPayload/);
+});
+
+test("initial Dine-in create response loss recovers only when the original snapshot exists and uses exact local UUID",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(html,/async function fetchServerOrderByLocalId\(syncOrderId\)/);
+  assert.match(syncPass,/if\(isDineIn&&!order\.serverOrderId&&order\.initialDineInSyncSnapshot\)/);
+  assert.match(syncPass,/serverOrderMatchesSyncPayload\(baseline,baselinePayload,recovered\)/);
+  assert.match(syncPass,/buildDineInAppendItemsFromRemote\(remoteItems,latest\.items\|\|\[\]\)/);
+  assert.match(syncPass,/POS_DINE_IN_RECOVERY_CONFLICT/);
+});
+
+test("local edits made while the initial Dine-in create is in flight become an append at acknowledged revision",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(syncPass,/const initialCreateDineIn=isDineIn&&!order\.serverOrderId/);
+  assert.match(syncPass,/latestRevision!==responseRevision/);
+  assert.match(syncPass,/baseServerRevision:responseRevision/);
+  assert.match(syncPass,/offlineQueue\.enqueueAppend\(latest/);
 });
