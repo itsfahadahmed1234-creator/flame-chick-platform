@@ -158,3 +158,25 @@ The newest POS work is still isolated to PR #61; do not rebuild or change anothe
 6. Keep PR #61 Draft/unmerged until the user accepts browser behavior and explicitly approves merge/release.
 
 This section supersedes the earlier PR #61 branch-head and "next POS step is read-only review of version 29" pointers above. Version 29 is an older code snapshot, not the updated reliability candidate.
+
+
+## 8. POS review version 33 — latest fixes published for browser review (2026-12-10)
+
+This section supersedes the earlier pointer that version 29 was the current review build.
+
+- Latest published POS application source commit: `af82114ac3be5ba4a7b70725298f9810851c05b9`.
+- Draft PR #61 remains on `fix/pos-dinein-table-amendments-2026-12-09`, targeting `release/pos-rider-delivery-optimization-2026-11-28`; after subsequent handoff-only commits, current branch head is `6564c8f0695f77946b75970f654a88b7f2a6dfe6`. PR remains open, Draft and unmerged.
+- Cloudflare Worker `flamechickpos` version **33**, ID `9d6e779b-bc9a-419b-88e2-99089520c890`, preview alias `dinein-review`.
+- **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Successful version-only upload workflow: [48582989916](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48582989916). Full POS regression suite, allowlisted build, Wrangler dry-run and version upload passed. All four PR validation workflows passed on the exact uploaded source commit: promotion [48583006139](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006139), arrival/layout [48583006262](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006262), offline-history [48583006020](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006020), local Supabase Dine-in recovery [48583006051](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48583006051).
+- Cloudflare metadata confirms version 33 has preview enabled and the `dinein-review` alias. Latest production deployment remains version **28 at 100% traffic**; version 33 was uploaded only and was not promoted/deployed to production.
+- Existing assets and QZ secret binding remain present; the secret value was not read/changed. Compatibility date remains `2026-11-27`, usage model `standard`.
+- **Reachability is not yet independently confirmed:** direct unauthenticated GET from the execution runtime returned HTTP 403; the external web fetcher could not open the hostname; the previous chat's browser session was unavailable to read. The user must open the review link in their browser to confirm the page loads. Do not claim browser rendering was verified.
+- This preview uses the existing live Production Supabase resources. Do not create or save checks, append items, collect payments or close tables until the user authorizes a specific Production test. Upload itself created no Production orders/payments.
+- No merge, production traffic change, new Supabase migration/Edge Function deployment, Production data write, Website/Admin/Rider change, `main` change or QZ secret edit was made. Supabase Logs Explorer/log query was not accessed.
+
+### User browser review steps
+
+Open the review link and sign in with an authorised POS account. First review page load, Tables visibility and saved checks read-only. Check that occupied checks remain visible offline and old-empty tables are unverified/disabled. Operational offline/reconnect/payment tests require separate explicit authorization because any saved operation reaches Production.
+
+Detailed build and acceptance record: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` on the POS work branch; latest subsection is **Cloudflare review version 33 published for the latest POS fixes**.
