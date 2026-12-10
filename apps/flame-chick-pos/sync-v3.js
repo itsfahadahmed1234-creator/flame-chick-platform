@@ -315,9 +315,10 @@
   function orderContentSignature(order,snapshot,branchId,dependencies) {
     return syncPayloadContentSignature(buildSyncPayload(order,snapshot,branchId,dependencies));
   }
-  // The Order API projection can omit line_kind. The database CHECK constraint
-  // enforces mutually exclusive product/deal FK shapes; infer only from a
-  // complete valid shape and reject any supplied discriminator that disagrees.
+  // The current Order API select projection omits line_kind. The database
+  // CHECK constraint enforces mutually exclusive product/deal FK shapes; infer
+  // only from a complete valid shape and reject any supplied type that disagrees.
+  // Never guess a kind from a title, price, snapshot label or client-supplied value.
   function remoteOrderLineKind(line) {
     if (!isRecord(line)) return null;
     const explicit = String(line.line_kind || '').trim().toLowerCase();
