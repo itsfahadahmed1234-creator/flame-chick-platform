@@ -266,3 +266,22 @@ The user approved the additive delivery-area archive migration. It was applied s
 - Next release steps require separate approval: deploy the existing Order API with the archive filter, then approve merging/releasing PR #60 and deploying Admin Pages. Only after both are live should archive/restore acceptance be performed using an explicitly approved test plan.
 - Supabase project health after DDL still reports the existing leaked-password-protection warning and informational RLS/no-policy and unindexed-FK findings. Do not change unrelated Auth/RLS/index configuration as part of this feature.
 - Never access Supabase Logs or log query interfaces. Do not modify `main`, POS or Rider.
+
+
+---
+
+## December 10, 2026 — authoritative current handoff pointer and delivered archive correction
+
+Read `docs/handoffs/2026-12-10-new-chat-master-continuation.md` first when a new chat needs the cross-branch current state (POS Dine-in PR #61, Website V2/V3 source divergence, Staff Management and Admin release).
+
+**Correction to the older delivery-area archive checkpoint below:** the lines saying PR #60 remains Draft/unmerged, Order API v20, Admin Pages not deployed and acceptance pending were a pre-release snapshot. They are superseded and must not be followed.
+
+- PR #60 is merged into `cloudflare/admin-production` at `e05f2c03ec9092352c811795dfe56a911082cab9`.
+- Production schema migration `flame_chick_delivery_area_archive_v1` is applied, ledger version `20261209104705`.
+- Existing `flame-chick-order-api` is ACTIVE at version 21 with the archived-area filter.
+- Existing Cloudflare Pages project `flamechickadmin` deployed production commit `e05f2c03...` as deployment `0962ef81-6e3a-486d-a695-420cc29e42cd`, canonical site https://flamechickadmin.pages.dev.
+- The user explicitly tested the live deactivation, deletion/archive and restore controls and confirmed all three work properly. Do not repeat these actions just for verification.
+- Preserve archived delivery-area rows and historical order links. Archive/restore is reversible; restore does not silently reactivate.
+- Full release/acceptance evidence remains in `docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`.
+
+No Admin app or Production change was performed as part of this documentation correction.
