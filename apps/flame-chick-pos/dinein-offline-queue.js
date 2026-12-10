@@ -161,6 +161,7 @@
     const requestId = String(pending?.requestId || '');
     const expectedMethod = String(pending?.method || '').trim().toLowerCase();
     const requestMethod = String(request?.payment_method || '').trim().toLowerCase();
+    const actualMethod = String(response?.payment_method_summary || response?.payment_method || '').trim().toLowerCase();
     const amount = Number(pending?.amount);
     if (!order?.localDineInClosedPendingSync || !pending || !request ||
         !UUID_RE.test(requestId) || String(request.request_id || '') !== requestId ||

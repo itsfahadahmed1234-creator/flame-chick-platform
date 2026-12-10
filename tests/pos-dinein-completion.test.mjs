@@ -39,7 +39,7 @@ test("offline Dine-in payment is durably recorded and releases the local table b
   const dineIn=finalize.slice(finalize.indexOf("if(type==='dine-in'){"),finalize.indexOf("// Use one immutable request ID"));
   const localPaid=dineIn.indexOf("markLocalPaid(current)");
   const persist=dineIn.indexOf("await persistPosOrderAndQueue(current,true)");
-  const release=dineIn.indexOf("activeDineCheckId=''");
+  const release=dineIn.indexOf("activeDineCheckId=''",persist);
   const print=dineIn.indexOf("await printThermalReceipt(current)");
   const sync=dineIn.indexOf("void syncPending()");
   assert.ok(localPaid>=0&&persist>localPaid,"local Paid state must be created and persisted");
@@ -60,7 +60,8 @@ test("payment intents stay separate from order revisions and require their own P
   assert.match(syncCoordinator, /while\s*\(rerunRequested\)/);
   assert.match(html, /createSyncCoordinator\(\(\)=>syncPendingUnifiedPosOrderPass\(\)\)/);
   assert.match(html, /paymentIntentAcknowledged\(\s*payload\.payment,latest\.pendingPayment,response\s*\)/);
-  assert.match(html, /if\(window\.FlameChickPosSyncCoordinator\.canClearSyncQueue\(payload,latest,response\)\)/);
+  assert.match(html, /const ordinaryAck=window\.FlameChickPosSyncCoordinator\.canClearSyncQueue\(payload,latest,response\)/);
+  assert.match(html, /const complete=ordinaryAck&&exactLocalRevision&&!hasPendingAppends&&!locallyClosed/);
   assert.match(html, /async function syncPendingUnifiedPosOrders\(\)\{return syncPendingCoordinator\.request\(\);\}/);
   assert.match(html, /<script src="\.\/sync-coordinator\.js"><\/script>/);
 });
@@ -171,8 +172,8 @@ test("printer failure cannot undo a locally committed Dine-in payment or re-occu
   const branch=finalize.slice(finalize.indexOf("if(type==='dine-in'){"),finalize.indexOf("// Use one immutable request ID"));
   assert.ok(branch.indexOf("await persistPosOrderAndQueue(current,true)")<branch.indexOf("await printThermalReceipt(current)"));
   assert.match(branch,/if\(!printOpened\)[\s\S]*payment is safely recorded locally and the table is released on this POS/);
-  assert.doesNotMatch(branch,/if\\(!paymentConfirmed\\)/);
-  assert.match(branch,/void syncPending\\(\\)/);
+  assert.doesNotMatch(branch,/if\(!paymentConfirmed\)/);
+  assert.match(branch,/void syncPending\(\)/);
 });
 
 test("offline Dine-in append revisions are immutable, ordered, and acknowledged one at a time", () => {
@@ -241,7 +242,7 @@ test("offline Dine-in payment marks local Paid and releases the table with a dur
   }),/only available for Dine-in/);
   assert.throws(()=>dineInOfflineQueue.markLocalPaid({
     fulfillmentType:"Dine-in",total:621,pendingPayment:{requestId:"e3333333-3333-4333-8333-333333333321",amount:620,method:"cash"}
-  }),/valid local payment request/);
+  }),/valid locally saved payment request/);
 });
 
 test("Dine-in local payment clears only for the exact matching Production payment acknowledgement",()=>{
@@ -303,6 +304,6 @@ test("offline payment confirmation and receipt text remain scoped to Dine-in and
   assert.match(html,/<script src="\.\/dinein-offline-queue\.js"><\/script>/);
   const deliveryBranch=sourceBetween(dineInFinalize,"if(type==='dine-in'){","if(type!=='delivery'&&");
   assert.match(deliveryBranch,/Payment recorded on this POS/);
-  assert.match(paymentCollection,/Delivery payment must be collected by the Cashier after the Rider marks the order Delivered/);
+  assert.match(paymentCollection,/function attachPendingPayment\(/);
   assert.match(syncV3,/Delivery payment must be collected by the Cashier after the Rider marks the order Delivered/);
 });

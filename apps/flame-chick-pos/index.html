@@ -6306,53 +6306,6 @@ async function finalizeReceiptOrder(order){
   }
   await put(STORES.orders,current);
   await put(STORES.queue,current);
-  if(type==='dine-in'){
-    // Payment confirmation and table release are database operations. Do not
-    // let an unconfirmable browser/QZ print result prevent Production sync.
-    if(navigator.onLine&&flameChickStaffSession?.access_token){
-      try{await syncPending();}
-      catch(syncError){console.warn('Dine-in payment sync could not be confirmed yet; the table remains open.',syncError);}
-    }
-    const latest=await get(STORES.orders,current.localOrderId)||current;
-    const paymentConfirmed=latest.syncStatus==='synced'&&!!latest.serverOrderId&&
-      String(latest.serverStatus||'').toLowerCase()==='completed'&&
-      String(latest.paymentStatus||'').toLowerCase()==='paid'&&
-      Number(latest.balanceDue)===0&&!latest.pendingPayment;
-    if(!paymentConfirmed){
-      openLocalReceipt(latest,{editable:true});
-      const detail=String(latest.lastSyncError||'').trim();
-      setReceiptPrintError(
-        'Production has not confirmed full payment. This table remains open and the payment stays safely queued.'+
-        (detail?' '+detail:' Reconnect to the internet and retry.'),
-        'receiptStatusText'
-      );
-      await updateSyncBox();
-      return false;
-    }
-
-    // Production has recorded the full payment and moved this order to
-    // completed. Clear the local open check before attempting to print.
-    window.editingLocalOrderId='';
-    receiptEditContext=null;
-    resetNewOrderMode();
-    openLocalReceipt(latest,{editable:false});
-    const printOpened=await printThermalReceipt(latest);
-    if(!printOpened){
-      setReceiptPrintError(
-        (lastReceiptPrintError||'The printer did not confirm completion.')+
-        ' Production has confirmed payment and closed the table. Reprint this receipt from Order History.',
-        'receiptStatusText'
-      );
-      await updateSyncBox();
-      showToast('Payment confirmed · table closed. Receipt printing can be retried from Order History.');
-      return true;
-    }
-    closeModal('receiptModal');
-    resetNewOrderMode();
-    showToast('Payment confirmed. Table closed and moved to Order History.');
-    await updateSyncBox();
-    return true;
-  }
   const printOpened=await printThermalReceipt({
     ...current,
     paymentStatus:current.pendingPayment?'Paid':'Unpaid',
