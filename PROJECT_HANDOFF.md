@@ -6126,3 +6126,8 @@ Read `docs/handoffs/2026-12-10-new-chat-master-continuation.md` on `cloudflare/a
 - Absolute Supabase log-query/Logs Explorer restriction remains in force; no Supabase logs or Log Ingestion were accessed.
 
 Detailed continuation and browser-acceptance constraints: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` (December 10 review-build section).
+
+
+## 2026-12-10 — POS Dine-in backend rollout status
+
+The Dine-in backend deployment requested for browser testing is complete on Supabase Production project `adkrxfnawdiljhjaavnj`: migration `flame_chick_pos_dinein_append_v1` is recorded as migration version `20261210103056`, and Edge Function `flame-chick-order-api` is ACTIVE at version 22 (`verify_jwt=false` preserved). The five deployed function files match Draft PR #61 branch head `ffac5e43b6c562d8afd16b62670e20818ed65794`. Database verification confirms append/audit behavior, original Dine-in placed time, and the service-role-only RPC privilege boundary. All four project-owned PR validation workflows passed. PR #61 remains Draft/open/unmerged. Review POS URL: `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`; preview only, no live traffic change. It shares Production Supabase, so saved test orders/amendments/payments are Production writes. No test order/payment was created by deployment. No Supabase logs were queried. External HTTP reachability could not be smoke-tested from the runtime because DNS resolution was unavailable. See `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` for full details. This supersedes earlier wording that the backend migration and function were still pending.
