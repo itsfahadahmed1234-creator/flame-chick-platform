@@ -5461,6 +5461,22 @@ async function syncPendingUnifiedPosOrderPass(){
   const byId=new Map();
   for(const row of orders)if(row?.localOrderId)byId.set(String(row.localOrderId),row);
   for(const row of queueRows)if(row?.localOrderId&&!byId.has(String(row.localOrderId)))byId.set(String(row.localOrderId),row);
+  // Previous POS builds incorrectly classified an expired staff session as a
+  // permanent Needs review. Requeue only that exact API message; never clear
+  // an unknown error, permission denial, catalog mismatch or revision conflict.
+  const expiredSessionMessage='Sign in with a Flame Chick staff account to synchronize POS orders.';
+  for(const [id,row] of byId){
+    if(row.orderSource==='POS'&&row.syncStatus==='needs_review'&&
+       String(row.lastSyncError||'').trim()===expiredSessionMessage&&
+       queueRows.some(queued=>String(queued.localOrderId||'')===id)){
+      row.syncStatus='failed';
+      row.syncAttempts=0;
+      row.nextSyncAt=0;
+      row.lastSyncError='Previous staff-session expiry will be retried after the current session is verified.';
+      await persistPosOrderAndQueue(row,true);
+      byId.set(id,row);
+    }
+  }
   const candidates=[];
   const queuedIds=new Set(queueRows.map(row=>String(row.localOrderId||'')));
   for(const [id,row] of byId){
