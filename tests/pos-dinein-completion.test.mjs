@@ -344,7 +344,7 @@ test("initial Dine-in create response loss recovers by exact local UUID and neve
 test("local edits made while initial Dine-in create is in flight become one append against the acknowledged server revision",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(syncPass,/if\(initialCreateDineIn\)/);
-  assert.match(syncPass,/buildDineInAppendItems\(submittedItems,latestItems\)/);
+  assert.match(syncPass,/buildDineInAppendItems\(orderToSend\.items\|\|\[\],latest\.items\|\|\[\]\)/);
   assert.match(syncPass,/latest\.localRevision=responseRevision\+1/);
   assert.match(syncPass,/baseServerRevision:responseRevision/);
   assert.match(syncPass,/latest=offlineQueue\.enqueueAppend\(latest/);

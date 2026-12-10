@@ -5787,7 +5787,7 @@ async function syncPendingUnifiedPosOrderPass(){
       if(isDineIn&&latest.localDineInClosedPendingSync===true&&payload.payment){
         const localPaymentAck=offlineQueue.acknowledgeLocalPayment(latest,{
           ...response,payment_method_summary:payload.payment.payment_method||''
-        });
+        },payload.payment);
         if(localPaymentAck){
           latest=localPaymentAck;
           latest.serverPaymentStatus='paid';
