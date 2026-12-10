@@ -435,7 +435,8 @@ test("initial Dine-in core comparison ignores harmless formatting and exposes ch
 
 test("recovered initial Dine-in payload comparison supports normal products and full deal component selections",()=>{
   const syncSource=readFileSync("apps/flame-chick-pos/sync-v3.js","utf8");
-  assert.match(syncSource,/local\.kind!=="deal"\|\|remote\.line_kind!=="deal"/);
+  assert.match(syncSource,/const remoteKind = remoteOrderLineKind\(remote\)/);
+  assert.match(syncSource,/local\.kind!=="deal"\|\|remoteKind!=="deal"/);
   assert.match(syncSource,/itemSnapshot\.dealVariantId/);
   assert.match(syncSource,/snapshot\.componentOptionId/);
   assert.match(syncSource,/component\.order_item_modifiers/);
