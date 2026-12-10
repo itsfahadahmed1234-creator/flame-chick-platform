@@ -13,25 +13,30 @@ The most recent operational work is the POS Dine-in offline payment / table amen
 
 - Draft PR [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61), title: **POS: fix exact Dine-in check verification and add append-only table items**.
 - Work branch: `fix/pos-dinein-table-amendments-2026-12-09`.
-- Latest verified branch head: `bd60cb54a0e2d099257585dd34dc64761b307a12` (2026-12-10).
+- Latest verified branch head: `7ab758e8e3eef6054ecd3b54cd9f4ee31fb9b502` (2026-12-10; latest commit is a documentation correction).
 - Target: `release/pos-rider-delivery-optimization-2026-11-28`.
 - PR is **open, Draft, unmerged**. Do not merge or promote without the user's explicit approval.
 - Detailed implementation, offline queue semantics, full acceptance checklist and test evidence: [`docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/fix/pos-dinein-table-amendments-2026-12-09/docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md).
 
-### POS review build — current blocker
+### POS review build — version 29 published for read-only browser review
 
-A review-only Cloudflare Worker version workflow was added for this branch. On latest commit `bd60cb5`:
+The review-only upload is now successful. The first attempt failed authentication, but this was corrected in a workflow-only commit. Do not treat the earlier token failure as still blocking.
 
-- The four project-owned PR checks passed: local Supabase Dine-in recovery run `48487531694`; session/Dine-in promotion run `48487531713`; arrival/layout run `48487531824`; offline-history run `48487531667`.
-- Push promotion run `48487523973` passed.
-- Review-version upload run `48487523999` failed only at the final Cloudflare upload step. Regression suite, public asset build and Wrangler `--dry-run` all passed first.
-- The masked GitHub Actions secret `CLOUDFLARE_API_TOKEN` was rejected by Cloudflare during Wrangler token verification: HTTP 400, code 9106. The secret value was not read, revealed, changed or replaced.
-- Cloudflare's PR bot reports the separate `flame-chick-platform` Worker build as **Failed / Not deployed** for commit `bd60cb5`; its configured `npx wrangler preview` command has no `previews` block. No preview artifact or URL was produced by that check.
-- The candidate review URL intended by the workflow is `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`. The exact origin has been added to the candidate Order API CORS allow-list; there is no wildcard workers.dev allow-list. **The review Worker version was not uploaded, so do not tell the user this URL is ready.**
-- Next deployment step, after user approval: restore a valid, appropriately scoped Cloudflare Actions token in the repository secret (never paste it into chat or source), rerun the review-version workflow, and confirm Cloudflare reports a version-only review upload with no traffic percentage change. The review version binds to existing Production Supabase resources; avoid creating test orders/payments unless the user expressly authorizes a controlled test.
-- Do not try to fix the separate `flame-chick-platform` preview integration by adding `previews: {}` without a separate resource/binding-isolation review.
+- The four project-owned PR workflows passed on PR head `bd60cb54a0e2d099257585dd34dc64761b307a12`: local Supabase Dine-in recovery run `48487531694`; POS session/Dine-in promotion run `48487531713`; arrival/layout run `48487531824`; offline-history run `48487531667`. The push promotion run `48487523973` also passed.
+- The first review upload attempt `48487523999` failed at Cloudflare token verification (HTTP 400, code 9106). This was corrected in workflow-only commit `32cec33f837f2cff99cd5897d40ff4571d967d87`; only `.github/workflows/deploy-flame-chick-pos-review-version.yml` changed for that fix. No token value was exposed.
+- Successful review upload run: [`48497782056`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48497782056). All steps passed, including complete POS regression suite, public asset build, Wrangler dry-run and the version-only upload.
+- **Review URL:** [https://dinein-review-flamechickpos.itsfahmed1234.workers.dev](https://dinein-review-flamechickpos.itsfahmed1234.workers.dev).
+- Cloudflare version: **29**, ID `601b7644-b374-4ace-87a1-b351368fd22f`, created `2026-12-10T07:41:46.829429Z`, `has_preview=true`, alias `dinein-review`.
+- **Production traffic was not changed:** live POS deployment remains 100% on version 28, ID `955d7b9d-9cbd-4e97-8045-9062771930ef`. No version 29 deployment or traffic-percentage change was made.
+- Existing `ASSETS` and `QZ_SIGNING_PRIVATE_KEY` binding presence, compatibility date `2026-11-27`, and `standard` usage model were retained. The QZ signing secret value was never read, exposed, changed, replaced or regenerated.
+- The review version connects to the existing **Production Supabase resources**. It is code-isolated review, not a test database. Until the user explicitly authorizes a controlled operational test, limit review to page loading, Tables visibility, saved-check inspection/reopening and UI state. Do not save item changes, take payment, close tables, create checks or otherwise write Production data.
+- Public DNS/browser reachability of the preview URL could not be verified from the execution environment because external DNS resolution was unavailable. Cloudflare's authenticated API confirms the uploaded preview version and alias. The user should open the URL to verify browser reachability.
+- A separate Cloudflare Workers Builds check for the `flame-chick-platform` Worker still fails because its configured `npx wrangler preview` invocation has no `previews` block. This produced no preview artifact or deployment and is **not** the successful POS review-version upload. Do not add a previews block without a separate resource/binding-isolation review.
+- PR #61 remains **open, Draft and unmerged**. Do not merge or change live traffic before user browser review and explicit approval.
 
-There is a version-number discrepancy in historical POS notes: an earlier 2026-12-08 root entry says Worker v25, while the latest owner-provided state carried into PR #61 says Worker v28 at 100% after PR #58. Treat v28 as the latest reported state, but **read the current Cloudflare deployment metadata before any production action**. Do not assume the old v25 note is current or deploy over the live Worker.
+### Next POS step
+
+Open the review URL using an authorized POS account and perform read-only review first: confirm the page loads, Tables view appears, and a saved existing check can be inspected/reopened without writing. Because it shares Production backend resources, do not create orders, append items, collect payments or close tables until the user explicitly authorizes that operational test. Browser acceptance remains outstanding; no production release is authorized by the review upload.
 
 ### Current Dine-in behavior requirement (important)
 
@@ -120,7 +125,7 @@ At the 2026-12-10 repository check, the API also listed open PRs #40, #22, #17 a
 ## 6. Safest next-chat starting sequence
 
 1. Read this cross-branch handoff.
-2. For POS work, read the full December 9/10 Dine-in handoff and inspect PR #61's exact latest head, checks and Cloudflare upload failure. Fix only the authenticated upload path; then make a review version available without shifting production traffic and let the user perform the real browser acceptance.
+2. For POS work, open the published version-29 review URL and perform read-only browser acceptance. Read the full December 9/10 Dine-in handoff first. Do not create or mutate Production orders/payments/tables until separately authorized; keep PR #61 Draft/unmerged until review and explicit approval.
 3. For Website work, use `work/website-reliability-phase1-review` as the V3 source of truth and plan a separate reviewed reconciliation for default `main`, which still uses V2.
 4. Treat Admin delivery-area archive as released and user-accepted. Do not repeat its tests or change Production areas unless the user requests another change.
 5. Before any production POS deployment, verify the actual current Worker version/traffic, reconcile the deployed Order API bundle against source, recheck checks, and get explicit approval.
