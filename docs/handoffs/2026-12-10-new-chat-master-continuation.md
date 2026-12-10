@@ -180,3 +180,27 @@ This section supersedes the earlier pointer that version 29 was the current revi
 Open the review link and sign in with an authorised POS account. First review page load, Tables visibility and saved checks read-only. Check that occupied checks remain visible offline and old-empty tables are unverified/disabled. Operational offline/reconnect/payment tests require separate explicit authorization because any saved operation reaches Production.
 
 Detailed build and acceptance record: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` on the POS work branch; latest subsection is **Cloudflare review version 33 published for the latest POS fixes**.
+
+
+## 9. POS review version 35 — table restoration and recovery diagnostic fixes (December 10, 2026)
+
+This supersedes the version-33 review pointer in section 8 above.
+
+- Draft PR #61 remains open/unmerged on `fix/pos-dinein-table-amendments-2026-12-09`, targeting `release/pos-rider-delivery-optimization-2026-11-28`. POS branch head after latest handoff updates: `0afe77a9cc30a97bb994d44bdfc4776c857bec12`. Uploaded application code head: `2088c713d33e1fa887b8c5de6425ff3b1e84ab2c`.
+- User's remote Table 2/5/7 restore failure came from the client requiring `line_kind` although the API GET projection omits it. A strict shared resolver now infers product vs deal only from the database-enforced, mutually-exclusive complete UUID reference shape, validates any explicit discriminator against that shape, and rejects ambiguous/malformed rows. The Dine-in table renderer and recovery payload matcher use this common resolver. No production Order API/DB changes were made.
+- Existing Needs review retry mismatch now compares core fields after safe normalization of null/empty/whitespace/numeric/UUID formatting. On genuine conflict it reports only changed field labels, preserves the local order/append/payment records and explicitly does not submit a replacement Production order. Existing local queue entry was not mutated or cleared by the implementation. Do not blindly retry, take payment again, delete the row or create a replacement order before examining the field labels and agreeing a deliberate reconciliation.
+- Functional/test commit `fa2d40e5c33a0f2c97265a5748e198173a7e8913` passed all four project-owned PR workflows: arrival/layout [48596982683](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982683), offline history [48596982734](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982734), promotion [48596982671](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982671), disposable local Supabase Dine-in recovery [48596982672](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48596982672). Upload source head `2088c713` also passed full POS regression, asset build, Wrangler dry-run and version-only upload [48597382008](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48597382008), plus full POS promotion validation [48597382007](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48597382007). That final commit only added code comments; runtime code/tests are the validated fa2d code head.
+- Cloudflare Worker `flamechickpos` **version 35**, ID `58b8d96a-4ba9-4960-87d5-e821b8d0829d`, preview alias `dinein-review`.
+- **Review URL:** https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Cloudflare's latest live assignment remains version **28 at 100% traffic** (ID `955d7b9d-9cbd-4e97-8045-9062771930ef`). Version 35 is a version-only upload and does not change production traffic.
+- Existing assets/QZ secret binding presence and Worker settings were retained. The QZ secret value was not read or changed.
+- Preview still shares Production Supabase resources. No Production order/payment/amendment write was created by this upload. For browser verification hard-refresh the review URL, sign in and inspect Tables 2/5/7 only. Do not create/save checks, append items, close tables or collect payments until the user authorizes those Production writes.
+- PR #61 remains Draft/open/unmerged. No hosted Supabase schema/function/API/RLS/RPC change, Production data write, live traffic promotion, Website/Admin/Rider/main/release edit or Supabase Logs Explorer/log query occurred. The absolute Supabase log-query restriction remains.
+- Detailed source diagnosis and next browser steps: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md` on the POS branch, subsection **December 10, 2026 — remote Dine-in line restoration and initial-create recovery diagnostics**.
+
+### Immediate verification for the user
+
+1. Open the version-35 review link and hard-refresh (Ctrl+Shift+R).
+2. Check whether Production Tables 2, 5 and 7 now open and display their saved product/deal items. Do not save changes.
+3. Preserve the existing Needs review record. Its next failure message should identify changed core field names only. Share those labels for review; do not retry repeatedly or make a Production write until its reconciliation is understood.
+4. PR #61 remains Draft until the user accepts both table reopening and the recovery diagnosis.
