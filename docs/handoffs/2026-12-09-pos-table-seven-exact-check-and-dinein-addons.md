@@ -109,3 +109,71 @@ Read-only Cloudflare build metadata for build `7bee4131-f84b-4a05-8669-141b37295
 - The latest deployment list for the `flame-chick-platform` Worker still contains only its two existing dashboard-template deployments from 2026-11-27. No new Worker deployment was created by this failed preview build.
 
 This is not one of the POS CI/dry-run gates and does not indicate a failed POS source test. The preview trigger and Wrangler configuration were deliberately left unchanged: adding `previews: {}` would enable a new preview environment, which should be reviewed separately for resource/binding isolation before enabling. Do not confuse this separate `flame-chick-platform` Worker build check with deployment of the live `flamechickpos` POS Worker. No production Worker traffic was changed by this failed preview command.
+
+
+---
+
+# December 10, 2026 — Local-first Dine-in payment, table release and half-synced recovery
+
+This section supersedes the earlier Dine-in-only statement that a table must remain occupied locally until Production acknowledges payment. The revised requirement is **local table release immediately after the cashier explicitly confirms that payment was collected**, with the order and payment retained durably for later synchronization.
+
+## Required cashier behavior
+
+1. A saved Dine-in check can be reopened from Tables when the terminal has a previously verified, active, unpaid Production check cached locally and the request fails because of a temporary connectivity error. Authorization errors, stale revisions, paid/terminal status, incomplete identity, and other business errors remain fail-closed.
+2. While disconnected, the authorized cashier can add new items or increase quantities, then choose Save Table. The additions remain in this device's IndexedDB queue. Existing kitchen-sent lines cannot be silently deleted or changed.
+3. After the customer pays, the cashier explicitly confirms **Confirm Payment & Close Table**. POS creates one stable payment request ID, amount and method; atomically writes the locally Completed/Paid check and its sync-queue record in one IndexedDB transaction; then releases the table on this POS immediately. The receipt says **PAID LOCALLY · SYNC PENDING** until Production confirms it.
+4. Printer failure or an unavailable network must not undo the local payment record or re-occupy the table on this POS.
+5. When connectivity returns, the order, queued item additions, and payment synchronize. Production remains the authority for central payment/history state. The local sync-pending flag is cleared only after an exact response confirms completed, paid, the expected amount/method, and zero balance due.
+
+## Offline revision and retry design
+
+- Additional table saves are immutable, ordered append operations. Each carries its own request UUID, base Production revision, next local revision, appended item delta and full final-order snapshot. Each operation is acknowledged before the next is sent.
+- The payment is attached only to the final queued append. If the add-on had already been acknowledged before payment, POS safely replays the exact last accepted append revision with the same stable request identity and the payment request. The existing database request-hash and payment idempotency rules prevent duplicate line inserts or duplicate payment-ledger entries.
+- A locally closed table blocks synchronization of a newer local order for the same table until its earlier order/payment sync has been resolved. This prevents a reused table's new check reaching Production before the previous offline-paid check.
+- Before an initial Dine-in create request, POS stores an immutable initial sync snapshot locally. If the server accepted the create but the response was lost, reconnection performs an exact branch-scoped lookup by the POS local order UUID (local_order_id) and verifies the original V3 payload, table/customer/catalog identity and revision. Only safe additive differences become a new append. Missing snapshots, changed identity, non-additive differences, revision mismatch or terminal/partial-payment conflicts preserve the local data and require Manager review; the system does not silently create a second order or overwrite Production.
+- API recovery lookup requires an authenticated staff session and retains the existing branch scope and source=pos filter.
+
+## Table visibility and other terminals
+
+- On the terminal holding the locally paid order, the order is locally Completed/Paid and excluded from its local open-table list. When the still-open Production row is returned, its matching local UUID/server order identity causes that terminal to suppress the old remote occupancy. The table is therefore available immediately on that terminal.
+- A different terminal has no matching local closed record. It continues to display the Production check as occupied until the database receives the payment and closure. This is intentional: disconnected terminals cannot share state they have not synchronized.
+- If another terminal changed, paid or closed the check during the outage, revision/payment guards reject unsafe replay. Local queue and payment data remain present in needs_review; no silent overwrite or second payment is allowed.
+
+## Online Delivery is unchanged
+
+The offline-local-paid-and-release behavior is restricted to POS Dine-in. Online Delivery still follows the existing path: online order enters POS, cashier dispatches the rider, rider marks Delivered, cashier records the actual payment and method, then Production confirms payment and completes the order. No offline auto-payment, table release, or payment shortcut was added to Delivery.
+
+## Storage and outage limitations
+
+The offline queue is durable in this browser's IndexedDB, not shared automatically between terminals. Another terminal does not receive these changes until Production syncs. Clearing browser/site data, loss of the device, or storage corruption before synchronization can destroy unsent local records; keep the POS browser/device intact while sync is pending. A network outage cannot make cross-terminal changes conflict-free; the explicit policy is safe rejection plus reconciliation, not last-write-wins.
+
+## Validation on the isolated feature branch
+
+The following four project-owned GitHub Actions checks passed on runtime commit 4d238ae315de7ce09e8d03b36e0263750722d7cd:
+
+| Validation | Result |
+|---|---|
+| POS arrival chime/layout regression | Passed — [run 48482761461](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48482761461) |
+| POS offline history reconciliation regression | Passed — [run 48482761456](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48482761456) |
+| POS session/Dine-in promotion checks | Passed — [run 48482761486](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48482761486) |
+| Disposable local Supabase Dine-in revision/payment recovery suite | Passed — [run 48482761521](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48482761521) |
+
+The local database workflow starts a disposable local Supabase test stack and excludes log services. These are repository-owned tests, not writes to the hosted Production project. The latest follow-up commit adds table-board and Delivery-boundary assertions; its own checks must also be confirmed green before merge. The separate Cloudflare Workers Builds check for flame-chick-platform remains an unrelated configuration failure: it invokes npx wrangler preview without a previews block and fails before a preview URL/artifact or deployment is created. Do not enable previews without a separate binding/resource-isolation review.
+
+## Remaining acceptance before merge/deployment
+
+An authorized operator must browser-test the actual POS UI before this change is treated as Production-ready. Do not create synthetic Production orders/payments without approval.
+
+1. Open the existing Table 7 check and confirm exact Production identity/revision lookup.
+2. On a saved check, go offline, add items in more than one Save Table operation, refresh/reopen on the same browser, and verify all original/additional lines remain.
+3. While still offline, collect payment and confirm Close Table. Verify local Paid status, receipt text, immediate table availability on this POS, and that printer failure cannot reverse it.
+4. Start a new local check on the just-released table. Verify it can be used on this POS but is queued behind the prior offline-paid check.
+5. Reconnect and verify the original check, all additions, payment method/amount, ledger and History synchronize exactly once; then verify the new check syncs in order.
+6. On a separate POS terminal, verify the old table remains occupied until Production sync completes. Verify partial-paid/terminal checks and any remote revision conflicts are rejected without losing local recovery data.
+7. Test the half-synced initial-create case by safely interrupting connectivity during an authorized test save; reconnection must recover by local UUID instead of creating a duplicate order.
+
+No hosted Supabase migration, Production order/payment mutation, POS Worker deployment, main-branch change, QZ secret change, or merge was performed for this continuation. PR #61 remains Draft and unmerged.
+
+## Absolute Supabase log restriction
+
+The Supabase log query quota was exceeded. Do not query Supabase logs, Logs Explorer, supabase_logs, log-ingestion usage or any other Supabase log retrieval surface. GitHub Actions output and disposable local tests are permitted and have been used instead.
