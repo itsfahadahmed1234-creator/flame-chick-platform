@@ -45,7 +45,10 @@
 
   // Only errors that are demonstrably safe to retry remain automatic. A valid
   // staff-session rejection and uncertain 5xx acknowledgements keep their
-  // original idempotency identifiers; role/business/revision conflicts do not.
+  // original order, append and payment idempotency identifiers; role, catalog,
+  // table and revision conflicts are deliberately left for authorised review.
+  // A retry is never permission to mint a replacement request ID or mutate the
+  // saved append/payment payload.
   function classifySyncFailure(error) {
     const status = Number(error?.status) || 0;
     const code = String(error?.code || '').trim().toUpperCase();
