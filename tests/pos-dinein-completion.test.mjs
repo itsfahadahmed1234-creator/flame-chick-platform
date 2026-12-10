@@ -335,3 +335,24 @@ test("recovered Production checks identify existing product and deal lines indep
   assert.throws(()=>dineInOfflineQueue.buildDineInAppendItemsFromRemote(saved,current.filter(row=>row.itemId!=="VAR-1")),
     /Production-sent Dine-in item is missing/);
 });
+
+
+test("initial Dine-in create response loss recovers by exact local UUID and never resends the changed cart as a second order",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(html,/async function fetchServerOrderByLocalId\(syncOrderId\)/);
+  assert.match(syncPass,/fetchServerOrderByLocalId\(order\.syncOrderId\)/);
+  assert.match(syncPass,/initialDineInSyncSnapshot/);
+  assert.match(syncPass,/serverOrderMatchesSyncPayload\(baseline,baselinePayload,recovered\)/);
+  assert.match(syncPass,/buildDineInAppendItemsFromRemote\(remoteItems,latest\.items\|\|\[\]\)/);
+  assert.match(syncPass,/baseServerRevision:remoteRevision/);
+  assert.match(syncPass,/POS_DINE_IN_RECOVERY_CONFLICT/);
+});
+
+test("local edits made while initial Dine-in create is in flight become one append against the acknowledged server revision",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(syncPass,/if\(initialCreateDineIn\)/);
+  assert.match(syncPass,/buildDineInAppendItems\(submittedItems,latestItems\)/);
+  assert.match(syncPass,/latest\.localRevision=responseRevision\+1/);
+  assert.match(syncPass,/baseServerRevision:responseRevision/);
+  assert.match(syncPass,/latest=offlineQueue\.enqueueAppend\(latest/);
+});
