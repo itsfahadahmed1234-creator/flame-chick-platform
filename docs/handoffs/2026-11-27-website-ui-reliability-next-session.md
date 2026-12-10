@@ -264,3 +264,18 @@ This authorization applies to the configured review Preview test checkout; it do
 - The automated browser connector in this session could inspect the already-open tab but could not reload it. That tab may still contain the pre-fix document.
 - Ask the user to hard-refresh the stable review URL (`Ctrl+Shift+R`) and verify that menu product cards and deals now render. If it remains blank, capture the current visible order-status message and browser console/network error; do not republish the menu or bulk-change availability without evidence.
 - Once the refreshed page renders, continue the Website checkout rehearsal on this review Preview with clearly tagged test orders under the user's authorization. Keep the public Production deployment separate until the release path is explicitly selected.
+
+
+---
+
+## December 10, 2026 — authoritative Website catalog branch-version clarification
+
+This finding supersedes any implication that the repository default branch is already aligned to the current Website source.
+
+- Repository default branch is `main`. Its `apps/flame-chick-website/index.html` (blob `e40d903e5924e8dd545ae605d5ae2c6b04c60df2`) loads `js/catalog.js`, invokes `window.HfpCatalog.load()`, and calls the V2-style `fcLoadLiveCatalog()` startup path. The `main` JS folder does not include the V3 catalog/client/order modules. **The default Website frontend still expects V2.**
+- Current Cloudflare Website source branch is `work/website-reliability-phase1-review`, head `6a2a8fe0b96ceebf6b281f599c5d012a4f49c652`. It loads `catalog-v3.js`, `catalog-v3-client.js`, `branch-fulfilment-v3.js`, `catalog-v3-view.js`, `catalog-v3-deal-view.js`, `catalog-v3-deal-configurator.js`, `preview-checkout-guard.js` and `website-order-v3.js`; it uses `FlameChickCatalog`. The old `catalog.js` file exists but is not loaded by its current page script list.
+- Customer Website remains at https://flamechick.pages.dev. The V2-on-main fact is source branch divergence, not proof of a live production rollback.
+- New detailed comparison: `docs/handoffs/2026-12-10-website-catalog-v2-v3-branch-divergence.md`.
+- Next step, only when authorized: compare complete dependency graphs/tests and prepare a minimal reviewed PR to align `main` with the known V3 implementation. Never copy/merge the full branch blindly, push directly to `main`, or alter the Cloudflare production branch/settings as part of source reconciliation.
+- No Website code, deployment, catalog data or backend was changed during this inspection.
+
