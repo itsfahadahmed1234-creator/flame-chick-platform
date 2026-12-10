@@ -6103,3 +6103,8 @@ Detailed record: `docs/handoffs/2026-12-05-pos-product-kind-catalog-compatibilit
 - No hosted Supabase migration/data write, Production test order/payment, deployment, QZ secret edit, or merge. No Supabase Logs Explorer/log query/log usage surface was accessed.
 - Browser acceptance still required for Table 7, multiple offline add-ons, local payment/table release, same-device reuse, separate-terminal occupancy, reconnection/idempotent payment, and half-synced initial creation. Do not use synthetic Production orders/payments without authorization.
 - Detailed handoff: docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md (see December 10 section).
+
+
+## December 10, 2026 — new-chat and latest POS Dine-in pointer
+
+Read `docs/handoffs/2026-12-10-new-chat-master-continuation.md` on `cloudflare/admin-production` for the cross-branch starting point. Current POS candidate is Draft PR #61 on `fix/pos-dinein-table-amendments-2026-12-09`, latest head `bd60cb54a0e2d099257585dd34dc64761b307a12`. The project-owned checks pass; review-only Cloudflare version upload fails on masked Actions token authentication (HTTP 400 / code 9106), so the review version is not yet available and no Production traffic changed. The exact failure and next safe steps are in `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`. The active December 10 offline Dine-in local payment/table-release requirement supersedes earlier wording in this long file. See that detailed handoff. Do not touch `main`, merge/deploy, mutate Production data or access any Supabase log surface without explicit user authorization.
