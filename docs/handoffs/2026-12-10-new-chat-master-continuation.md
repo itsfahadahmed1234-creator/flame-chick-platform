@@ -1,0 +1,128 @@
+# Flame Chick — Cross-Branch New-Chat Continuation Handoff
+
+Date: 2026-12-10
+Repository: `itsfahadahmed1234-creator/flame-chick-platform`
+Canonical owner: `itsfahadahmed1234-creator` (keep the full spelling, including `ahmed`)
+Default branch: `main`
+
+> Read this file first when opening a new chat. Then read the detailed handoff for the task being resumed. This is a cross-branch index, not permission to merge, deploy, mutate Production, or edit `main`.
+
+## 1. Immediate task and current working state
+
+The most recent operational work is the POS Dine-in offline payment / table amendment candidate:
+
+- Draft PR [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61), title: **POS: fix exact Dine-in check verification and add append-only table items**.
+- Work branch: `fix/pos-dinein-table-amendments-2026-12-09`.
+- Latest verified branch head: `bd60cb54a0e2d099257585dd34dc64761b307a12` (2026-12-10).
+- Target: `release/pos-rider-delivery-optimization-2026-11-28`.
+- PR is **open, Draft, unmerged**. Do not merge or promote without the user's explicit approval.
+- Detailed implementation, offline queue semantics, full acceptance checklist and test evidence: [`docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/fix/pos-dinein-table-amendments-2026-12-09/docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md).
+
+### POS review build — current blocker
+
+A review-only Cloudflare Worker version workflow was added for this branch. On latest commit `bd60cb5`:
+
+- The four project-owned PR checks passed: local Supabase Dine-in recovery run `48487531694`; session/Dine-in promotion run `48487531713`; arrival/layout run `48487531824`; offline-history run `48487531667`.
+- Push promotion run `48487523973` passed.
+- Review-version upload run `48487523999` failed only at the final Cloudflare upload step. Regression suite, public asset build and Wrangler `--dry-run` all passed first.
+- The masked GitHub Actions secret `CLOUDFLARE_API_TOKEN` was rejected by Cloudflare during Wrangler token verification: HTTP 400, code 9106. The secret value was not read, revealed, changed or replaced.
+- Cloudflare's PR bot reports the separate `flame-chick-platform` Worker build as **Failed / Not deployed** for commit `bd60cb5`; its configured `npx wrangler preview` command has no `previews` block. No preview artifact or URL was produced by that check.
+- The candidate review URL intended by the workflow is `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`. The exact origin has been added to the candidate Order API CORS allow-list; there is no wildcard workers.dev allow-list. **The review Worker version was not uploaded, so do not tell the user this URL is ready.**
+- Next deployment step, after user approval: restore a valid, appropriately scoped Cloudflare Actions token in the repository secret (never paste it into chat or source), rerun the review-version workflow, and confirm Cloudflare reports a version-only review upload with no traffic percentage change. The review version binds to existing Production Supabase resources; avoid creating test orders/payments unless the user expressly authorizes a controlled test.
+- Do not try to fix the separate `flame-chick-platform` preview integration by adding `previews: {}` without a separate resource/binding-isolation review.
+
+There is a version-number discrepancy in historical POS notes: an earlier 2026-12-08 root entry says Worker v25, while the latest owner-provided state carried into PR #61 says Worker v28 at 100% after PR #58. Treat v28 as the latest reported state, but **read the current Cloudflare deployment metadata before any production action**. Do not assume the old v25 note is current or deploy over the live Worker.
+
+### Current Dine-in behavior requirement (important)
+
+The 2026-12-10 design supersedes the older behavior that kept the current terminal's table occupied until Production acknowledged payment:
+
+- For an already-saved check, temporary connectivity loss may permit reopening only when the terminal has a previously verified, cached, active and unpaid Production Dine-in check. Authorization errors, identity/revision mismatches, paid/terminal checks and business errors remain fail-closed.
+- Multiple offline add-on saves are immutable, ordered revision operations in this terminal's IndexedDB. Already-sent kitchen lines cannot be deleted, changed or reduced; only additive items / quantity increases are supported.
+- Once the cashier explicitly confirms **Confirm Payment & Close Table**, POS atomically persists the locally Paid/Completed order and stable payment intent in IndexedDB, then releases the table **on that terminal**. Receipt must say **PAID LOCALLY · SYNC PENDING** until Production confirms it.
+- Reconnection sends each append in order, attaches payment only to the final append (or safely replays the exact last accepted revision), and clears pending state only after exact Production confirmation of Completed/Paid, the expected amount and method, and zero balance.
+- A same-table sync barrier prevents a newer local check from reaching Production before an older offline-paid check. Other terminals continue to see the older Production row as occupied until it syncs; this is expected because unsynced IndexedDB state is device-local.
+- A half-synced initial create must be recovered using the exact authenticated branch-scoped `local_order_id` lookup and the saved immutable initial snapshot. Never blindly resubmit and create a duplicate. Ambiguous or non-additive conflicts are preserved for Manager review.
+- This offline payment/table release behavior applies **only to Dine-in**. Online Delivery's rider dispatch/delivered → cashier-entered payment → Production-confirmed completion flow remains unchanged.
+- Clearing browser site data, device loss or storage corruption before sync can destroy local unsent records. Preserve the POS browser/device until pending sync is resolved.
+
+## 2. Website — V2 default-branch / V3 production-branch divergence (verified 2026-12-10)
+
+This is a real source-branch discrepancy, not evidence that the live Website has rolled back to V2.
+
+### Repository default branch `main`
+
+- `main` is confirmed as the repository default branch.
+- `apps/flame-chick-website/index.html` loads `js/catalog.js` and invokes the old `window.HfpCatalog.load()` path (`index.html` script include around line 564; old loader around line 1046; startup call near line 1503).
+- The default branch therefore still expects the legacy V2 catalog client/contract.
+- Do not modify `main` while reconciling this discrepancy.
+
+### Cloudflare Website production source line
+
+- Current Website source branch: `work/website-reliability-phase1-review`.
+- Latest verified branch head: `6a2a8fe0b96ceebf6b281f599c5d012a4f49c652` (2026-12-05).
+- Customer Website address: [https://flamechick.pages.dev](https://flamechick.pages.dev).
+- This source line uses the V3 catalog and ordering flow. Its `index.html` includes `catalog-v3.js`, `catalog-v3-client.js`, `branch-fulfilment-v3.js`, `catalog-v3-view.js`, `catalog-v3-deal-view.js`, `catalog-v3-deal-configurator.js`, `preview-checkout-guard.js` and `website-order-v3.js`.
+- The Website V3 startup uses `FlameChickCatalog`; the old V2 `js/catalog.js` is present in the directory but is not in the production branch's script include list.
+- The current production branch includes an unused/legacy helper function that also calls the V3 catalog API; do not mistake that helper for the V2 client.
+- Verified source links: [default `main` index.html](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/main/apps/flame-chick-website/index.html), [V3 Website branch index.html](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/work/website-reliability-phase1-review/apps/flame-chick-website/index.html).
+- No Website source, database, deployment, DNS or catalog data was changed during the 2026-12-10 inspection.
+
+### Next Website work
+
+Treat V3 on `work/website-reliability-phase1-review` as the current Website implementation. When the user asks to reconcile the default frontend, first perform a source/dependency comparison and propose a small reviewed PR to align `main` with the known V3 flow. Do not merge the entire branch blindly, do not push directly to `main`, and do not change the live Pages production branch as part of a source-only reconciliation.
+
+Detailed branch-divergence record: [`docs/handoffs/2026-12-10-website-catalog-v2-v3-branch-divergence.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/work/website-reliability-phase1-review/docs/handoffs/2026-12-10-website-catalog-v2-v3-branch-divergence.md).
+
+## 3. Admin — delivered and user-confirmed
+
+### Delivery-area deactivation / reversible archive
+
+- Production Admin source branch: `cloudflare/admin-production`.
+- PR [#60](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/60) merged at `e05f2c03ec9092352c811795dfe56a911082cab9`.
+- Production schema migration `flame_chick_delivery_area_archive_v1`, ledger version `20261209104705`, adds `delivery_areas.is_archived boolean NOT NULL DEFAULT false`.
+- Existing Order API is ACTIVE at version 21; it was produced by taking the actual deployed v20 bundle and adding the customer-area `is_archived=eq.false` filter. Before any future Order API redeploy, reconcile the deployed v21 snapshot against repository source because source drift existed.
+- Cloudflare Pages project `flamechickadmin` deployed merge commit `e05f2c03...` as deployment `0962ef81-6e3a-486d-a695-420cc29e42cd`; canonical Admin URL [https://flamechickadmin.pages.dev](https://flamechickadmin.pages.dev).
+- User tested the live deactivation, delete/archive and restore controls and explicitly confirmed **all three work properly**. This is accepted by the user. Do not repeat those actions merely for verification.
+- Active, Deactivated and collapsed Deleted/Archived areas are distinct. Archive preserves the prior active/deactivated state; restore does not silently reactivate. No physical delivery-area or historical order deletion is allowed.
+- Detailed record: [`docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/cloudflare/admin-production/docs/handoffs/2026-12-09-admin-delivery-area-archive-continuation.md).
+
+**Important stale-text correction:** an older section in the Admin branch's `PROJECT_HANDOFF.md` still describes PR #60 as unmerged and the API as v20. That was a pre-release checkpoint and is superseded by the release / user-acceptance facts above and the 2026-12-09 detailed handoff. Do not rely on the older wording.
+
+### Restaurant-wide Staff Management
+
+- PR [#54](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/54) merged to `cloudflare/admin-production` at `043b4f71215c36f8202976825524461fa64fec0d`.
+- Production migration ledger version `20261208083716`; existing `flame-chick-staff-admin` Edge Function deployed **v26 ACTIVE**, `verify_jwt=true`; Cloudflare Admin Pages deployment `b55288e0-32fb-45d8-b026-43f0f61cd6ce`.
+- No new real staff member or role change was exercised after deployment. Do not create disposable Production staff identities for testing.
+- Preserve the existing Admin and Rider identities. The previously cancelled Owner invitation must not be duplicated and must not be auto-granted. Reuse the existing exact Auth identity only through the in-person identity/email attestation and private recovery-link procedure already documented.
+- Detailed record: [`docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md`](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/blob/cloudflare/admin-production/docs/handoffs/2026-12-08-restaurant-wide-staff-account-management-continuation.md).
+
+## 4. Other platform facts and operating rules
+
+- Production Supabase project: `adkrxfnawdiljhjaavnj`, Mumbai `ap-south-1`, Free plan.
+- **Absolute restriction:** never access Supabase Logs Explorer, log-query APIs, `query_logs`, log drains, Log Ingestion usage/configuration, or any alternate Supabase log interface. The historical 102 GB excess was log-query usage; it is separate from Log Ingestion. Do not inspect either. GitHub Actions logs are separate and may be read when needed.
+- Do not modify `main`. Use the exact isolated working branch for the task; review diffs before merge.
+- Extend existing apps, do not rebuild. Avoid unnecessary deployments and Production requests. No staging Supabase project, paid upgrade, or Vercel rollout unless separately approved.
+- No Production DB migrations, data cleanup, catalog writes/publication/rollback, Storage writes/deletes, Auth changes, secret changes, Edge Function deployment, Worker deployment or Pages deployment without explicit scope/approval.
+- Never put `service_role` in browser code. Preserve authenticated command/RPC and RLS boundaries.
+- No synthetic Production orders/payments for POS acceptance without explicit approval. The website review-preview test-order permission documented in its older handoff was specific to that Website preview rehearsal; do not carry it over to POS or other environments.
+- GST remains deferred; do not add GST checkout fields, calculations or tax flows.
+- Keep role boundaries: Admin/Owner manage; Manager has operational POS permissions with restricted administration/deletion; Cashier handles POS orders and rider assignment but not administrative deletion; Rider sees only assigned delivery offers. Use existing server-side authorization rather than trusting client role fields.
+- Delivery payment rule remains: rider Delivered does not mean paid; cashier records actual method/amount and Production confirms payment before completion. Dine-in offline local payment exception is separately described above and applies only to Dine-in.
+- Website menu is catalog-driven, not hardcoded. Published catalog inventory last recorded: 8 categories, 25 products, 28 variants and 6 deals (20 standalone deal cards). Do not infer newer publication state without a fresh safe read.
+- Whole Chicken Broast remains three separate products: Simple Injected Rs 2,499, Nashville Rs 2,699, Cheetos Butter Rs 2,799. Flame Hour is visible but grey/unorderable outside 3–5 PM. Burger deal slots should remain category-driven from eligible Chicken Burgers, not fixed named-product maps. Little Crunch drink Rs 120; Mini Flame includes deal-only fries/juice. Preserve these rules unless the user changes them.
+- QZ Tray remains the POS primary printer path with browser print fallback. Never read or alter QZ signing private key/material without explicit approval.
+
+## 5. Other open pull requests
+
+At the 2026-12-10 repository check, the API also listed open PRs #40, #22, #17 and #14 in addition to #61. They are not part of the immediate Dine-in/Website discrepancy scope. Do not assume they are current, releasable or superseded without inspecting each PR and its base branch before acting.
+
+## 6. Safest next-chat starting sequence
+
+1. Read this cross-branch handoff.
+2. For POS work, read the full December 9/10 Dine-in handoff and inspect PR #61's exact latest head, checks and Cloudflare upload failure. Fix only the authenticated upload path; then make a review version available without shifting production traffic and let the user perform the real browser acceptance.
+3. For Website work, use `work/website-reliability-phase1-review` as the V3 source of truth and plan a separate reviewed reconciliation for default `main`, which still uses V2.
+4. Treat Admin delivery-area archive as released and user-accepted. Do not repeat its tests or change Production areas unless the user requests another change.
+5. Before any production POS deployment, verify the actual current Worker version/traffic, reconcile the deployed Order API bundle against source, recheck checks, and get explicit approval.
+
+No application code, live database data, secret values, Cloudflare settings, or production traffic were changed during the 2026-12-10 handoff reconciliation itself.
