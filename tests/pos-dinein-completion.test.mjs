@@ -114,8 +114,8 @@ test("Production table and payment verification do not rely on the newest Histor
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
   assert.match(paymentPreflight, /remote=await fetchServerOrderById\(order\.serverOrderId\)/);
-  assert.match(paymentPreflight, /Could not verify the current Production check\. Nothing was changed; reconnect and retry payment\./);
-  const verifyFailureIndex = paymentPreflight.indexOf("Could not verify the current Production check.");
+  assert.match(paymentPreflight,/flameChickProductionCheckErrorMessage\(error,'payment'\)/);
+  const verifyFailureIndex = paymentPreflight.indexOf("flameChickProductionCheckErrorMessage(error,'payment')");
   const firstPersistIndex = paymentPreflight.indexOf("await put(STORES.orders,order);");
   assert.ok(verifyFailureIndex >= 0 && (firstPersistIndex < 0 || verifyFailureIndex < firstPersistIndex),
     "Production preflight must fail before the order or payment intent is written.");
