@@ -317,3 +317,21 @@ test("recovered initial Dine-in payload comparison supports normal products and 
   assert.match(syncSource,/component\.order_item_modifiers/);
   assert.match(syncSource,/function serverOrderMatchesSyncPayload/);
 });
+
+
+test("recovered Production checks identify existing product and deal lines independent of local or server row keys",()=>{
+  const saved=[
+    {key:"REMOTE-P1",itemId:"VAR-1",variantId:"VAR-1",productId:"PROD-1",type:"normal",quantity:2,price:250,modifiers:[],note:""},
+    {key:"REMOTE-D1",itemId:"DEAL-1",dealId:"DEAL-1",dealVariantId:"DEAL-V1",type:"deal",quantity:1,price:800,
+     componentGroups:[{componentGroupId:"GROUP-1",components:[{componentOptionId:"OPT-1",productId:"PROD-2",productVariantId:"VAR-2",quantity:1,modifiers:[]}]}]}
+  ];
+  const current=[
+    {key:"LOCAL-P1",itemId:"VAR-1",variantId:"VAR-1",productId:"PROD-1",type:"normal",quantity:3,price:250,modifiers:[],note:""},
+    {...saved[1],key:"LOCAL-D1"},
+    {key:"LOCAL-P2",itemId:"VAR-3",variantId:"VAR-3",productId:"PROD-3",type:"normal",quantity:1,price:120,modifiers:[],note:""}
+  ];
+  const additions=dineInOfflineQueue.buildDineInAppendItemsFromRemote(saved,current);
+  assert.deepEqual(additions.map(row=>[row.itemId,row.quantity]).sort(),[["VAR-1",1],["VAR-3",1]]);
+  assert.throws(()=>dineInOfflineQueue.buildDineInAppendItemsFromRemote(saved,current.filter(row=>row.itemId!=="VAR-1")),
+    /Production-sent Dine-in item is missing/);
+});

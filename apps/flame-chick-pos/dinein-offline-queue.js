@@ -199,6 +199,77 @@
       .test(String(error.message || ''));
   }
 
+  function dineInAppendIdentity(line) {
+    const kind = line?.dealId || line?.type === 'deal' ? 'deal' : 'product';
+    const note = String(line?.note || line?.notes || '').trim();
+    const price = Number(line?.price);
+    if (!Number.isFinite(price) || price < 0) throw fail('A saved Dine-in item has an invalid unit price.');
+    if (kind === 'product') {
+      const productId = String(line?.productId || '');
+      const variantId = String(line?.variantId || line?.itemId || '');
+      if (!productId || !variantId) throw fail('A saved Dine-in product is missing its published product or size identity.');
+      const modifiers = (Array.isArray(line?.modifiers) ? line.modifiers : []).map(row => ({
+        groupId: String(row?.groupId || row?.modifierGroupId || ''),
+        modifierId: String(row?.modifierId || ''),
+        price: Number(row?.price) || 0
+      })).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+      return JSON.stringify({kind,productId,variantId,price,note,modifiers});
+    }
+    const dealId = String(line?.dealId || line?.itemId || '');
+    const dealVariantId = String(line?.dealVariantId || '');
+    if (!dealId || !dealVariantId) throw fail('A saved Dine-in deal is missing its published deal identity.');
+    const groups = (Array.isArray(line?.componentGroups) ? line.componentGroups : []).map(group => ({
+      groupId: String(group?.componentGroupId || group?.component_group_id || group?.groupId || ''),
+      components: (Array.isArray(group?.components) ? group.components : []).flatMap(component => {
+        const quantity = Math.max(1, Math.trunc(Number(component?.quantity) || 1));
+        const modifiers = (Array.isArray(component?.modifiers) ? component.modifiers : []).map(row => ({
+          groupId: String(row?.modifierGroupId || row?.modifier_group_id || ''),
+          modifierIds: (Array.isArray(row?.modifierIds || row?.modifier_ids)
+            ? (row.modifierIds || row.modifier_ids) : []).map(String).sort()
+        })).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        return Array.from({length:quantity}, () => ({
+          optionId: String(component?.componentOptionId || component?.component_option_id || ''),
+          productId: String(component?.productId || component?.product_id || ''),
+          variantId: String(component?.productVariantId || component?.product_variant_id || ''),
+          modifiers
+        }));
+      }).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    })).sort((a,b) => a.groupId.localeCompare(b.groupId));
+    return JSON.stringify({kind,dealId,dealVariantId,price,note,groups});
+  }
+  function buildDineInAppendItemsFromRemote(savedRemoteItems, currentItems) {
+    const saved = Array.isArray(savedRemoteItems) ? savedRemoteItems : [];
+    const current = Array.isArray(currentItems) ? currentItems : [];
+    if (!saved.length || !current.length) throw fail('The recovered Production check or current local cart is empty.');
+    const groups = new Map();
+    const add = (target,line) => {
+      const identity = dineInAppendIdentity(line);
+      const quantity = Math.trunc(Number(line?.quantity) || 0);
+      if (quantity < 1 || quantity > 99) throw fail('A recovered Dine-in item has an invalid quantity.');
+      const prior = target.get(identity);
+      if (prior) {
+        prior.quantity += quantity;
+      } else {
+        target.set(identity,{identity,quantity,line:clone(line)});
+      }
+    };
+    const savedByIdentity = new Map();
+    const currentByIdentity = new Map();
+    for (const line of saved) add(savedByIdentity,line);
+    for (const line of current) add(currentByIdentity,line);
+    const appended = [];
+    for (const [identity,remote] of savedByIdentity) {
+      const local = currentByIdentity.get(identity);
+      if (!local) throw fail('A Production-sent Dine-in item is missing from the local cart. The recovered table was preserved for Manager review.');
+      if (local.quantity < remote.quantity) throw fail('An existing Dine-in item quantity was reduced after it reached Production. The local cart was preserved for Manager review.');
+      const added = local.quantity - remote.quantity;
+      if (added > 0) appended.push({...local.line,quantity:added});
+      currentByIdentity.delete(identity);
+    }
+    for (const local of currentByIdentity.values()) appended.push({...local.line,quantity:local.quantity});
+    return appended;
+  }
+
   function isSafeCachedDineInCheck(order) {
     if (!isDineIn(order) || !UUID_RE.test(String(order?.serverOrderId || '')) ||
         !UUID_RE.test(String(order?.syncOrderId || '')) ||
@@ -237,6 +308,7 @@
     acknowledgeLocalPayment,
     isTemporaryNetworkFailure,
     hasEarlierLocalClosePending,
-    isSafeCachedDineInCheck
+    isSafeCachedDineInCheck,
+    buildDineInAppendItemsFromRemote
   });
 });
