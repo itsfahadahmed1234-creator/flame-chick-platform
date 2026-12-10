@@ -490,6 +490,6 @@ test("transient session and acknowledgement failures retry while genuine conflic
   assert.equal(classify({status:409,code:"POS_DINE_IN_APPEND_CONFLICT"}).permanent,true);
   assert.equal(classify({status:409,code:"POS_TABLE_ALREADY_OCCUPIED"}).permanent,true);
   assert.equal(classify({name:"TypeError",message:"Failed to fetch"}).retryable,true);
-  const indicator=sourceBetween(html,"function historySyncState(order){","\\nfunction historyStatusText(");
+  const indicator=sourceBetween(html,"function historySyncState(order){","\nfunction historyStatusText(");
   assert.ok(indicator.indexOf("if(sync==='needs_review')")<indicator.indexOf("if(serverHasCurrentRevision"));
 });
