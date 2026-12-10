@@ -6143,3 +6143,21 @@ The Dine-in backend deployment requested for browser testing is complete on Supa
 - Existing Cloudflare review alias `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev` is an older version 29 and does **not** contain this latest follow-up. No new preview upload was made. The alias uses shared Production Supabase; any operational test writes real Production data. Do not create/amend/close checks or collect payments until the user authorizes the new review build and test scope.
 - No merge, live Worker traffic change, hosted Supabase change, Production order/payment write, Website/Admin/Rider edit, or `main` edit in this follow-up. PR #61 remains Draft/open/unmerged.
 - Supabase Logs Explorer/log-query remains prohibited; do not access it. Browser-side diagnostics must avoid secrets and do not substitute Supabase log querying.
+
+
+## 2026-12-10 — POS review build 33 available
+
+- Latest POS application source published for review: commit `af82114ac3be5ba4a7b70725298f9810851c05b9`.
+- Cloudflare Worker `flamechickpos` review version **33**, version ID `9d6e779b-bc9a-419b-88e2-99089520c890`; preview alias `dinein-review`.
+- Review URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Successful upload workflow: `48582989916`; full POS regression, allowlisted asset build and Wrangler dry-run passed. All four PR validation workflows passed on the exact source commit (`48583006139`, `48583006262`, `48583006020`, `48583006051`).
+- Cloudflare read-only verification confirms alias and preview metadata. Latest live deployment remains version **28 at 100% traffic**; version 33 is a version upload only, not a deployment or traffic shift.
+- Existing bindings/settings retained; QZ private signing-secret value was not read or changed.
+- HTTP reachability caveat: independent GET to the review hostname returned 403 from the execution runtime, and the web fetcher could not load it. The user must open the URL in their browser to confirm page reachability. Do not claim page rendering was independently verified.
+- Preview uses Production Supabase. No test order, amendment, payment or table-close write was created by the upload. Do not perform operational writes until the user authorizes a specific test.
+- PR #61 remains Draft/open/unmerged; no live Worker traffic, hosted database, Edge Function, Website/Admin/Rider or `main` changes were made. No Supabase Logs Explorer or log-query surface was accessed.
+- Detailed build/validation/acceptance instructions: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`, section **Cloudflare review version 33 published for the latest POS fixes**.
+
+### Immediate user review
+
+Open the review URL, sign in, confirm page loading and inspect the Tables view read-only. First verify known occupied checks remain visible and an old-empty table is unverified/disabled offline. Do not create or save orders, append items, close tables or collect payments until the user explicitly authorizes the Production test actions.
