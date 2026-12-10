@@ -43,6 +43,26 @@
       paymentIntentAcknowledged(request.payment, latest.pendingPayment, response);
   }
 
+  // Only errors that are demonstrably safe to retry remain automatic. A valid
+  // staff-session rejection and uncertain 5xx acknowledgements keep their
+  // original idempotency identifiers; role/business/revision conflicts do not.
+  function classifySyncFailure(error) {
+    const status = Number(error?.status) || 0;
+    const code = String(error?.code || '').trim().toUpperCase();
+    const staffAuthRejected = [401, 403].includes(status) && code === 'STAFF_AUTH_REQUIRED';
+    const retryableAckMismatch = status >= 500 && [
+      'POS_SYNC_ACK_MISMATCH',
+      'POS_DINE_IN_PAYMENT_ACK_MISMATCH'
+    ].includes(code);
+    const retryableTransport = error?.networkFailure === true ||
+      error?.isNetworkFailure === true ||
+      ['TypeError', 'AbortError', 'NetworkError'].includes(String(error?.name || ''));
+    const retryable = staffAuthRejected || retryableAckMismatch || retryableTransport ||
+      status === 408 || status === 425 || status === 429 || status >= 500;
+    const permanent = status >= 400 && status < 500 && !retryable;
+    return Object.freeze({ status, code, retryable, permanent });
+  }
+
   function createSyncCoordinator(runPass) {
     if (typeof runPass !== 'function') throw new TypeError('A POS sync pass callback is required.');
     let running = false;
@@ -83,5 +103,5 @@
     return Object.freeze({ request, isRunning: () => running });
   }
 
-  return Object.freeze({ createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue });
+  return Object.freeze({ createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue, classifySyncFailure });
 });
