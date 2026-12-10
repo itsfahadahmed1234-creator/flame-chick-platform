@@ -4791,8 +4791,13 @@ async function transferActiveDineCheckToTable(tableId){
     showToast(`${target.name} is already occupied — choose an available table`);
     return;
   }
-  const order=await get(STORES.orders,activeDineCheckId);
+  let order=await get(STORES.orders,activeDineCheckId);
   if(!order){showToast('Open check could not be found');return;}
+  const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+  if(order.initialDineInSyncSnapshot&&!order.serverOrderId&&offlineQueue?.rebaseInitialDineInTable){
+    const rebased=offlineQueue.rebaseInitialDineInTable(order,target.id,target.name);
+    if(rebased)order=rebased;
+  }
   const serverOccupied=remoteDineChecksByTable.get(String(target.id))||remoteDineChecksByTable.get(String(target.name));
   if(serverOccupied&&String(serverOccupied.serverOrderId||'')!==String(order.serverOrderId||'')){
     showToast(`${target.name} already has active Production check ${serverOccupied.OrderNumber||serverOccupied.serverOrderId||''}. Choose another table.`);
@@ -5591,6 +5596,13 @@ async function syncPendingUnifiedPosOrderPass(){
         if(recovered){
           let latest=await get(STORES.orders,candidate.id)||order;
           const baseline=latest.initialDineInSyncSnapshot;
+          const localCoreChanges=offlineQueue.getInitialDineInCoreChanges(latest,baseline);
+          if(localCoreChanges.length){
+            const error=new Error('Production has this local order identity, but this POS check has since changed non-additive fields. The saved Production check, local items and payment data are preserved for Manager review.');
+            error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;
+            error.changedFields=localCoreChanges;
+            throw error;
+          }
           const raw=recovered.raw||{};
           const baseRevision=Number(baseline?.localRevision||0);
           const remoteRevision=Number(recovered.serverLocalRevision||0);
@@ -5869,18 +5881,18 @@ async function syncPendingUnifiedPosOrderPass(){
       if(initialCreateDineIn){
         const responseRevision=Number(response.local_revision);
         const latestRevision=Number(latest.localRevision||1);
+        const latestCoreChanges=offlineQueue.getInitialDineInCoreChanges(latest,orderToSend);
+        if(latestCoreChanges.length){
+          const error=new Error('The initial Production save completed while this local Dine-in check changed non-additive fields. The Production check may still exist under its original table identity; local changes remain preserved for Manager review.');
+          error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;
+          error.changedFields=latestCoreChanges;
+          throw error;
+        }
         if(latestRevision!==responseRevision){
           let additions=[];
           try{additions=buildDineInAppendItems(orderToSend.items||[],latest.items||[]);}
           catch(error){error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;}
-          const sameCore=String(latest.tableId||'')===String(orderToSend.tableId||'')&&
-            String(latest.tableNumber||'')===String(orderToSend.tableNumber||'')&&
-            String(latest.customerName||'')===String(orderToSend.customerName||'')&&
-            String(latest.phone||'')===String(orderToSend.phone||'')&&
-            String(latest.notes||'')===String(orderToSend.notes||'')&&
-            Number(latest.discount||0)===Number(orderToSend.discount||0)&&
-            String(latest.catalogPublicationId||'')===String(orderToSend.catalogPublicationId||'')&&
-            Number(latest.catalogVersion||0)===Number(orderToSend.catalogVersion||0);
+          const sameCore=offlineQueue.getInitialDineInCoreChanges(latest,orderToSend).length===0;
           if(!sameCore||!additions.length||
              !['new','accepted','preparing','ready','served'].includes(String(response.status||'').toLowerCase())||
              String(response.payment_status||'unpaid').toLowerCase()!=='unpaid'||Number(response.paid_amount||0)>0){
