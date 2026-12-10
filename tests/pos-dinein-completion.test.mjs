@@ -405,3 +405,41 @@ test("the original POS creation time is carried through sync as placed_at withou
   assert.match(posSyncSqlTest,/placed_at FROM public\.orders[\s\S]*IS DISTINCT FROM pos_created_at/);
   assert.match(posSyncSqlTest,/created_at FROM public\.orders[\s\S]*<=pos_created_at/);
 });
+
+
+test("offline Dine-in table board uses a branch-specific saved Production snapshot and fails closed when status is unknown",()=>{
+  const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
+  assert.match(hydration,/open-dinein-production-v1:/);
+  assert.match(hydration,/STORES\.settings/);
+  assert.match(hydration,/state='cached'/);
+  assert.match(hydration,/remote\.raw\?\.fulfillment_type/);
+  const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
+  assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
+  assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
+  assert.match(tables,/snapshotUnavailable&&!order&&!isCurrent/);
+  assert.match(tables,/UNVERIFIED/);
+  assert.match(tables,/disabled aria-disabled="true"/);
+});
+
+test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
+  const realtime=sourceBetween(html,"function scheduleFlameChickRealtimeReconnect(","async function loadDeliveryDispatch(");
+  assert.match(realtime,/setTimeout/);
+  assert.match(realtime,/Math\.min\(60000/);
+  assert.match(realtime,/startFlameChickRealtime\(\)/);
+  assert.match(realtime,/flameChickRealtimeGeneration/);
+  assert.match(realtime,/flameChickRealtimeChannel!==channel/);
+  assert.match(realtime,/if\(status==='SUBSCRIBED'\)/);
+});
+
+test("expired staff-session failures retry while genuine conflicts remain Needs review",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(syncPass,/expiredStaffSession=status===401&&code==='STAFF_AUTH_REQUIRED'/);
+  assert.match(syncPass,/retryableHttp=expiredStaffSession/);
+  assert.match(syncPass,/permanent=\(status>=400&&status<500&&!retryableHttp\)/);
+  assert.match(syncPass,/Previous staff-session expiry will be retried/);
+  assert.match(syncPass,/schedulePosOrderSyncRetry\(\)/);
+  assert.match(syncPass,/String\(row\.lastSyncError\|\|' '\)\.trim\(\)===expiredSessionMessage|String\(row\.lastSyncError\|\|'\'\)\.trim\(\)===expiredSessionMessage/);
+  assert.doesNotMatch(syncPass,/row\.syncStatus==='needs_review'\)[\s\S]{0,150}row\.syncStatus='pending'/);
+  const indicator=sourceBetween(html,"function historySyncState(order){","\nfunction historyStatusText(");
+  assert.ok(indicator.indexOf("if(sync==='needs_review')")<indicator.indexOf("if(serverHasCurrentRevision"));
+});
