@@ -307,3 +307,13 @@ test("offline payment confirmation and receipt text remain scoped to Dine-in and
   assert.match(paymentCollection,/function attachPendingPayment\(/);
   assert.match(syncV3,/Delivery payment must be collected by the Cashier after the Rider marks the order Delivered/);
 });
+
+
+test("recovered initial Dine-in payload comparison supports normal products and complete deal component selections",()=>{
+  const syncSource=readFileSync("apps/flame-chick-pos/sync-v3.js","utf8");
+  assert.match(syncSource,/local\.kind==="deal"&&remote\.line_kind==="deal"/);
+  assert.match(syncSource,/itemSnapshot\.dealVariantId/);
+  assert.match(syncSource,/snapshot\.componentOptionId/);
+  assert.match(syncSource,/component\.order_item_modifiers/);
+  assert.match(syncSource,/function serverOrderMatchesSyncPayload/);
+});

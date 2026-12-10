@@ -330,23 +330,69 @@
     if(!remoteItems||remoteItems.length!==payload.items.length)return false;
     for(let i=0;i<payload.items.length;i++){
       const local=payload.items[i],remote=remoteItems[i];
-      if(local.kind!=="product"||remote.line_kind!=="product")return false;
-      const localModifiers=[];
-      for(const group of (Array.isArray(local.modifiers)?local.modifiers:[]))
-        for(const id of (Array.isArray(group.modifier_ids)?group.modifier_ids:[]))
-          localModifiers.push(String(group.modifier_group_id)+":"+String(id));
-      const remoteModifiers=[];
-      for(const modifier of (Array.isArray(remote.order_item_modifiers)?remote.order_item_modifiers:[])){
-        if(modifier.order_item_component_id||!modifier.modifier_group_id||!modifier.modifier_id)continue;
-        for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
-          remoteModifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+      if(Number(local.quantity)!==Number(remote.quantity)||
+         String(local.notes||"").trim()!==String(remote.item_notes||"").trim())return false;
+      if(local.kind==="product"&&remote.line_kind==="product"){
+        const localModifiers=[];
+        for(const group of (Array.isArray(local.modifiers)?local.modifiers:[]))
+          for(const id of (Array.isArray(group.modifier_ids)?group.modifier_ids:[]))
+            localModifiers.push(String(group.modifier_group_id)+":"+String(id));
+        const remoteModifiers=[];
+        for(const modifier of (Array.isArray(remote.order_item_modifiers)?remote.order_item_modifiers:[])){
+          if(modifier.order_item_component_id||!modifier.modifier_group_id||!modifier.modifier_id)continue;
+          for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
+            remoteModifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+        }
+        localModifiers.sort();remoteModifiers.sort();
+        if(String(local.product_id||"")!==String(remote.product_id||"")||
+           String(local.product_variant_id||"")!==String(remote.product_variant_id||"")||
+           stableJson(localModifiers)!==stableJson(remoteModifiers))return false;
+        continue;
       }
-      localModifiers.sort();remoteModifiers.sort();
-      if(String(local.product_id||"")!==String(remote.product_id||"")||
-         String(local.product_variant_id||"")!==String(remote.product_variant_id||"")||
-         Number(local.quantity)!==Number(remote.quantity)||
-         String(local.notes||"").trim()!==String(remote.item_notes||"").trim()||
-         stableJson(localModifiers)!==stableJson(remoteModifiers))return false;
+      if(local.kind!=="deal"||remote.line_kind!=="deal"||
+         String(local.deal_id||"")!==String(remote.deal_id||""))return false;
+      const itemSnapshot=isRecord(remote.item_snapshot)?remote.item_snapshot:{};
+      if(String(itemSnapshot.dealVariantId||"")!==String(local.deal_variant_id||""))return false;
+      const localComponents=[];
+      for(const group of (Array.isArray(local.component_groups)?local.component_groups:[])){
+        const groupId=String(group.component_group_id||"");
+        for(const component of (Array.isArray(group.components)?group.components:[])){
+          const modifiers=[];
+          for(const modifierGroup of (Array.isArray(component.modifiers)?component.modifiers:[])){
+            for(const modifierId of (Array.isArray(modifierGroup.modifier_ids)?modifierGroup.modifier_ids:[]))
+              modifiers.push(String(modifierGroup.modifier_group_id||"")+":"+String(modifierId));
+          }
+          modifiers.sort();
+          localComponents.push({
+            groupId,
+            optionId:String(component.component_option_id||""),
+            productId:String(component.product_id||""),
+            variantId:String(component.product_variant_id||""),
+            modifiers
+          });
+        }
+      }
+      const remoteComponents=[];
+      for(const component of (Array.isArray(remote.order_item_components)?remote.order_item_components:[])){
+        const quantity=Math.max(1,Math.trunc(Number(component.quantity)||1));
+        const snapshot=isRecord(component.component_snapshot)?component.component_snapshot:{};
+        const modifiers=[];
+        for(const modifier of (Array.isArray(component.order_item_modifiers)?component.order_item_modifiers:[])){
+          if(!modifier.modifier_group_id||!modifier.modifier_id)continue;
+          for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
+            modifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+        }
+        modifiers.sort();
+        for(let n=0;n<quantity;n++)remoteComponents.push({
+          groupId:String(component.deal_component_id||""),
+          optionId:String(snapshot.componentOptionId||""),
+          productId:String(component.selected_product_id||""),
+          variantId:String(component.selected_variant_id||""),
+          modifiers
+        });
+      }
+      const sortComponents=rows=>rows.map(row=>stableJson(row)).sort();
+      if(stableJson(sortComponents(localComponents))!==stableJson(sortComponents(remoteComponents)))return false;
     }
     return true;
   }
