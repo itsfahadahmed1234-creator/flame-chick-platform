@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const dineInOfflineQueue = require("../apps/flame-chick-pos/dinein-offline-queue.js");
+const syncV3Runtime = require("../apps/flame-chick-pos/sync-v3.js");
 
 const html = readFileSync("apps/flame-chick-pos/index.html", "utf8");
 const pricing = readFileSync("supabase/functions/flame-chick-order-api/flame-chick-order-pricing.mjs", "utf8");
@@ -359,6 +360,15 @@ test("initial Dine-in create response loss recovers by exact local UUID and neve
   assert.match(syncPass,/POS_DINE_IN_RECOVERY_CONFLICT/);
 });
 
+test("initial Dine-in retry reports non-additive field names without exposing saved values",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  assert.match(syncPass,/getInitialDineInCoreChanges\(order,baseline\)/);
+  assert.match(syncPass,/changedLabels\.join\(', '\)/);
+  assert.match(syncPass,/error\.changedFields=changedCoreFields/);
+  assert.match(syncPass,/This retry did not submit a replacement Production order/);
+  assert.doesNotMatch(syncPass,/const sameCore=String\(order\.tableId/);
+});
+
 test("local edits made while initial Dine-in create is in flight become one append against the acknowledged server revision",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(syncPass,/if\(initialCreateDineIn\)/);
@@ -368,6 +378,60 @@ test("local edits made while initial Dine-in create is in flight become one appe
   assert.match(syncPass,/latest=offlineQueue\.enqueueAppend\(latest/);
 });
 
+
+test("remote Production line kind is inferred only from the database-enforced product/deal reference shape",()=>{
+  const product={product_id:"11111111-1111-4111-8111-111111111111",product_variant_id:"22222222-2222-4222-8222-222222222222",deal_id:null};
+  const deal={product_id:null,product_variant_id:null,deal_id:"33333333-3333-4333-8333-333333333333"};
+  assert.equal(syncV3Runtime.remoteOrderLineKind(product),"product");
+  assert.equal(syncV3Runtime.remoteOrderLineKind({...product,line_kind:"product"}),"product");
+  assert.equal(syncV3Runtime.remoteOrderLineKind(deal),"deal");
+  assert.equal(syncV3Runtime.remoteOrderLineKind({...deal,line_kind:"deal"}),"deal");
+  assert.equal(syncV3Runtime.remoteOrderLineKind({...product,line_kind:"deal"}),null);
+  assert.equal(syncV3Runtime.remoteOrderLineKind({...deal,line_kind:"product"}),null);
+  assert.equal(syncV3Runtime.remoteOrderLineKind({
+    product_id:product.product_id,product_variant_id:product.product_variant_id,deal_id:deal.deal_id
+  }),null);
+  assert.equal(syncV3Runtime.remoteOrderLineKind({product_id:product.product_id,product_variant_id:null,deal_id:null}),null);
+});
+
+test("Production recovery matcher accepts product rows when the API projection omits line_kind",()=>{
+  const productId="11111111-1111-4111-8111-111111111111";
+  const variantId="22222222-2222-4222-8222-222222222222";
+  const order={tableId:"table-2",tableNumber:"Table 2",total:100};
+  const payload={
+    fulfillment_type:"dine_in",table_reference:"table-2",table_label_snapshot:"Table 2",
+    customer:{name:"Dine-in Customer",phone:null},notes:"",
+    items:[{kind:"product",product_id:productId,product_variant_id:variantId,quantity:1,notes:"",modifiers:[]}]
+  };
+  const serverOrder={raw:{
+    fulfillment_type:"dine_in",table_reference:"table-2",table_label_snapshot:"Table 2",
+    customer_name:"Dine-in Customer",customer_phone:"",notes:"",total:100,order_items:[{
+      product_id:productId,product_variant_id:variantId,deal_id:null,quantity:1,item_notes:"",
+      order_item_modifiers:[]
+    }]
+  }};
+  assert.equal(syncV3Runtime.serverOrderMatchesSyncPayload(order,payload,serverOrder),true);
+});
+
+test("initial Dine-in core comparison ignores harmless formatting and exposes changed field names only",()=>{
+  const baseline={
+    tableId:"table-2",tableNumber:"Table 2",customerName:"Dine-in Customer",
+    phone:"",notes:"",discount:0,catalogPublicationId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",catalogVersion:3
+  };
+  const harmless={
+    tableId:" table-2 ",tableNumber:"Table 2 ",customerName:" Dine-in Customer ",
+    phone:null,notes:"   ",discount:"0.00",
+    catalogPublicationId:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",catalogVersion:"3"
+  };
+  assert.deepEqual(dineInOfflineQueue.getInitialDineInCoreChanges(harmless,baseline),[]);
+  const changed={...harmless,phone:"03000000000",notes:"No onions",tableNumber:"Table 5"};
+  assert.deepEqual(dineInOfflineQueue.getInitialDineInCoreChanges(changed,baseline),["tableNumber","phone","notes"]);
+  assert.deepEqual(dineInOfflineQueue.getInitialDineInCoreChanges({},null),["snapshot"]);
+  assert.deepEqual(baseline,{
+    tableId:"table-2",tableNumber:"Table 2",customerName:"Dine-in Customer",
+    phone:"",notes:"",discount:0,catalogPublicationId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",catalogVersion:3
+  });
+});
 
 test("recovered initial Dine-in payload comparison supports normal products and full deal component selections",()=>{
   const syncSource=readFileSync("apps/flame-chick-pos/sync-v3.js","utf8");
