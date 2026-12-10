@@ -5232,3 +5232,8 @@ Detailed latest checkpoint: `docs/handoffs/2026-11-25-pos-history-delivery-payme
 - No GitHub Actions success status was returned for this new checkpoint; the new regression test is committed but not claimed as run. Signed-in interactive click verification remains with the user.
 - No Production aliases, catalogue publication, database/schema/order/payment records, staff, delivery settings or Realtime changes occurred. The only live change was Order API function deployment v5. Production remains pre-launch; see detailed handoff for next verification and release gates.
 
+
+
+## December 10, 2026 — current Website catalog version handoff
+
+Read `docs/handoffs/2026-12-10-website-catalog-v2-v3-branch-divergence.md` for the verified comparison: the repository default branch `main` still uses the V2 `HfpCatalog.load()` path, while the Cloudflare Website source branch `work/website-reliability-phase1-review` at `6a2a8fe0b96ceebf6b281f599c5d012a4f49c652` loads V3 catalog/order scripts and uses `FlameChickCatalog`. This is branch divergence, not proof that live Cloudflare Website has reverted to V2. Do not modify `main` or blindly merge the entire branch. Any alignment should be a separately reviewed minimal PR. No source or deployment change was made by this inspection.
