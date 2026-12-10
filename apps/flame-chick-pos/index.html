@@ -5821,15 +5821,27 @@ async function syncPendingUnifiedPosOrderPass(){
         let offlineAdditions=[];
         try{offlineAdditions=buildDineInAppendItems(baseline.items||[],order.items||[]);}
         catch(error){error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;}
-        const sameCore=String(order.tableId||'')===String(baseline.tableId||'')&&
-          String(order.tableNumber||'')===String(baseline.tableNumber||'')&&
-          String(order.customerName||'')===String(baseline.customerName||'')&&
-          String(order.phone||'')===String(baseline.phone||'')&&
-          String(order.notes||'')===String(baseline.notes||'')&&
-          Number(order.discount||0)===Number(baseline.discount||0);
-        if(!sameCore){
-          const error=new Error('The initial Dine-in order changed beyond append-only additions before Production confirmed it. Local data is preserved for Manager review.');
-          error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;throw error;
+        const changedCoreFields=offlineQueue.getInitialDineInCoreChanges(order,baseline);
+        if(changedCoreFields.length){
+          const fieldLabels={
+            snapshot:'original snapshot',
+            tableId:'table ID',
+            tableNumber:'table label',
+            customerName:'customer name',
+            phone:'phone',
+            notes:'notes',
+            discount:'discount',
+            catalogPublicationId:'catalog publication',
+            catalogVersion:'catalog version'
+          };
+          const changedLabels=changedCoreFields.map(field=>fieldLabels[field]||field);
+          const error=new Error(
+            'Initial Dine-in recovery is paused because these non-additive fields differ from the original saved snapshot: '+
+            changedLabels.join(', ')+'. The saved order, additions and payment data are preserved. This retry did not submit a replacement Production order. Manager review is required.'
+          );
+          error.code='POS_DINE_IN_RECOVERY_CONFLICT';error.status=409;
+          error.changedFields=changedCoreFields;
+          throw error;
         }
         orderToSend={...baseline,items:(baseline.items||[]).map(line=>({...line}))};
         if(!offlineAdditions.length&&order.localDineInClosedPendingSync===true&&order.pendingPayment){
@@ -6831,6 +6843,8 @@ function buildRemoteDineInCartItems(remote){
   const raw=remote?.raw||remote||{};
   const rows=Array.isArray(raw.order_items)?raw.order_items:[];
   return rows.map(line=>{
+    const lineKind=window.FlameChickPosSyncV3.remoteOrderLineKind(line);
+    if(!lineKind)throw new Error('A saved table item has an incomplete or conflicting product/deal reference. Ask a Manager to review this check.');
     const quantity=Math.max(1,Math.trunc(Number(line.quantity)||1));
     const modifiers=(Array.isArray(line.order_item_modifiers)?line.order_item_modifiers:[])
       .filter(modifier=>!modifier.order_item_component_id)
@@ -6844,7 +6858,7 @@ function buildRemoteDineInCartItems(remote){
       }));
     const contents=modifiers.map(modifier=>modifier.groupName+': '+modifier.name+
       (modifier.price>0?' (+Rs. '+money(modifier.price)+')':''));
-    if(line.line_kind==='product'){
+    if(lineKind==='product'){
       const variantId=String(line.product_variant_id||''),productId=String(line.product_id||'');
       if(!variantId||!productId)throw new Error('A saved table item is missing its published product or size reference.');
       const modifierKey=modifiers.map(modifier=>modifier.modifierId).sort().join(',');
@@ -6857,7 +6871,7 @@ function buildRemoteDineInCartItems(remote){
         itemName:name,quantity,price:base+modifierTotal,basePrice:base,modifierTotal,modifiers,contents,
         type:'normal',note:String(line.item_notes||'')};
     }
-    if(line.line_kind==='deal'){
+    if(lineKind==='deal'){
       const snapshot=line.item_snapshot&&typeof line.item_snapshot==='object'?line.item_snapshot:{};
       const dealId=String(line.deal_id||''),dealVariantId=String(snapshot.dealVariantId||'');
       if(!dealId||!dealVariantId)throw new Error('A saved deal is missing its published deal option reference.');
