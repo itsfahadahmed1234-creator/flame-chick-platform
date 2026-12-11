@@ -405,3 +405,15 @@ The version 38 upload workflow [48814472692](https://github.com/itsfahadahmed123
 Cloudflare read-only version metadata confirms version 38 has a preview URL and retains the existing ASSETS and QZ_SIGNING_PRIVATE_KEY bindings, compatibility date and usage model. Cloudflare's latest deployment record still assigns **100% to live version 28** (955d7b9d-9cbd-4e97-8045-9062771930ef); version 38 is uploaded as a preview version only. PR #61 remains Draft/open/unmerged. No Production order/payment, migration, live traffic shift, merge, or Supabase log-query access occurred during this upload.
 
 Browser acceptance of the existing stuck queue item remains outstanding. Use the version 38 UI procedure above; the local reconciliation action itself does not call Production. Keep the subsequent **Retry Production sync** as a separately approved Production write.
+
+
+### Version 39 — queue table label visibility — December 11, 2026
+
+A final safety refinement adds a **Table** column to Local POS Orders. For Dine-in rows it displays the current local table label (or Not assigned), so the Manager/Admin/Owner can inspect the destination before choosing Reconcile table snapshot. Non-Dine-in rows display an em dash. This does not change Production data or the reconciliation behavior.
+
+- Runtime commit: 105ebf04a13195bbc6f8f302afa7d7d1cd73392b; regression assertion: 55c10a4f8ed98a364f116c33a8d7f232bb2d012a.
+- Review Worker **version 39**, ID 8e99b6e6-bff5-46cf-82f4-d0d3fc95f34c, preview alias dinein-review. Upload workflow [48816818730](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48816818730) passed the full POS regression suite, asset build, Wrangler dry-run and version-only upload.
+- On latest source/test commit 55c10a4, PR promotion [48816859982](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48816859982), offline history [48816859958](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48816859958), and arrival/layout [48816860190](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48816860190) passed. Disposable local-Supabase recovery run [48816827648](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48816827648), running on runtime commit 105ebf04, was still in progress at the time of this addendum; verify completion before marking that last suite green.
+- Cloudflare read-only deployments list still shows live version 28 at 100% traffic. Version 39 is a review-only upload. PR #61 remains Draft/open/unmerged.
+
+Browser acceptance: hard-refresh the existing review URL, then inspect the queue row's Table column. Use Reconcile table snapshot only after confirming that label is the intended assignment. The action updates local IndexedDB only and keeps Needs Review. Retry Production sync is a separate possible Production order write; do not click it unless the user explicitly approves that write.
