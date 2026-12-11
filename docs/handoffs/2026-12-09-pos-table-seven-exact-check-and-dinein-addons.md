@@ -393,3 +393,15 @@ The local table-transfer handler changed the unsynced order's current `tableId` 
 5. Do not repeat retries blindly, delete the row, collect payment again, or close the table as part of this snapshot repair.
 
 The Supabase log-query / Logs Explorer / Log Ingestion restriction remains absolute.
+
+
+### Final review upload and validation — December 11, 2026
+
+The corrected table-snapshot repair and Manager-only local reconciliation are now uploaded as Cloudflare Worker **version 38** (0b52eba8-6cf4-4492-ac02-5d7c0e60ab26) under the existing dinein-review preview alias:
+https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+
+The version 38 upload workflow [48814472692](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814472692) completed successfully after the full POS regression suite, allowlisted asset build and Wrangler dry-run. The four project-owned PR workflows on the same source head all passed: promotion [48814484641](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814484641), offline history [48814484893](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814484893), arrival/layout [48814484777](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814484777), and disposable local-Supabase recovery [48814484680](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814484680).
+
+Cloudflare read-only version metadata confirms version 38 has a preview URL and retains the existing ASSETS and QZ_SIGNING_PRIVATE_KEY bindings, compatibility date and usage model. Cloudflare's latest deployment record still assigns **100% to live version 28** (955d7b9d-9cbd-4e97-8045-9062771930ef); version 38 is uploaded as a preview version only. PR #61 remains Draft/open/unmerged. No Production order/payment, migration, live traffic shift, merge, or Supabase log-query access occurred during this upload.
+
+Browser acceptance of the existing stuck queue item remains outstanding. Use the version 38 UI procedure above; the local reconciliation action itself does not call Production. Keep the subsequent **Retry Production sync** as a separately approved Production write.
