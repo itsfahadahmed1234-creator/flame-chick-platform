@@ -4,7 +4,7 @@
 
 **Draft PR #61**: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61  
 **Work branch**: `fix/pos-dinein-table-amendments-2026-12-09`  
-**Current branch head (after review workflow correction)**: `32cec33f837f2cff99cd5897d40ff4571d967d87`  
+**Latest POS implementation/test source head (before subsequent handoff-only commits)**: `f28ed6693fdb56878f694d3e5fcf4264ee4275d7`  
 **Target branch**: `release/pos-rider-delivery-optimization-2026-11-28`  
 **Target base SHA at PR creation**: `690694b0853a74c505f917082060874f25997b68`
 
@@ -417,3 +417,48 @@ A final safety refinement adds a **Table** column to Local POS Orders. For Dine-
 - Cloudflare read-only deployments list still shows live version 28 at 100% traffic. Version 39 is a review-only upload. PR #61 remains Draft/open/unmerged.
 
 Browser acceptance: hard-refresh the existing review URL, then inspect the queue row's Table column. Use Reconcile table snapshot only after confirming that label is the intended assignment. The action updates local IndexedDB only and keeps Needs Review. Retry Production sync is a separate possible Production order write; do not click it unless the user explicitly approves that write.
+
+## December 11, 2026 — offline-first Save Table and single-POS recovery correction
+
+**Current canonical handoff for the next chat:** [2026-12-11 POS Dine-in offline-first correction](2026-12-11-pos-dinein-offline-first-correction.md). Read that document first; this addendum is the chronological pointer.
+
+### Implemented on the existing PR #61 branch
+
+The latest POS implementation/test source head for this correction is f28ed6693fdb56878f694d3e5fcf4264ee4275d7. Files changed in the implementation:
+- apps/flame-chick-pos/index.html
+- apps/flame-chick-pos/sync-coordinator.js
+- tests/pos-dinein-completion.test.mjs
+
+Changes:
+- A locally empty table stays selectable offline for the user's current **single POS terminal**. Locally known open checks from the cached board remain occupied. The old stale-snapshot UNVERIFIED lockout of all empty tables is removed.
+- Outbox scheduling now includes new pending rows even when attempts are zero, failed rows at their nextSyncAt, and interrupted syncing rows only after a 180-second stale window. Needs Review and completed/synced orders are excluded.
+- Sync resumes after startup/reconnect and focus/pageshow/visibility return (after staff-session resume). A verified V3 catalog refresh also kicks pending sync so the cashier does not have to locate each queued row manually.
+- Attempt counters are recorded once before the actual POST; the error handler no longer increments the same network attempt a second time.
+- A same-table order delayed by an earlier offline-paid close is rescheduled rather than hot-looped.
+- Regression tests cover offline selection/occupied checks, retry timing, Open/Unpaid Save Table persistence, database-only append revisions, and no kitchen/print function calls from the amendment Save Table path.
+
+### Kitchen rule confirmed
+
+The original initial Dine-in order keeps its existing kitchen workflow. **Later additions saved with Save Table are not sent to the kitchen, do not create another KOT/ticket, and are not printed or dispatched.** They are synchronized as append-only changes to the same database order. Payment/close remains a distinct cashier action.
+
+### Validation on source/test head f28ed6693fdb56878f694d3e5fcf4264ee4275d7
+
+- Push promotion workflow 48840566230: passed. Three regression groups reported 90/90, 44/44, 61/61; allowlisted build and Wrangler dry-run passed.
+- PR promotion workflow 48840579867: passed.
+- PR arrival/layout workflow 48840579930: passed.
+- PR offline-history workflow 48840579861: passed.
+- PR disposable local-Supabase revision/payment recovery workflow 48840579851: passed, including full migration apply and Dine-in append/payment/replay/table-release SQL tests. Local stack excluded log services. No hosted Production DB writes or log access took place.
+- Earlier CI attempts on intermediate commits failed due test matcher/pre-initialization harness issues. Those issues were corrected; the listed latest-head workflows pass.
+
+### Deployment and Production safety
+
+- No new review Worker version was uploaded by this correction. The previous review alias remains version 39 and does not contain the latest source. The automatic review upload triggered on the intermediate source head stopped at the regression step before build/upload.
+- Live POS remains Worker version 28 at 100% traffic per the last verified handoff. No live traffic change, PR merge, release update, new Supabase migration/Edge Function deployment, Production test order/payment, Website/Admin/Rider change, or QZ change occurred.
+- The review Worker shares live Production Supabase. Any review Save Table/addition/payment/close is a Production write; require explicit user approval before conducting test writes there.
+
+### Existing issue not silently repaired
+
+The previously reported Table 2 POS_ORDER_REVISION_CONFLICT (“This revision was already used with different order details”) is **not** the same as the initial-create table-ID/table-label snapshot mismatch. This correction does not requeue or overwrite that row. Its exact Production order/payment state was not queried. Do not retry it, create a replacement, collect payment again, or release the table until the exact order and payment status have been safely verified. The previous Table 4 local row with zero attempts should now be eligible for automatic sync when this source is hosted, but confirm its current IndexedDB queue state first.
+
+PR #61 remains Draft/open/unmerged. Keep all work on fix/pos-dinein-table-amendments-2026-12-09. The full next-chat starting checklist and all hard restrictions are in the canonical handoff above.
+
