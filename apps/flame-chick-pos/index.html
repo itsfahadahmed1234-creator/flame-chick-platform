@@ -6024,6 +6024,8 @@ async function updateSystemPanel(){
 async function updateSyncBox(){if(!db)return;try{const q=await all(STORES.queue);const ord=await all(STORES.orders);const box=$('syncBox');if(box)box.innerHTML='<strong>Local DB ready</strong><br>'+ord.length+' local orders · '+q.length+' waiting to sync';await updateSystemPanel()}catch(e){console.debug('sync box update',e.message)}}
 async function showQueue(){
   const q=await all(STORES.queue);
+  const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+  const canReviewDineIn= ['manager','admin','owner'].includes(String(flameChickStaffProfile?.role||'').toLowerCase());
   $('queueBody').innerHTML=q.length
     ?'<div class="sync-table"><table><thead><tr><th>Local ID</th><th>Total</th><th>Status</th><th>Attempts</th><th>Last Attempt</th><th>Error</th><th>Action</th></tr></thead><tbody>'+
       q.map(o=>{
@@ -6033,10 +6035,16 @@ async function showQueue(){
         const editTable=FLAME_CHICK_ORDER_API_READY&&!o.serverOrderId&&o.fulfillmentType==='Dine-in'&&/active Production check/i.test(String(o.lastSyncError||''))
           ?'<button type="button" class="btn" data-edit-pos-order="'+esc(o.localOrderId)+'">Change table</button>'
           :'';
+        const tableSnapshotCanBeReconciled=canReviewDineIn&&FLAME_CHICK_ORDER_API_READY&&st==='needs_review'&&
+          o.fulfillmentType==='Dine-in'&&!o.serverOrderId&&
+          !!offlineQueue?.rebaseInitialDineInTable?.(o,o.tableId,o.tableNumber);
+        const reconcileTable=tableSnapshotCanBeReconciled
+          ?'<button type="button" class="btn" data-reconcile-pos-table-snapshot="'+esc(o.localOrderId)+'">Reconcile table snapshot</button>'
+          :'';
         const retry=FLAME_CHICK_ORDER_API_READY&&!o.serverOrderId
           ?'<button type="button" class="btn primary" data-retry-pos-delivery="'+esc(o.localOrderId)+'">Retry Production sync</button>'
           :'';
-        const action=editTable+retry;
+        const action=editTable+reconcileTable+retry;
         return '<tr><td class="mono">'+esc(o.localOrderId)+'</td><td>Rs. '+money(o.total)+'</td><td><span class="pill '+cls+'">'+esc(o.syncStatus||'pending')+'</span></td><td>'+esc(Number(o.syncAttempts)||0)+'</td><td>'+esc(when)+'</td><td>'+esc(o.lastSyncError||'')+'</td><td>'+action+'</td></tr>';
       }).join('')+
       '</tbody></table></div>'
@@ -6052,7 +6060,45 @@ async function showQueue(){
     button.disabled=true;
     await editQueuedDineInOrder(button.dataset.editPosOrder);
   }));
+  $('queueBody').querySelectorAll('[data-reconcile-pos-table-snapshot]').forEach(button=>button.addEventListener('click',async()=>{
+    if(button.disabled)return;
+    button.disabled=true;
+    await reconcileQueuedDineInTableSnapshot(button.dataset.reconcilePosTableSnapshot);
+  }));
   openModal('queueModal');
+}
+async function reconcileQueuedDineInTableSnapshot(localOrderId){
+  const role=String(flameChickStaffProfile?.role||'').toLowerCase();
+  if(!['manager','admin','owner'].includes(role)){
+    showToast('Only a Manager, Admin or Owner can reconcile this Dine-in table snapshot.');
+    return;
+  }
+  const order=await get(STORES.orders,localOrderId);
+  const queueOrder=await get(STORES.queue,localOrderId);
+  const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+  if(!order||!queueOrder||order.fulfillmentType!=='Dine-in'||order.serverOrderId||
+     String(order.syncStatus||'').toLowerCase()!=='needs_review'){
+    showToast('This local Dine-in order is no longer eligible for table snapshot reconciliation.');
+    return;
+  }
+  const changedFields=offlineQueue?.getInitialDineInCoreChanges?.(order,order.initialDineInSyncSnapshot);
+  if(!Array.isArray(changedFields)||changedFields.length!==2||
+     changedFields.some(field=>field!=='tableId'&&field!=='tableNumber')){
+    showToast('Only a table ID and table label mismatch can be reconciled here. Other differences remain protected for Manager review.');
+    return;
+  }
+  const reconciled=offlineQueue.rebaseInitialDineInTable(order,order.tableId,order.tableNumber);
+  if(!reconciled){
+    showToast('This Dine-in order is not eligible for a safe local table snapshot correction.');
+    return;
+  }
+  try{
+    await persistPosOrderAndQueue(reconciled,true);
+    showToast('Local table snapshot reconciled. No Production request was sent. Review the table assignment, then choose Retry Production sync.');
+    await showQueue();
+  }catch(error){
+    showToast(error?.message||'The local table snapshot could not be saved. No Production request was sent.');
+  }
 }
 async function editQueuedDineInOrder(localOrderId){
   const order=await get(STORES.orders,localOrderId);
