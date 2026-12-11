@@ -4,7 +4,7 @@
 
 **Draft PR #61**: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61  
 **Work branch**: `fix/pos-dinein-table-amendments-2026-12-09`  
-**Latest POS implementation/test source head (before subsequent handoff-only commits)**: `f28ed6693fdb56878f694d3e5fcf4264ee4275d7`  
+**Latest POS implementation/test source head**: `13eab79ad5105913432b24a0ea8a86bcd6b5c826`  
 **Target branch**: `release/pos-rider-delivery-optimization-2026-11-28`  
 **Target base SHA at PR creation**: `690694b0853a74c505f917082060874f25997b68`
 
@@ -461,4 +461,20 @@ The original initial Dine-in order keeps its existing kitchen workflow. **Later 
 The previously reported Table 2 POS_ORDER_REVISION_CONFLICT (“This revision was already used with different order details”) is **not** the same as the initial-create table-ID/table-label snapshot mismatch. This correction does not requeue or overwrite that row. Its exact Production order/payment state was not queried. Do not retry it, create a replacement, collect payment again, or release the table until the exact order and payment status have been safely verified. The previous Table 4 local row with zero attempts should now be eligible for automatic sync when this source is hosted, but confirm its current IndexedDB queue state first.
 
 PR #61 remains Draft/open/unmerged. Keep all work on fix/pos-dinein-table-amendments-2026-12-09. The full next-chat starting checklist and all hard restrictions are in the canonical handoff above.
+## December 11, 2026 — final version-only review upload and CI recheck
 
+This update supersedes earlier notes in this handoff that say the correction had not yet been uploaded. It is a review-only version upload, not a production deployment.
+
+- Latest POS source/test head: 13eab79ad5105913432b24a0ea8a86bcd6b5c826. The last commit is a clarifying comment after the fully tested functional changes.
+- Cloudflare version-only upload workflow [48841496502](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841496502) passed the full POS regression suite, allowlisted public asset build, Wrangler dry-run and upload.
+- Uploaded Worker Version ID: b0f9bfcc-dddf-4f43-8819-7fdfd7c5491b.
+- Version URL: https://b0f9bfcc-flamechickpos.itsfahadahmed1234.workers.dev
+- Updated review alias: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Workflow upload log states version-only mode, with no production traffic percentage or live deployment change. Live POS remains Worker version 28 at 100% traffic per last verified deployment record.
+- On source head 13eab79, push promotion [48841496491](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841496491), push offline history [48841496490](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841496490), PR promotion [48841506319](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841506319), PR arrival/layout [48841506303](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841506303), PR offline history [48841506298](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841506298), and PR disposable local-Supabase recovery [48841506310](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48841506310) all completed successfully.
+- Disposable local Supabase excludes log services and passed full migration application plus Dine-in revision, served payment, idempotent replay and table release tests. This was not the hosted Production Supabase project.
+- PR #61 remains Draft/open/unmerged. No live POS traffic shift, merge, hosted migration/Edge Function update, Production order/payment write, other app edit, or Supabase log query occurred.
+- Production conflict still unresolved: Table 2 POS_ORDER_REVISION_CONFLICT was not automatically repaired or retried. Verify exact Production order and payment state before any retry, replacement, payment or table closure.
+- The review alias uses live Production Supabase. UI viewing is safe; any Save Table, item addition, payment, or close writes live Production. Do not conduct test writes there without explicit approval.
+
+New-chat starting document: 2026-12-11-pos-dinein-offline-first-correction.md. Read it first; it includes the final source head, current review version ID, all restrictions, tested lifecycle, CI state, and browser acceptance checklist.
