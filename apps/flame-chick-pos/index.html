@@ -4739,6 +4739,8 @@ async function renderTablesModal(){
   }
   for(const [key,remote] of remoteDineChecksByTable)if(!openByTable.has(key))openByTable.set(key,remote);
   const moving=!!activeDineCheckId && $('orderType')?.value==='Dine-in';
+  // This deployment has one POS terminal: cached open checks stay occupied,
+  // while locally empty tables remain selectable when Production is unreachable.
   const snapshotLive=remoteDineSnapshotMeta.state==='live';
   $('tablesModalTitle').textContent=moving?'Move Table':'Open Tables';
   $('tablesModalHint').textContent=moving
