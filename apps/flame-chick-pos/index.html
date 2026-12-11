@@ -6027,7 +6027,7 @@ async function showQueue(){
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   const canReviewDineIn= ['manager','admin','owner'].includes(String(flameChickStaffProfile?.role||'').toLowerCase());
   $('queueBody').innerHTML=q.length
-    ?'<div class="sync-table"><table><thead><tr><th>Local ID</th><th>Total</th><th>Status</th><th>Attempts</th><th>Last Attempt</th><th>Error</th><th>Action</th></tr></thead><tbody>'+
+    ?'<div class="sync-table"><table><thead><tr><th>Local ID</th><th>Total</th><th>Table</th><th>Status</th><th>Attempts</th><th>Last Attempt</th><th>Error</th><th>Action</th></tr></thead><tbody>'+
       q.map(o=>{
         const st=String(o.syncStatus||'pending').toLowerCase();
         const cls=st==='synced'?'synced':st==='failed'?'failed':'pending';
@@ -6047,7 +6047,7 @@ async function showQueue(){
           ?'<button type="button" class="btn primary" data-retry-pos-delivery="'+esc(o.localOrderId)+'">Retry Production sync</button>'
           :'';
         const action=editTable+reconcileTable+retry;
-        return '<tr><td class="mono">'+esc(o.localOrderId)+'</td><td>Rs. '+money(o.total)+'</td><td><span class="pill '+cls+'">'+esc(o.syncStatus||'pending')+'</span></td><td>'+esc(Number(o.syncAttempts)||0)+'</td><td>'+esc(when)+'</td><td>'+esc(o.lastSyncError||'')+'</td><td>'+action+'</td></tr>';
+        return '<tr><td class="mono">'+esc(o.localOrderId)+'</td><td>Rs. '+money(o.total)+'</td><td>'+esc(o.fulfillmentType==='Dine-in'?(o.tableNumber||'Not assigned'):'—')+'</td><td><span class="pill '+cls+'">'+esc(o.syncStatus||'pending')+'</span></td><td>'+esc(Number(o.syncAttempts)||0)+'</td><td>'+esc(when)+'</td><td>'+esc(o.lastSyncError||'')+'</td><td>'+action+'</td></tr>';
       }).join('')+
       '</tbody></table></div>'
     :'<div class="empty">Queue is clear.</div>';
