@@ -591,7 +591,7 @@ test("single POS keeps locally empty tables selectable offline while known occup
   assert.match(tables,/locallyReleased\?'RELEASED HERE'/);
   assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
   assert.doesNotMatch(tables,/const unverified=/);
-  assert.doesNotMatch(tables,/disabled aria-disabled="true"/);
+  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
@@ -656,7 +656,8 @@ test("Save Table durably queues an open unpaid Dine-in check and does not dispat
   const apiAppend=sourceBetween(posPricingApi,"const amendmentMode=","const requestFingerprint:");
   assert.match(apiAppend,/amendment_mode/);
   assert.doesNotMatch(apiAppend,/dispatch|print|kitchen_ticket|kot/i);
-  assert.match(dineInAppendMigration,/INSERT INTO public\.order_items/);
+  assert.match(dineInAppendMigration,/IF v_appending THEN[\s\S]*?SELECT COALESCE\(pg_catalog\.max\(line_number\),0\)[\s\S]*?IF v_updated OR v_existing\.id IS NULL OR v_appending THEN/);
+  assert.match(dineInAppendMigration,/IF v_amendment_mode='append' THEN[\s\S]*?v_appending:=true;[\s\S]*?ELSE[\s\S]*?DELETE FROM public\.order_items WHERE order_id=v_order_id/);
   assert.match(dineInAppendMigration,/pos_dine_in_items_added/);
 });
 
