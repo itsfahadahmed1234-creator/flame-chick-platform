@@ -652,7 +652,7 @@ test("Save Table durably queues an open unpaid Dine-in check and does not dispat
   assert.match(dineIn,/order\.status=orderStatus/);
   assert.match(dineIn,/syncPending\(\)/);
   assert.match(dineIn,/activeDineCheckId=''/);
-  assert.doesNotMatch(dineIn,/sendScheduledToKitchenNow\\s*\\(|printThermalReceipt\\s*\\(|dispatchKitchen\\s*\\(|createKitchenTicket\\s*\\(/);
+  assert.doesNotMatch(dineIn,/sendScheduledToKitchenNow\s*\(|printThermalReceipt\s*\(|dispatchKitchen\s*\(|createKitchenTicket\s*\(/);
   const apiAppend=sourceBetween(posPricingApi,"const amendmentMode=","const requestFingerprint:");
   assert.match(apiAppend,/amendment_mode/);
   assert.doesNotMatch(apiAppend,/dispatch|print|kitchen_ticket|kot/i);
