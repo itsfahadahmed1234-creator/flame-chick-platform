@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/pos-dinein-flame-hour-2026-12-08
+      - fix/pos-dinein-table-amendments-2026-12-09
     paths:
       - "supabase/migrations/*.sql"
       - "supabase/tests/flame_chick_pos_order_sync_v1.sql"
@@ -50,6 +51,9 @@ jobs:
         run: |
           set -euo pipefail
           test -s supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
+          test -s supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql
+          grep -q "pos_dine_in_items_added" supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql
+          grep -q "POS_DINE_IN_APPEND_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
           grep -q "local_revision,source,fulfillment_type,status" supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
           grep -q "POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
 

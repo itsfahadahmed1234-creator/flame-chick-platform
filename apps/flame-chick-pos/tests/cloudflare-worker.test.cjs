@@ -25,7 +25,7 @@ test('public asset build includes only the approved POS browser assets', () => {
     'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg',
     'catalog-v3-adapter.js','catalog-v3-deal-view.js','catalog-v3.js',
     'index.html','media-url.js','payment-collection.js','qz-printing.js',
-    'qz/digital-certificate.txt','sync-coordinator.js','sync-v3.js'
+    'qz/digital-certificate.txt','sync-coordinator.js','sync-v3.js','dinein-offline-queue.js'
   ].sort());
   assert.equal(files.some((file) => file.startsWith('api/') || file.startsWith('tests/')), false);
 });
@@ -103,4 +103,16 @@ test('browser build includes the brand favicon and shared image resolver integra
   assert.match(html, /function posPublicImageUrl\(path\)/);
   assert.match(html, /const src=posPublicImageUrl\(imagePath\)/);
   assert.match(html, /const url=posPublicImageUrl\(product\.imageCurrentPath\)/);
+});
+
+
+test('Dine-in review Version URL is enabled and its exact HTTPS origin is allowed by the QZ signer', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'));
+  const reviewOrigin = 'https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev';
+  assert.equal(config.name, 'flamechickpos');
+  assert.equal(config.preview_urls, true);
+  assert.ok(workerSource.includes("'" + reviewOrigin + "'"));
+  assert.match(workerSource, /url\.protocol === 'https:'/);
+  assert.match(workerSource, /url\.origin === value/);
+  assert.match(workerSource, /!url\.port/);
 });

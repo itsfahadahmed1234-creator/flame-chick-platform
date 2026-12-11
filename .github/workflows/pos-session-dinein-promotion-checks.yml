@@ -5,6 +5,7 @@ on:
     branches:
       - fix/pos-session-dinein-release-2026-12-08
       - fix/pos-dinein-payment-queue-2026-12-08
+      - fix/pos-dinein-table-amendments-2026-12-09
     paths:
       - "apps/flame-chick-pos/**"
       - "tests/pos-session-refresh.test.mjs"

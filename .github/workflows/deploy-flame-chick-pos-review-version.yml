@@ -1,0 +1,71 @@
+name: Flame Chick POS Dine-in Review Version (no production traffic)
+
+on:
+  push:
+    branches:
+      - fix/pos-dinein-table-amendments-2026-12-09
+    paths:
+      - "apps/flame-chick-pos/**"
+      - ".github/workflows/deploy-flame-chick-pos-review-version.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flamechickpos-dinein-review-version
+  cancel-in-progress: false
+
+jobs:
+  upload-review-version:
+    if: github.ref == 'refs/heads/fix/pos-dinein-table-amendments-2026-12-09'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/flame-chick-pos
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 831422f51dea96c387ae8917d451a6bf
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      VERCEL_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out this review candidate only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Install pinned POS tooling
+        run: npm install --no-audit --no-fund
+
+      - name: Run complete POS regression suite
+        run: npm run test:cloudflare
+
+      - name: Build allowlisted public assets
+        run: npm run build
+
+      - name: Validate Worker package without changing traffic
+        run: npx wrangler deploy --dry-run --outdir /tmp/flamechickpos-dinein-review-dry-run --config wrangler.jsonc
+
+      - name: Upload review-only Worker version (no deployment/traffic change)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CLOUDFLARE_ACCOUNT_ID" = "831422f51dea96c387ae8917d451a6bf"
+          test -n "${CLOUDFLARE_API_TOKEN:-}"
+          npx wrangler versions upload \
+            --config wrangler.jsonc \
+            --preview-alias dinein-review \
+            --strict \
+            --message "Dine-in offline review candidate ${GITHUB_SHA}"
+          {
+            echo "### Flame Chick POS review version"
+            echo "- Source commit: ${GITHUB_SHA}"
+            echo "- Worker: flamechickpos"
+            echo "- Review URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev"
+            echo "- Upload mode: version only; no deployment or traffic percentage changed"
+            echo "- Backend bindings: existing live Production Supabase resources (do not create test orders/payments)"
+          } >> "$GITHUB_STEP_SUMMARY"

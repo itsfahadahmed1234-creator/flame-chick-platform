@@ -123,26 +123,37 @@ DECLARE
   pickup_local uuid:='e1111111-1111-4111-8111-111111111112';
   delivery_local uuid:='e1111111-1111-4111-8111-111111111113';
   duplicate_table_local uuid:='e1111111-1111-4111-8111-111111111114';
+  atomic_local uuid:='e1111111-1111-4111-8111-111111111116';
   req uuid:='e2222222-2222-4222-8222-222222222221';
   result jsonb;
   payload jsonb;
   changed jsonb;
   v_dine_order_id uuid;
+  first_dine_item_id uuid;
+  append_item_count bigint;
+  append_line_sum numeric;
+  append_first_item_id uuid;
+  append_audit_count bigint;
   pickup_order_id uuid;
   delivery_order_id uuid;
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
+  atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
+  atomic_order_id uuid;
   unique_table_rejected boolean:=false;
   status_request uuid:='e4444444-4444-4444-8444-444444444441';
+  atomic_status_request uuid:='e4444444-4444-4444-8444-444444444442';
   cancel_local uuid:='e1111111-1111-4111-8111-111111111115';
   cancel_order_id uuid;
   status_payload jsonb;
+  pos_created_at timestamptz:=clock_timestamp()-interval '10 minutes';
 BEGIN
   -- Dine-in walk-in: no phone, no payment method, table is server persisted.
   payload:=jsonb_build_object(
     'source','pos','restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
     'local_order_id',dine_local::text,'idempotency_key','flame-chick-pos-'||dine_local::text,
     'request_hash',repeat('1',64),'local_revision',2,
+    'pos_created_at',pos_created_at,
     'fulfillment_type','dine_in','customer_name','Dine-in Walk-in','customer_phone',NULL,
     'table_reference','TABLE-01','table_label_snapshot','Table 1',
     'catalog_publication_id',publication,'catalog_version',1,
@@ -161,7 +172,9 @@ BEGIN
      OR (SELECT local_revision FROM public.orders WHERE local_order_id=dine_local::text)<>2
      OR result->>'fulfillment_type'<>'dine_in' OR (result->>'balance_due')::numeric<>100
      OR (SELECT customer_phone FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
-     OR (SELECT payment_method_summary FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL THEN
+     OR (SELECT payment_method_summary FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
+     OR (SELECT placed_at FROM public.orders WHERE local_order_id=dine_local::text) IS DISTINCT FROM pos_created_at
+     OR (SELECT created_at FROM public.orders WHERE local_order_id=dine_local::text)<=pos_created_at THEN
     RAISE EXCEPTION 'POS_DINE_IN_WALKIN_CREATE_FAILED: %',result;
   END IF;
   v_dine_order_id:=(result->>'order_id')::uuid;
@@ -199,6 +212,10 @@ BEGIN
      OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_REVISION_UPDATE_FAILED: %',result;
   END IF;
+  -- Capture the accepted line after the allowed pre-kitchen revision replacement.
+  SELECT id INTO first_dine_item_id FROM public.order_items
+  WHERE order_id=v_dine_order_id ORDER BY line_number LIMIT 1;
+  IF first_dine_item_id IS NULL THEN RAISE EXCEPTION 'POS_DINE_IN_CURRENT_ITEM_MISSING'; END IF;
 
   result:=public.flame_chick_sync_pos_order(payload);
   IF result->>'ok'<>'true' OR result->>'stale_revision'<>'true'
@@ -230,6 +247,68 @@ BEGIN
   IF result->>'ok'<>'true' OR result->>'status'<>'served'
      OR (SELECT served_at FROM public.orders WHERE id=v_dine_order_id) IS NULL THEN
     RAISE EXCEPTION 'POS_STATUS_DINE_IN_SERVED_FAILED: %',result;
+  END IF;
+
+  -- A Served Dine-in table can receive new items without replacing or
+  -- re-numbering its original kitchen lines. Retries at the same revision
+  -- must not append the same item or audit event twice.
+  changed:=jsonb_set(
+    jsonb_set(
+      jsonb_set(
+        jsonb_set(
+          jsonb_set(
+            jsonb_set(
+              jsonb_set(payload,'{local_revision}',to_jsonb(4),true),
+              '{request_hash}',to_jsonb(repeat('8',64)),true
+            ),
+            '{notes}',to_jsonb('valid later revision'::text),true
+          ),
+          '{subtotal}',to_jsonb(100),true
+        ),
+        '{total}',to_jsonb(100),true
+      ),
+      '{amendment_mode}',to_jsonb('append'::text),true
+    ),
+    '{base_server_revision}',to_jsonb(3),true
+  );
+  changed:=jsonb_set(changed,'{full_order_subtotal}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb('e3333333-3333-4333-8333-333333333339'::text),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  SELECT count(*),sum(line_total) INTO append_item_count,append_line_sum
+  FROM public.order_items WHERE order_id=v_dine_order_id;
+  SELECT id INTO append_first_item_id FROM public.order_items
+  WHERE order_id=v_dine_order_id AND line_number=1;
+  SELECT count(*) INTO append_audit_count FROM public.order_status_history
+  WHERE order_id=v_dine_order_id AND action='pos_dine_in_items_added';
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'false'
+     OR result->>'status'<>'served' OR result->>'local_revision'<>'4'
+     OR (SELECT subtotal FROM public.orders WHERE id=v_dine_order_id)<>200
+     OR (SELECT total FROM public.orders WHERE id=v_dine_order_id)<>200
+     OR append_item_count<>2 OR append_first_item_id<>first_dine_item_id
+     OR append_line_sum<>200 OR append_audit_count<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_FAILED: result %, item_count %, line_sum %, first_item %, expected_first %, audit_count %',
+      result,append_item_count,append_line_sum,append_first_item_id,first_dine_item_id,append_audit_count;
+  END IF;
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=v_dine_order_id AND action='pos_dine_in_items_added')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- An older POS revision cannot append over the current accepted revision.
+  -- The RPC safely acknowledges it as stale and does not insert more lines.
+  status_payload:=jsonb_set(changed,'{local_revision}',to_jsonb(3),true);
+  status_payload:=jsonb_set(status_payload,'{base_server_revision}',to_jsonb(2),true);
+  status_payload:=jsonb_set(status_payload,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
+  status_payload:=jsonb_set(status_payload,'{request_hash}',to_jsonb(repeat('9',64)),true);
+  result:=public.flame_chick_sync_pos_order(status_payload);
+  IF result->>'ok'<>'true' OR result->>'stale_revision'<>'true'
+     OR result->>'local_revision'<>'4'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2
+     OR (SELECT total FROM public.orders WHERE id=v_dine_order_id)<>200 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_STALE_REVISION_NOT_REJECTED: %',result;
   END IF;
 
   -- Cashier cannot cancel. Manager can cancel with a required audit reason.
@@ -270,25 +349,40 @@ BEGIN
     RAISE EXCEPTION 'POS_DINE_IN_TABLE_CONCURRENCY_NOT_ENFORCED';
   END IF;
 
-  -- A served Dine-in payment is allowed at the same immutable order revision.
-  -- Exact retries return the same successful payment and never create a duplicate.
+  -- A Served Dine-in payment can settle the appended full table total at
+  -- the same content revision, with exact replay protection.
   changed:=jsonb_set(
     jsonb_set(
-      jsonb_set(payload,'{local_revision}',to_jsonb(3),true),
+      jsonb_set(payload,'{local_revision}',to_jsonb(4),true),
       '{notes}',to_jsonb('valid later revision'::text),true
     ),
-    '{request_hash}',to_jsonb(repeat('2',64)),true
+    '{request_hash}',to_jsonb(repeat('8',64)),true
   );
+  changed:=jsonb_set(changed,'{subtotal}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{total}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{items}',(
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'line_kind','product','product_id',product,'product_variant_id',variant,'deal_id',NULL,
+        'quantity',1,'product_name_snapshot','QA POS Product','variant_label_snapshot','Regular',
+        'deal_title_snapshot',NULL,'unit_price_snapshot',100,'line_total',100,'item_notes',NULL,
+        'item_snapshot',jsonb_build_object('schemaVersion',3,'publicationId',publication,'source','server_v3_pricing'),
+        'modifiers','[]'::jsonb,'components','[]'::jsonb
+      ) ORDER BY line_number
+    ) FROM public.order_items WHERE order_id=v_dine_order_id
+  ),true);
+  changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(manager::text),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('8',64)),true);
   changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
-    'request_id',dine_payment_request,'amount',100,'payment_method','cash'
+    'request_id',dine_payment_request,'amount',200,'payment_method','cash'
   ),true);
   result:=public.flame_chick_sync_pos_order(changed);
-  IF result->>'ok'<>'true' OR result->>'local_revision'<>'3'
+  IF result->>'ok'<>'true' OR result->>'local_revision'<>'4'
      OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
-     OR (result->>'paid_amount')::numeric<>100 OR (result->>'balance_due')::numeric<>0
-     OR (SELECT local_revision FROM public.orders WHERE id=v_dine_order_id)<>3
+     OR (result->>'paid_amount')::numeric<>200 OR (result->>'balance_due')::numeric<>0
+     OR (SELECT local_revision FROM public.orders WHERE id=v_dine_order_id)<>4
      OR (SELECT count(*) FROM public.payments WHERE order_id=v_dine_order_id
-          AND idempotency_key=dine_payment_request::text AND amount=100
+          AND idempotency_key=dine_payment_request::text AND amount=200
           AND payment_method='cash' AND status='succeeded')<>1
      OR NOT EXISTS(SELECT 1 FROM public.order_status_history
           WHERE order_id=v_dine_order_id AND action='payment_collection_completed')
@@ -300,9 +394,87 @@ BEGIN
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
      OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
      OR (SELECT count(*) FROM public.payments WHERE order_id=v_dine_order_id)<>1
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>2
      OR (SELECT count(*) FROM public.order_status_history WHERE order_id=v_dine_order_id
           AND action='payment_collection_completed')<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Add items and collect the full balance in one atomic Production command.
+  payload:=jsonb_set(payload,'{local_order_id}',to_jsonb(atomic_local::text),true);
+  payload:=jsonb_set(payload,'{idempotency_key}',to_jsonb('flame-chick-pos-'||atomic_local::text),true);
+  payload:=jsonb_set(payload,'{request_hash}',to_jsonb(repeat('b',64)),true);
+  payload:=jsonb_set(payload,'{local_revision}',to_jsonb(1),true);
+  payload:=jsonb_set(payload,'{table_reference}',to_jsonb('TABLE-03'::text),true);
+  payload:=jsonb_set(payload,'{table_label_snapshot}',to_jsonb('Table 3'::text),true);
+  result:=public.flame_chick_sync_pos_order(payload);
+  IF result->>'ok'<>'true' OR result->>'status'<>'new' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_FIXTURE_CREATE_FAILED: %',result;
+  END IF;
+  atomic_order_id:=(result->>'order_id')::uuid;
+  status_payload:=jsonb_build_object(
+    'order_id',atomic_order_id,'actor_user_id',cashier,'request_id',atomic_status_request,
+    'to_status','accepted'
+  );
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_ACCEPT_FAILED: %',result; END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_PREPARING_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_READY_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('served'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'served' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_ATOMIC_SERVED_FAILED: %',result;
+  END IF;
+
+  changed:=jsonb_set(payload,'{local_revision}',to_jsonb(2),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('c',64)),true);
+  changed:=jsonb_set(changed,'{subtotal}',to_jsonb(100),true);
+  changed:=jsonb_set(changed,'{total}',to_jsonb(100),true);
+  changed:=jsonb_set(changed,'{amendment_mode}',to_jsonb('append'::text),true);
+  changed:=jsonb_set(changed,'{base_server_revision}',to_jsonb(1),true);
+  changed:=jsonb_set(changed,'{full_order_subtotal}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
+  changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
+    'request_id',atomic_payment_request,'amount',200,'payment_method','cash'
+  ),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'false'
+     OR result->>'local_revision'<>'2' OR result->>'status'<>'completed'
+     OR result->>'payment_status'<>'paid'
+     OR (result->>'subtotal')::numeric<>200 OR (result->>'total')::numeric<>200
+     OR (result->>'paid_amount')::numeric<>200 OR (result->>'balance_due')::numeric<>0
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
+     OR (SELECT sum(line_total) FROM public.order_items WHERE order_id=atomic_order_id)<>200
+     OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id
+          AND idempotency_key=atomic_payment_request::text AND amount=200 AND status='succeeded')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='pos_dine_in_items_added')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='payment_collection_completed')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_AND_PAY_ATOMIC_FAILED: %',result;
+  END IF;
+
+  -- A different authorized cashier/manager can retry the exact payment request;
+  -- the exact revision and payment ID acknowledge without creating duplicates.
+  changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(manager::text),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
+     OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id)<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='pos_dine_in_items_added')<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
+          AND action='payment_collection_completed')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_AND_PAY_CROSS_STAFF_REPLAY_FAILED: %',result;
   END IF;
 
   -- Rider is not authorized to create/synchronize an order, even if the

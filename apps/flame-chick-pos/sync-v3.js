@@ -257,10 +257,16 @@
     if (proposedPaymentMethod !== null && !['cod', 'cash', 'card', 'online'].includes(proposedPaymentMethod)) {
       throw fail('Choose COD, Cash, Card or Online as the customer\'s preferred Delivery payment method.', 'POS_DELIVERY_PAYMENT_PREFERENCE_INVALID');
     }
+    const posCreatedAtText = fulfillment_type === 'dine_in' ? String(identity.createdAt || '').trim() : '';
+    const posCreatedAtMs = posCreatedAtText ? Date.parse(posCreatedAtText) : NaN;
+    if (posCreatedAtText && !Number.isFinite(posCreatedAtMs)) {
+      throw fail('The saved POS order creation time is invalid.', 'POS_CREATED_AT_INVALID');
+    }
     const payload = {
       action: 'sync_pos_order',
       local_order_id: identity.syncOrderId,
       local_revision: identity.localRevision,
+      ...(posCreatedAtText ? { pos_created_at: new Date(posCreatedAtMs).toISOString() } : {}),
       publication_id: snapshot.publicationId,
       version_id: snapshot.versionId,
       fulfillment_type,
@@ -309,6 +315,26 @@
   function orderContentSignature(order,snapshot,branchId,dependencies) {
     return syncPayloadContentSignature(buildSyncPayload(order,snapshot,branchId,dependencies));
   }
+  // The current Order API select projection omits line_kind. The database
+  // CHECK constraint enforces mutually exclusive product/deal FK shapes; infer
+  // only from a complete valid shape and reject any supplied type that disagrees.
+  // Never guess a kind from a title, price, snapshot label or client-supplied value.
+  function remoteOrderLineKind(line) {
+    if (!isRecord(line)) return null;
+    const explicit = String(line.line_kind || '').trim().toLowerCase();
+    const productId = String(line.product_id || '').trim();
+    const variantId = String(line.product_variant_id || '').trim();
+    const dealId = String(line.deal_id || '').trim();
+    const productShape = UUID_RE.test(productId) && UUID_RE.test(variantId) && !dealId;
+    const dealShape = UUID_RE.test(dealId) && !productId && !variantId;
+    if (explicit === 'product') return productShape ? 'product' : null;
+    if (explicit === 'deal') return dealShape ? 'deal' : null;
+    if (explicit) return null;
+    if (productShape) return 'product';
+    if (dealShape) return 'deal';
+    return null;
+  }
+
   function serverOrderMatchesSyncPayload(order,payload,serverOrder) {
     if (!isRecord(order)||!isRecord(payload)||!isRecord(serverOrder)) return false;
     const raw=isRecord(serverOrder.raw)?serverOrder.raw:serverOrder;
@@ -330,23 +356,69 @@
     if(!remoteItems||remoteItems.length!==payload.items.length)return false;
     for(let i=0;i<payload.items.length;i++){
       const local=payload.items[i],remote=remoteItems[i];
-      if(local.kind!=="product"||remote.line_kind!=="product")return false;
-      const localModifiers=[];
-      for(const group of (Array.isArray(local.modifiers)?local.modifiers:[]))
-        for(const id of (Array.isArray(group.modifier_ids)?group.modifier_ids:[]))
-          localModifiers.push(String(group.modifier_group_id)+":"+String(id));
-      const remoteModifiers=[];
-      for(const modifier of (Array.isArray(remote.order_item_modifiers)?remote.order_item_modifiers:[])){
-        if(modifier.order_item_component_id||!modifier.modifier_group_id||!modifier.modifier_id)continue;
-        for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
-          remoteModifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+      if(Number(local.quantity)!==Number(remote.quantity)||
+         String(local.notes||"").trim()!==String(remote.item_notes||"").trim())return false;
+      const remoteKind = remoteOrderLineKind(remote);
+      if(local.kind==="product"&&remoteKind==="product"){
+        const localModifiers=[];
+        for(const group of (Array.isArray(local.modifiers)?local.modifiers:[]))
+          for(const id of (Array.isArray(group.modifier_ids)?group.modifier_ids:[]))
+            localModifiers.push(String(group.modifier_group_id)+":"+String(id));
+        const remoteModifiers=[];
+        for(const modifier of (Array.isArray(remote.order_item_modifiers)?remote.order_item_modifiers:[])){
+          if(modifier.order_item_component_id||!modifier.modifier_group_id||!modifier.modifier_id)continue;
+          for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
+            remoteModifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+        }
+        localModifiers.sort();remoteModifiers.sort();
+        if(String(local.product_id||"")!==String(remote.product_id||"")||
+           String(local.product_variant_id||"")!==String(remote.product_variant_id||"")||
+           stableJson(localModifiers)!==stableJson(remoteModifiers))return false;
+        continue;
       }
-      localModifiers.sort();remoteModifiers.sort();
-      if(String(local.product_id||"")!==String(remote.product_id||"")||
-         String(local.product_variant_id||"")!==String(remote.product_variant_id||"")||
-         Number(local.quantity)!==Number(remote.quantity)||
-         String(local.notes||"").trim()!==String(remote.item_notes||"").trim()||
-         stableJson(localModifiers)!==stableJson(remoteModifiers))return false;
+      if(local.kind!=="deal"||remoteKind!=="deal"||
+         String(local.deal_id||"")!==String(remote.deal_id||""))return false;
+      const itemSnapshot=isRecord(remote.item_snapshot)?remote.item_snapshot:{};
+      if(String(itemSnapshot.dealVariantId||"")!==String(local.deal_variant_id||""))return false;
+      const localComponents=[];
+      for(const group of (Array.isArray(local.component_groups)?local.component_groups:[])){
+        const groupId=String(group.component_group_id||"");
+        for(const component of (Array.isArray(group.components)?group.components:[])){
+          const modifiers=[];
+          for(const modifierGroup of (Array.isArray(component.modifiers)?component.modifiers:[]))
+            for(const modifierId of (Array.isArray(modifierGroup.modifier_ids)?modifierGroup.modifier_ids:[]))
+              modifiers.push(String(modifierGroup.modifier_group_id||"")+":"+String(modifierId));
+          modifiers.sort();
+          localComponents.push({
+            groupId,
+            optionId:String(component.component_option_id||""),
+            productId:String(component.product_id||""),
+            variantId:String(component.product_variant_id||""),
+            modifiers
+          });
+        }
+      }
+      const remoteComponents=[];
+      for(const component of (Array.isArray(remote.order_item_components)?remote.order_item_components:[])){
+        const quantity=Math.max(1,Math.trunc(Number(component.quantity)||1));
+        const snapshot=isRecord(component.component_snapshot)?component.component_snapshot:{};
+        const modifiers=[];
+        for(const modifier of (Array.isArray(component.order_item_modifiers)?component.order_item_modifiers:[])){
+          if(!modifier.modifier_group_id||!modifier.modifier_id)continue;
+          for(let n=0;n<Math.max(1,Number(modifier.quantity)||1);n++)
+            modifiers.push(String(modifier.modifier_group_id)+":"+String(modifier.modifier_id));
+        }
+        modifiers.sort();
+        for(let n=0;n<quantity;n++)remoteComponents.push({
+          groupId:String(component.deal_component_id||""),
+          optionId:String(snapshot.componentOptionId||""),
+          productId:String(component.selected_product_id||""),
+          variantId:String(component.selected_variant_id||""),
+          modifiers
+        });
+      }
+      const canonical=rows=>rows.map(row=>stableJson(row)).sort();
+      if(stableJson(canonical(localComponents))!==stableJson(canonical(remoteComponents)))return false;
     }
     return true;
   }
@@ -364,6 +436,6 @@
   return Object.freeze({
     UUID_RE, ensureIdentity, nextRevision, normalizeFulfillment,
     buildSyncPayload, syncPayloadContentSignature, orderContentSignature,
-    serverOrderMatchesSyncPayload, acknowledgementMatches, isRecoverableHttpStatus
+    serverOrderMatchesSyncPayload, remoteOrderLineKind, acknowledgementMatches, isRecoverableHttpStatus
   });
 });
