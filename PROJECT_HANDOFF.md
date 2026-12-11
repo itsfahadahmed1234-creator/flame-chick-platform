@@ -6198,3 +6198,12 @@ Open the review URL, sign in, confirm page loading and inspect the Tables view r
 - The Manager/Admin/Owner **Reconcile table snapshot** control exists only for the exact table ID + table label mismatch. It updates local IndexedDB, keeps Needs Review and sends no Production request. The later Retry Production sync is separate and can create an order in Production if the exact lookup finds none; do not retry until that Production write is explicitly approved.
 - Browser acceptance remains outstanding. Open the review URL, hard-refresh, sign in with an authorized Manager/Admin/Owner account, inspect the existing queue row, verify the current table, then use only the local reconciliation action. Do not click Retry yet.
 - PR #61 remains Draft/open/unmerged. No hosted Supabase change, Production order/payment write, merge, main/release update, Website/Admin/Rider change, QZ secret change, or Supabase Logs/Logs Explorer/log query occurred.
+
+
+### December 11, 2026 — review version 39
+
+- Added visible Table column to Local POS Orders so the current local Dine-in table label can be verified before local snapshot reconciliation (runtime commit 105ebf04a13195bbc6f8f302afa7d7d1cd73392b; test commit 55c10a4f8ed98a364f116c33a8d7f232bb2d012a).
+- Cloudflare review Worker is version **39**, ID 8e99b6e6-bff5-46cf-82f4-d0d3fc95f34c; version-only upload [48816818730] passed. Review URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Latest source/test PR runs green at this update: promotion [48816859982], offline history [48816859958], arrival/layout [48816860190]. Local-Supabase recovery [48816827648] still in progress at time of note; confirm before marking complete.
+- Live POS remains version **28 at 100% traffic**. PR #61 is Draft/open/unmerged. Browser acceptance of the queue label and local reconcile action remains outstanding. Reconcile only changes IndexedDB; Retry Production sync remains a distinct write which may create a Production test order if no same-ID order is found.
+- No Supabase logs/Logs Explorer/log query, hosted Supabase mutation, Production payment/close, merge, live traffic shift, main/release update, Website/Admin/Rider change, or QZ secret change occurred.
