@@ -1884,7 +1884,20 @@ async function flameChickResumeStaffSession(){
 function bindFlameChickStaffSessionLifecycle(){
   if(flameChickSessionLifecycleBound)return;
   flameChickSessionLifecycleBound=true;
-  const resume=()=>{if(document.visibilityState!=='hidden')void flameChickResumeStaffSession();};
+  const resume=event=>{
+    if(document.visibilityState==='hidden')return;
+    void (async()=>{
+      try{await flameChickResumeStaffSession();}
+      catch(error){console.warn('POS staff session resume will retry.',error?.message||error);}
+      // The dedicated online handler below performs its own ordered recovery.
+      // On focus/pageshow/visibility return, flush the outbox after auth refresh.
+      if(event?.type==='online'||!db||!navigator.onLine||
+         !flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id)return;
+      try{await syncPending();}
+      catch(error){console.warn('POS outbox resume will retry safely.',error?.message||error);}
+      schedulePosOrderSyncRetry();
+    })();
+  };
   window.addEventListener('pageshow',resume);
   window.addEventListener('focus',resume);
   document.addEventListener('visibilitychange',resume);
@@ -2625,18 +2638,19 @@ const SYNC_RETRY_MAX_MS=120000;
 let syncRetryTimer=null;
 function schedulePosOrderSyncRetry(){
   if(syncRetryTimer){clearTimeout(syncRetryTimer);syncRetryTimer=null;}
-  if(!db||!navigator.onLine||!flameChickStaffSession?.access_token)return;
+  if(!db||!navigator.onLine||!flameChickStaffSession?.access_token||
+     !flameChickStaffProfile?.branch_id||!catalogSnapshot||catalogSnapshot.schemaVersion!==3||
+     !window.FlameChickPosSyncCoordinator?.nextPosOrderRetryAt)return;
   void all(STORES.queue).then(rows=>{
-    if(!navigator.onLine||!flameChickStaffSession?.access_token)return;
-    const retryAt=(Array.isArray(rows)?rows:[])
-      .filter(row=>row?.orderSource==='POS'&&String(row.syncStatus||'').toLowerCase()==='failed')
-      .map(row=>Date.parse(String(row.nextSyncAt||'')))
-      .filter(value=>Number.isFinite(value)&&value>0);
-    if(!retryAt.length)return;
-    const delay=Math.max(250,Math.min(SYNC_RETRY_MAX_MS,Math.min(...retryAt)-Date.now()));
+    if(!navigator.onLine||!flameChickStaffSession?.access_token||
+       !flameChickStaffProfile?.branch_id)return;
+    const retryAt=window.FlameChickPosSyncCoordinator.nextPosOrderRetryAt(rows,Date.now(),180000);
+    if(!Number.isFinite(retryAt))return;
+    const delay=Math.max(250,Math.min(SYNC_RETRY_MAX_MS,retryAt-Date.now()));
     syncRetryTimer=setTimeout(async()=>{
       syncRetryTimer=null;
-      if(!navigator.onLine||!flameChickStaffSession?.access_token)return;
+      if(!navigator.onLine||!flameChickStaffSession?.access_token||
+         !flameChickStaffProfile?.branch_id)return;
       try{await syncPending();}
       catch(error){console.warn('Automatic POS retry remains queued safely.',error?.message||error);}
       schedulePosOrderSyncRetry();
@@ -4720,37 +4734,31 @@ async function renderTablesModal(){
   }
   for(const [key,remote] of remoteDineChecksByTable)if(!openByTable.has(key))openByTable.set(key,remote);
   const moving=!!activeDineCheckId && $('orderType')?.value==='Dine-in';
-  const snapshotUnavailable=remoteDineSnapshotMeta.state==='unavailable';
+  const snapshotLive=remoteDineSnapshotMeta.state==='live';
   $('tablesModalTitle').textContent=moving?'Move Table':'Open Tables';
   $('tablesModalHint').textContent=moving
-    ?'Select an available table to move this open check. The order and all items will stay the same.'
-    :remoteDineSnapshotMeta.state==='live'
-      ?'Open checks are verified from Production for this branch.'
-      :remoteDineSnapshotMeta.state==='cached'
-        ?'Offline / connection limited · Occupied tables are shown from the last saved Production snapshot ('+
-          (remoteDineSnapshotMeta.savedAt?new Date(remoteDineSnapshotMeta.savedAt).toLocaleString():'time unavailable')+
-          '). Other terminals may have changed; unverified empty tables are disabled. This POS can reuse a table it has locally closed.'
-        :'Production table status could not be verified on this POS. Unknown tables are disabled until a branch snapshot is available.';
+    ?'Select an unoccupied table to move this open check. The order and all items will stay the same.'
+    :snapshotLive
+      ?'Open checks are verified from Production for this branch. Empty tables are available on this POS.'
+      :'Single-POS offline mode · Known open checks stay occupied. Empty tables remain available on this POS and will sync when connectivity returns.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{
     const order=openByTable.get(String(table.id))||openByTable.get(String(table.name));
     const isCurrent=current&&String(current.id)===String(table.id);
     const locallyReleased=!order&&[String(table.id),String(table.name)].some(key=>locallyReleasedTables.has(key));
-    // A cached snapshot can prove that a table was occupied, but cannot prove
-    // that a previously-empty table stayed empty while this terminal was offline.
-    // Fail closed until a live Production snapshot returns; preserve the explicit
-    // local-close exception so this POS can reuse its own just-released table.
-    const unverified=remoteDineSnapshotMeta.state!=='live'&&!order&&!isCurrent&&!locallyReleased;
-    const state=isCurrent?'CURRENT':(order?'OPEN':(locallyReleased?'RELEASED HERE':(unverified?'UNVERIFIED':'AVAILABLE')));
-    const disabled=(moving&&(isCurrent||!!order))||unverified;
+    // This installation is the only POS terminal. The last cached Production
+    // snapshot preserves known occupancy, while an unoccupied local table
+    // remains selectable offline; there is no competing terminal to reserve it.
+    const state=isCurrent?'CURRENT':(order?'OPEN':(locallyReleased?'RELEASED HERE':(snapshotLive?'AVAILABLE':'AVAILABLE HERE')));
+    const disabled=!!(moving&&(isCurrent||!!order));
     return '<button type="button" class="table-tile '+(order?'open ':'')+(isCurrent?'current ':'')+(disabled?'disabled':'')+
       '" data-open-table="'+esc(table.id)+'" '+(disabled?'disabled aria-disabled="true"':'')+'>'+
       '<div class="table-name">'+esc(table.name)+'</div><div class="table-state">'+state+'</div>'+
       (order?'<div class="table-open-total">Rs. '+money(order.total??order.Total)+'</div>'+
         '<div class="table-open-meta">'+(order.items||[]).reduce((n,item)=>n+(Number(item.quantity)||1),0)+
         ' items · '+new Date(order.createdAt||order.DateTime||Date.now()).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</div>':
-        '<div class="table-open-meta">'+(unverified?'Status unknown · reconnect to verify':'Tap to start a check')+'</div>')+
+        '<div class="table-open-meta">'+(snapshotLive?'Tap to start a check':'Available on this POS · sync when online')+'</div>')+
       '</button>';
   }).join('');
   $('tablesBody').innerHTML=tiles||'<div class="empty">No active tables. Use Manage Tables to add one.</div>';
@@ -5216,6 +5224,8 @@ async function saveLocalOrder(){
       if(isPreorder){order.arrivalTime=arrivalISO;order.prepareAt=prepareAtISO;order.kitchenTiming='schedule';}
       else{delete order.arrivalTime;delete order.prepareAt;delete order.kitchenTiming;}
       order=prepareLocalPosSyncOrder(order,{bumpRevision:true,preserveCatalog:!!order.serverOrderId});
+      // Save Table revisions are database-only append operations. They never
+      // create, print or dispatch a follow-up kitchen/KOT ticket.
       if(appendItems){
         try{
           order=offlineQueue.enqueueAppend(order,{
@@ -5248,7 +5258,9 @@ async function saveLocalOrder(){
     cart=[];$('customerName').value='';$('phone').value='';$('notes').value='';renderCart();
     $('placeBtn').textContent='PLACE ORDER';$('payCloseBtn').style.display='none';
     activeDineCheckId='';selectedTableId='';$('selectedTableBadge').textContent='No table';$('selectTableBtn').textContent='Select table';
-    resetPreorderState();resetMenuToStart();await updateSyncBox();if(navigator.onLine)syncPending();return;
+    resetPreorderState();resetMenuToStart();await updateSyncBox();
+    if(navigator.onLine)void syncPending().catch(error=>console.warn('Saved Dine-in check remains safely queued for Production sync.',error?.message||error));
+    return;
   }
 
   const existingEditId=window.editingLocalOrderId||'';
@@ -5498,8 +5510,9 @@ async function syncPendingUnifiedPosOrderPass(){
   const candidates=[];
   const queuedIds=new Set(queueRows.map(row=>String(row.localOrderId||'')));
   for(const [id,row] of byId){
-    if(row.orderSource!=='POS'||row.syncStatus==='needs_review'||!queuedIds.has(id))continue;
-    if(row.nextSyncAt&&Date.parse(String(row.nextSyncAt))>Date.now())continue;
+    if(!queuedIds.has(id))continue;
+    const retryAt=window.FlameChickPosSyncCoordinator.getPosOrderRetryAt(row,Date.now(),180000);
+    if(retryAt===null||retryAt>Date.now())continue;
     candidates.push({id,order:row});
   }
   candidates.sort((a,b)=>String(a.order.createdAt||'').localeCompare(String(b.order.createdAt||'')));
@@ -5572,6 +5585,11 @@ async function syncPendingUnifiedPosOrderPass(){
       const latestOrders=await all(STORES.orders);
       if(offlineQueue.hasEarlierLocalClosePending(order,latestOrders)){
         blockedByEarlierTableClose++;
+        // Avoid a hot retry loop while the previous offline-paid check is
+        // waiting ahead of this new order in the same table's sync sequence.
+        order.syncStatus='pending';
+        order.nextSyncAt=new Date(Date.now()+SYNC_RETRY_BASE_MS).toISOString();
+        await persistPosOrderAndQueue(order,true);
         continue;
       }
     }
