@@ -97,9 +97,11 @@ The following checks were confirmed against implementation/test head \`f28ed6693
 | PR — POS Session and Dine-in Promotion | [48840579867](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48840579867) | **Passed** — same regression/build/dry-run stages |
 | PR — POS Arrival Chime and Compact Inbox Status | [48840579930](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48840579930) | **Passed** — regression/build/dry-run |
 | PR — POS Offline History Reconciliation | [48840579861](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48840579861) | **Passed** |
-| PR — Dine-in Revision and Payment Recovery on disposable local Supabase | [48840579851](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48840579851) | **Still running when this handoff was written. Confirm before calling all CI green.** |
+| PR — Dine-in Revision and Payment Recovery on disposable local Supabase | [48840579851](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48840579851) | **Passed** — disposable local Supabase startup without log services, full migration apply, Dine-in revision/payment/idempotent replay/table-release SQL tests, and clean shutdown |
 
 The disposable database workflow explicitly starts local Supabase without log services. It is not the user's hosted Production project. Do not access any logs.
+
+**Validation is now complete:** run `48840579851` completed successfully after this table was first written. All five workflows listed above are green on source/test head `f28ed6693fdb56878f694d3e5fcf4264ee4275d7`.
 
 Earlier test runs failed because of newly added test matcher assumptions and a pre-initialization test-harness guard; these were corrected. The latest source-head push and PR promotion runs pass. The latest review-only upload workflow failed before build/upload on an earlier source head because its regression tests failed, so it did **not** upload a new Worker version.
 
