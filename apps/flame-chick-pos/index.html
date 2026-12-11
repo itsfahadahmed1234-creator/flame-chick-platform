@@ -6035,8 +6035,10 @@ async function showQueue(){
         const editTable=FLAME_CHICK_ORDER_API_READY&&!o.serverOrderId&&o.fulfillmentType==='Dine-in'&&/active Production check/i.test(String(o.lastSyncError||''))
           ?'<button type="button" class="btn" data-edit-pos-order="'+esc(o.localOrderId)+'">Change table</button>'
           :'';
+        const tableSnapshotChanges=offlineQueue?.getInitialDineInCoreChanges?.(o,o.initialDineInSyncSnapshot);
         const tableSnapshotCanBeReconciled=canReviewDineIn&&FLAME_CHICK_ORDER_API_READY&&st==='needs_review'&&
-          o.fulfillmentType==='Dine-in'&&!o.serverOrderId&&
+          o.fulfillmentType==='Dine-in'&&!o.serverOrderId&&Array.isArray(tableSnapshotChanges)&&
+          tableSnapshotChanges.length===2&&tableSnapshotChanges.every(field=>field==='tableId'||field==='tableNumber')&&
           !!offlineQueue?.rebaseInitialDineInTable?.(o,o.tableId,o.tableNumber);
         const reconcileTable=tableSnapshotCanBeReconciled
           ?'<button type="button" class="btn" data-reconcile-pos-table-snapshot="'+esc(o.localOrderId)+'">Reconcile table snapshot</button>'
