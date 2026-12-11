@@ -6188,3 +6188,13 @@ Open the review URL, sign in, confirm page loading and inspect the Tables view r
 - Review upload from the earlier test head failed before Worker upload because a test assertion was double-escaped. No new version was produced by that run. Latest review version remains **35** at the `dinein-review` alias; live POS remains **version 28 at 100% traffic**. A fresh review-only upload is required after all checks pass.
 - PR #61 remains Draft/open/unmerged. No live traffic shift, Production order/payment write, hosted migration, merge, Website/Admin/Rider change, main/release update, QZ secret change or Supabase log-query access occurred. The Supabase Logs/Logs Explorer/Log Ingestion restriction remains absolute.
 - Detailed implementation, failure analysis and exact browser acceptance procedure: `docs/handoffs/2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md`, section **December 11, 2026 — initial Dine-in table-transfer snapshot mismatch repair**.
+
+
+### December 11, 2026 — Dine-in snapshot repair review build
+
+- Review build is now **Cloudflare Worker version 38**, version ID 0b52eba8-6cf4-4492-ac02-5d7c0e60ab26, alias dinein-review: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Upload workflow [48814472692](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/48814472692) passed full POS regression, allowlisted asset build, Wrangler dry-run and version-only upload. All four project-owned PR workflows passed on source head 1b624086d0ce98a101fc722e4c027fb7228c1afa: [promotion 48814484641], [offline history 48814484893], [arrival/layout 48814484777], [disposable local Supabase recovery 48814484680].
+- Read-only Cloudflare metadata verified version 38 as preview version; latest live deployment remains version **28 at 100% traffic**. No live deployment or traffic change occurred.
+- The Manager/Admin/Owner **Reconcile table snapshot** control exists only for the exact table ID + table label mismatch. It updates local IndexedDB, keeps Needs Review and sends no Production request. The later Retry Production sync is separate and can create an order in Production if the exact lookup finds none; do not retry until that Production write is explicitly approved.
+- Browser acceptance remains outstanding. Open the review URL, hard-refresh, sign in with an authorized Manager/Admin/Owner account, inspect the existing queue row, verify the current table, then use only the local reconciliation action. Do not click Retry yet.
+- PR #61 remains Draft/open/unmerged. No hosted Supabase change, Production order/payment write, merge, main/release update, Website/Admin/Rider change, QZ secret change, or Supabase Logs/Logs Explorer/log query occurred.
