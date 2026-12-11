@@ -358,3 +358,38 @@ The subsequent `2088c713d33e1fa887b8c5de6425ff3b1e84ab2c` commit only clarifies 
 4. The updated core-mismatch path fails before creating a replacement order. If it reports a genuine core-field difference, keep the record in Needs review for a deliberate reconciliation; do not bypass the conflict guard.
 
 PR #61 remains Draft/open/unmerged. Browser acceptance of these two reported failures is outstanding.
+
+
+## December 11, 2026 — initial Dine-in table-transfer snapshot mismatch repair
+
+### Root cause
+
+The local table-transfer handler changed the unsynced order's current `tableId` and `tableNumber`, but did not rebase the table identity stored in `initialDineInSyncSnapshot`. On reconnect, initial-create recovery compared those two snapshots, reported the changed fields as `table ID` and `table label`, and stopped before submitting a replacement Production order. This mismatch alone does not establish that the destination table was occupied.
+
+### POS-only code changes
+
+- `apps/flame-chick-pos/dinein-offline-queue.js`: added `rebaseInitialDineInTable()`. It accepts only an initial, unsynced Dine-in order with a valid original snapshot and table-identity-only differences. It rejects a server-linked order, a server local-order identity, pending payment, a locally closed check awaiting sync, or any non-table core-field difference.
+- The helper updates only the current table identity and those two identity fields in the original snapshot. It preserves the original item baseline, later additions, other saved order/payment fields and the existing local revision.
+- Preserving the local revision is intentional: the database sync RPC rejects a different request hash at an already-accepted revision. This avoids treating a table move as permission to overwrite an already-created server order.
+- `apps/flame-chick-pos/index.html`: the table-transfer path now applies the safe rebase before writing the new table assignment. Recovery and the in-flight initial-create response path retain fail-closed core-field checks so a server-linked or concurrently changed check is not silently moved to another table.
+- The Local POS Orders sync queue now offers **Reconcile table snapshot** only to Manager, Admin or Owner sessions and only when the two changed fields are exactly `tableId` and `tableNumber`. The action updates the order and queue atomically in local IndexedDB, preserves Needs Review, and does not call Production or trigger sync. The user must separately choose **Retry Production sync** after reviewing the table assignment.
+- If a retry's exact lookup discovers an existing Production order under the original identity, the snapshot comparison remains fail-closed. If no matching Production order is found, the subsequent retry may create the test order in Production; treat that explicit retry as a Production write.
+
+### Regression and deployment status at this checkpoint
+
+- Added tests for the table-only snapshot rebase, unchanged local revision, preserved item baseline/additions, refusal on other core differences/server links/pending payment, first-create in-flight guards, and Manager-only local reconciliation with no sync call.
+- Latest source/test commit: `12febf5f0c5373b4feeb232afec65fba66daac2f`. The runtime UI/helper changes are included by `d246eb2f6cdffb76ca5464f5864f86b35858ed99`; the latest commit fixes the source-test regex syntax.
+- Passing checks currently confirmed: push POS promotion `48814070361`; PR POS promotion `48814083031`; PR arrival/layout `48814083063`; PR offline-history regression `48814083026`.
+- Disposable local-Supabase Dine-in recovery workflow `48814083009` was still running at handoff update time. Do not mark validation fully green until that exact run completes successfully.
+- The review upload associated with earlier test head `d246eb2` failed in its full regression step because of the then-double-escaped test assertion. That upload did not produce a Worker version. Re-run the review-only upload after the current full validation is green.
+- Until a new upload is confirmed, the latest review Worker remains version 35 under alias `dinein-review`; live POS remains version 28 at 100% traffic. PR #61 remains Draft/open/unmerged. No live Worker traffic change, Supabase migration, Production order/payment write, main/release branch change, Website/Admin/Rider change, QZ secret change, or Supabase Logs/Logs Explorer/log query was made for this follow-up.
+
+### Safe browser acceptance after a new review version is confirmed
+
+1. Open the review URL and hard-refresh after the new version is uploaded.
+2. Sign in as Manager, Admin or Owner and inspect the existing Needs Review row. For the exact table-ID/table-label conflict, verify **Reconcile table snapshot** is offered.
+3. Use that action only after confirming the displayed current table assignment is the intended one. It is a local IndexedDB correction; it must leave the row in Needs Review and must not send a Production request.
+4. Do not select **Retry Production sync** until the possible Production create has been explicitly approved. A retry may create the test order if the exact lookup finds no existing server order.
+5. Do not repeat retries blindly, delete the row, collect payment again, or close the table as part of this snapshot repair.
+
+The Supabase log-query / Logs Explorer / Log Ingestion restriction remains absolute.
