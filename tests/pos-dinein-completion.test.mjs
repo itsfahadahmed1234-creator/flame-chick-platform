@@ -397,8 +397,8 @@ test("table-transfer recovery guards an in-flight create and an existing Product
   const transfer=sourceBetween(html,"async function transferActiveDineCheckToTable(","async function openOrStartTable(");
   assert.match(transfer,/rebaseInitialDineInTable\(order,target.id,target.name\)/);
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
-  assert.match(syncPass,/getInitialDineInCoreChanges\\(latest,baseline\\)/);
-  assert.match(syncPass,/getInitialDineInCoreChanges\\(latest,orderToSend\\)/);
+  assert.match(syncPass,/getInitialDineInCoreChanges\(latest,baseline\)/);
+  assert.match(syncPass,/getInitialDineInCoreChanges\(latest,orderToSend\)/);
   assert.match(syncPass,/The Production check may still exist under its original table identity/);
   assert.match(dineInAppendMigration,/IF v_revision=v_existing.local_revision THEN[\s\S]*?IF v_existing.request_hash<>v_request_hash THEN[\s\S]*?POS_ORDER_REVISION_CONFLICT/);
 });
