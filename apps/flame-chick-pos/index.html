@@ -3845,6 +3845,11 @@ async function refreshMenu(force=false){
   await put(STORES.settings,{key:'menuVersion',value:snapshot.versionId,updatedAt:new Date().toISOString()});
   menu=adapted.menu;categories=adapted.categories;deliveryAreas=adapted.deliveryAreas;
   catalogSnapshot=snapshot;posDeals=adapted.deals||[];pizzaCategoryIds=adapted.pizzaCategoryIds;menuVersion=snapshot.versionId;
+  // Resume a saved outbox as soon as the verified catalog is available.
+  if(flameChickStaffSession?.access_token&&flameChickStaffProfile?.branch_id){
+    void syncPending().catch(error=>console.warn('Saved POS orders remain safely queued after catalog refresh.',error?.message||error));
+    schedulePosOrderSyncRetry();
+  }
   $('notice').textContent='Published V3 Flame Chick menu cached locally · '+menu.length+' sellable variants · publication '+snapshot.publicationNumber;
   $('notice').className='notice ok';
   render();showToast('Published V3 Flame Chick menu updated');
@@ -5578,6 +5583,7 @@ async function syncPendingUnifiedPosOrderPass(){
 
   for(let index=0;index<candidates.length;index++){
     const candidate=candidates[index];
+    let attemptCounted=false;
     let order=await get(STORES.orders,candidate.id)||candidate.order;
     if(order.syncStatus==='needs_review')continue;
     const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
@@ -5786,6 +5792,7 @@ async function syncPendingUnifiedPosOrderPass(){
           const latestBefore=await get(STORES.orders,candidate.id)||order;
           latestBefore.syncStatus='syncing';
           latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
+          attemptCounted=true;
           latestBefore.lastSyncAttemptAt=new Date().toISOString();
           latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
           await persistPosOrderAndQueue(latestBefore,true);
@@ -5880,11 +5887,13 @@ async function syncPendingUnifiedPosOrderPass(){
         const latestBefore=await get(STORES.orders,candidate.id)||order;
         latestBefore.initialDineInSyncSnapshot=baseline;
         latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
+        attemptCounted=true;
         latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
         await persistPosOrderAndQueue(latestBefore,true);
       }else{
         const latestBefore=await get(STORES.orders,candidate.id)||order;
         latestBefore.syncStatus='syncing';latestBefore.syncAttempts=(Number(latestBefore.syncAttempts)||0)+1;
+        attemptCounted=true;
         latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
         await persistPosOrderAndQueue(latestBefore,true);
       }
@@ -5990,7 +5999,10 @@ async function syncPendingUnifiedPosOrderPass(){
       const failureClass=window.FlameChickPosSyncCoordinator.classifySyncFailure(syncError);
       const permanent=failureClass.permanent;
       latest.syncStatus=permanent?'needs_review':'failed';
-      latest.syncAttempts=(Number(latest.syncAttempts)||0)+1;
+      // The durable attempt counter increments immediately before POST. Do not
+      // count the same network failure a second time. A preflight failure that
+      // happens before any POST still receives one recorded attempt.
+      if(!attemptCounted)latest.syncAttempts=(Number(latest.syncAttempts)||0)+1;
       latest.lastSyncError=String(syncError?.message||'POS synchronization failed').slice(0,500);
       const delay=Math.min(SYNC_RETRY_MAX_MS,SYNC_RETRY_BASE_MS*Math.pow(2,Math.min(4,Math.max(0,latest.syncAttempts-1))));
       latest.nextSyncAt=permanent?0:new Date(Date.now()+delay).toISOString();
