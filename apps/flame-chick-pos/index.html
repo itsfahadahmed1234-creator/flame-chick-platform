@@ -1891,7 +1891,7 @@ function bindFlameChickStaffSessionLifecycle(){
       catch(error){console.warn('POS staff session resume will retry.',error?.message||error);}
       // The dedicated online handler below performs its own ordered recovery.
       // On focus/pageshow/visibility return, flush the outbox after auth refresh.
-      if(event?.type==='online'||!db||!navigator.onLine||
+      if(event?.type==='online'||typeof db==='undefined'||!db||!navigator.onLine||
          !flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id)return;
       try{await syncPending();}
       catch(error){console.warn('POS outbox resume will retry safely.',error?.message||error);}
