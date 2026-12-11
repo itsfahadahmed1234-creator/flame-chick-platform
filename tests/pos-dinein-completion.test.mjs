@@ -395,7 +395,7 @@ test("moving an unconfirmed local Dine-in check rebases only its pending table i
 
 test("table-transfer recovery guards an in-flight create and an existing Production identity",()=>{
   const transfer=sourceBetween(html,"async function transferActiveDineCheckToTable(","async function openOrStartTable(");
-  assert.match(transfer,/rebaseInitialDineInTable(order,target.id,target.name)/);
+  assert.match(transfer,/rebaseInitialDineInTable\(order,target.id,target.name\)/);
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(syncPass,/getInitialDineInCoreChanges(latest,baseline)/);
   assert.match(syncPass,/getInitialDineInCoreChanges(latest,orderToSend)/);
