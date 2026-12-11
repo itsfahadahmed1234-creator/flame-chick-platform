@@ -66,6 +66,50 @@
     return Object.freeze({ status, code, retryable, permanent });
   }
 
+  function parseRetryTimestamp(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      if (value <= 0) return 0;
+      return value < 1e12 ? value * 1000 : value;
+    }
+    const raw = String(value ?? '').trim();
+    if (!raw) return 0;
+    if (/^\\d+(?:\\.\\d+)?$/.test(raw)) {
+      const numeric = Number(raw);
+      if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    }
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+
+  // One retry policy is shared by the timer and the actual sync pass. A fresh
+  // pending row (including zero attempts) is immediately due; an interrupted
+  // syncing row becomes due only after its lease-like timeout has elapsed.
+  function getPosOrderRetryAt(row, now = Date.now(), staleSyncMs = 180000) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) ||
+        String(row.orderSource || '').trim().toUpperCase() !== 'POS' ||
+        !String(row.localOrderId || '').trim()) return null;
+    const state = String(row.syncStatus || '').trim().toLowerCase();
+    if (['needs_review', 'synced', 'completed', 'cancelled'].includes(state)) return null;
+    if (state && !['pending', 'failed', 'syncing'].includes(state)) return null;
+    const currentTime = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    if (state === 'syncing') {
+      const attemptAt = parseRetryTimestamp(row.lastSyncAttemptAt);
+      if (!attemptAt) return currentTime;
+      const staleAfter = Math.max(30000, Number(staleSyncMs) || 180000);
+      return Math.max(currentTime, attemptAt + staleAfter);
+    }
+    const nextAt = parseRetryTimestamp(row.nextSyncAt);
+    return nextAt > currentTime ? nextAt : currentTime;
+  }
+
+  function nextPosOrderRetryAt(rows, now = Date.now(), staleSyncMs = 180000) {
+    const due = (Array.isArray(rows) ? rows : [])
+      .map(row => getPosOrderRetryAt(row, now, staleSyncMs))
+      .filter(value => Number.isFinite(value));
+    return due.length ? Math.min(...due) : null;
+  }
+
   function createSyncCoordinator(runPass) {
     if (typeof runPass !== 'function') throw new TypeError('A POS sync pass callback is required.');
     let running = false;
@@ -106,5 +150,5 @@
     return Object.freeze({ request, isRunning: () => running });
   }
 
-  return Object.freeze({ createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue, classifySyncFailure });
+  return Object.freeze({ createSyncCoordinator, paymentIntentAcknowledged, canClearSyncQueue, classifySyncFailure, getPosOrderRetryAt, nextPosOrderRetryAt });
 });
