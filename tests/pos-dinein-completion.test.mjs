@@ -544,7 +544,7 @@ test("the original POS creation time is carried through sync as placed_at withou
 });
 
 
-test("offline Dine-in table board keeps verified occupancy and fails closed on unknown tables",()=>{
+test("Dine-in table board retains verified occupancy and never mistakes a failed Production response for an empty branch",()=>{
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
   assert.match(hydration,/open-dinein-production-v1:/);
   assert.match(hydration,/STORES\.settings/);
@@ -558,10 +558,11 @@ test("offline Dine-in table board keeps verified occupancy and fails closed on u
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
   assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
   assert.match(tables,/localDineInClosedPendingSync\s*!==\s*true/);
-  assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'/);
+  assert.match(tables,/const snapshotLive=remoteDineSnapshotMeta\.state==='live'/);
+  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
+  assert.match(tables,/AVAILABLE HERE/);
+  assert.doesNotMatch(tables,/const unverified=/);
   assert.match(tables,/locallyReleased/);
-  assert.match(tables,/unverified\?'UNVERIFIED':'AVAILABLE'/);
-  assert.match(tables,/disabled aria-disabled="true"/);
 });
 
 test("local Production-row suppression requires a matching non-empty immutable identity",()=>{
@@ -583,12 +584,14 @@ test("local Production-row suppression requires a matching non-empty immutable i
   ],remote),false);
 });
 
-test("an offline stale snapshot disables previously-empty tables but allows this POS to reuse a locally released table",()=>{
+test("single POS keeps locally empty tables selectable offline while known occupied checks remain protected",()=>{
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
-  assert.match(tables,/remoteDineSnapshotMeta\.state!=='live'&&!order&&!isCurrent&&!locallyReleased/);
-  assert.match(tables,/local\.localDineInClosedPendingSync\s*!==\s*true/);
+  assert.match(tables,/Single-POS offline mode/);
+  assert.match(tables,/const state=isCurrent\?'CURRENT':\(order\?'OPEN'/);
   assert.match(tables,/locallyReleased\?'RELEASED HERE'/);
-  assert.match(tables,/const disabled=\(moving/);
+  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
+  assert.doesNotMatch(tables,/const unverified=/);
+  assert.doesNotMatch(tables,/disabled aria-disabled="true"/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
@@ -619,3 +622,41 @@ test("transient session and acknowledgement failures retry while genuine conflic
   const indicator=sourceBetween(html,"function historySyncState(order){","\nfunction historyStatusText(");
   assert.ok(indicator.indexOf("if(sync==='needs_review')")<indicator.indexOf("if(serverHasCurrentRevision"));
 });
+
+
+test("outbox retry policy includes fresh pending orders and recovers interrupted attempts without an early duplicate",()=>{
+  const now=Date.parse("2026-12-11T10:00:00.000Z");
+  const make=(overrides={})=>({
+    orderSource:"POS",localOrderId:"LOCAL-RETRY-1",syncStatus:"pending",
+    syncAttempts:0,nextSyncAt:0,...overrides
+  });
+  const {getPosOrderRetryAt,nextPosOrderRetryAt}=syncCoordinatorRuntime;
+  assert.equal(getPosOrderRetryAt(make(),now),now,"a pending order with zero attempts must be due immediately");
+  assert.equal(getPosOrderRetryAt(make({syncStatus:"failed",nextSyncAt:new Date(now+30000).toISOString()}),now),now+30000);
+  assert.equal(getPosOrderRetryAt(make({syncStatus:"syncing",lastSyncAttemptAt:new Date(now-60000).toISOString()}),now,180000),now+120000);
+  assert.equal(getPosOrderRetryAt(make({syncStatus:"syncing",lastSyncAttemptAt:new Date(now-181000).toISOString()}),now,180000),now);
+  assert.equal(getPosOrderRetryAt(make({syncStatus:"needs_review"}),now),null);
+  assert.equal(getPosOrderRetryAt(make({syncStatus:"synced"}),now),null);
+  assert.equal(getPosOrderRetryAt(make({orderSource:"WEBSITE"}),now),null);
+  assert.equal(nextPosOrderRetryAt([
+    make({syncStatus:"failed",nextSyncAt:new Date(now+30000).toISOString()}),
+    make({localOrderId:"LOCAL-RETRY-2"})
+  ],now),now);
+});
+
+test("Save Table durably queues an open unpaid Dine-in check and does not dispatch or print amendment tickets",()=>{
+  const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
+  const dineIn=save.slice(save.indexOf("if(type==='Dine-in'){"),save.indexOf("const existingEditId="));
+  assert.match(dineIn,/await persistPosOrderAndQueue\(order,true\)/);
+  assert.match(dineIn,/order\.paymentStatus='Unpaid'/);
+  assert.match(dineIn,/order\.status=orderStatus/);
+  assert.match(dineIn,/syncPending\(\)/);
+  assert.match(dineIn,/activeDineCheckId=''/);
+  assert.doesNotMatch(dineIn,/sendScheduledToKitchenNow|printThermalReceipt|dispatchKitchen|createKitchenTicket|KOT/i);
+  const apiAppend=sourceBetween(posPricingApi,"const amendmentMode=","const requestFingerprint:");
+  assert.match(apiAppend,/amendment_mode/);
+  assert.doesNotMatch(apiAppend,/dispatch|print|kitchen_ticket|kot/i);
+  assert.match(dineInAppendMigration,/INSERT INTO public\.order_items/);
+  assert.match(dineInAppendMigration,/pos_dine_in_items_added/);
+});
+
