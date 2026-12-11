@@ -73,7 +73,7 @@
     }
     const raw = String(value ?? '').trim();
     if (!raw) return 0;
-    if (/^\\d+(?:\\.\\d+)?$/.test(raw)) {
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
       const numeric = Number(raw);
       if (!Number.isFinite(numeric) || numeric <= 0) return 0;
       return numeric < 1e12 ? numeric * 1000 : numeric;
