@@ -6095,6 +6095,7 @@ async function reconcileQueuedDineInTableSnapshot(localOrderId){
     return;
   }
   try{
+    // This is an IndexedDB-only correction; Production sync remains a separate, explicit cashier action.
     await persistPosOrderAndQueue(reconciled,true);
     showToast('Local table snapshot reconciled. No Production request was sent. Review the table assignment, then choose Retry Production sync.');
     await showQueue();
