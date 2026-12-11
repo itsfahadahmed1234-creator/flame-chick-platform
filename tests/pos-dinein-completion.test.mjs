@@ -403,6 +403,20 @@ test("table-transfer recovery guards an in-flight create and an existing Product
   assert.match(dineInAppendMigration,/IF v_revision=v_existing.local_revision THEN[\s\S]*?IF v_existing.request_hash<>v_request_hash THEN[\s\S]*?POS_ORDER_REVISION_CONFLICT/);
 });
 
+test("queued table-only snapshot reconciliation is Manager-gated and local-only",()=>{
+  const queueUi=sourceBetween(html,"async function showQueue(){","async function reconcileQueuedDineInTableSnapshot(");
+  assert.ok(queueUi.includes("['manager','admin','owner'].includes(String(flameChickStaffProfile?.role||'').toLowerCase())"));
+  assert.ok(queueUi.includes("data-reconcile-pos-table-snapshot"));
+  assert.ok(queueUi.includes("offlineQueue?.rebaseInitialDineInTable?.(o,o.tableId,o.tableNumber)"));
+  const reconcile=sourceBetween(html,"async function reconcileQueuedDineInTableSnapshot(","async function editQueuedDineInOrder(");
+  assert.ok(reconcile.includes("changedFields.length!==2"));
+  assert.ok(reconcile.includes("field!=='tableId'&&field!=='tableNumber'"));
+  assert.ok(reconcile.includes("rebaseInitialDineInTable(order,order.tableId,order.tableNumber)"));
+  assert.ok(reconcile.includes("persistPosOrderAndQueue(reconciled,true)"));
+  assert.ok(reconcile.includes("No Production request was sent"));
+  assert.doesNotMatch(reconcile,/syncPending|retryLocalOrderSync|fetchServerOrder/);
+});
+
 test("initial Dine-in retry reports non-additive field names without exposing saved values",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(syncPass,/getInitialDineInCoreChanges\(order,baseline\)/);
