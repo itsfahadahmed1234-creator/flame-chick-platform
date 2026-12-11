@@ -407,6 +407,8 @@ test("queued table-only snapshot reconciliation is Manager-gated and local-only"
   const queueUi=sourceBetween(html,"async function showQueue(){","async function reconcileQueuedDineInTableSnapshot(");
   assert.ok(queueUi.includes("['manager','admin','owner'].includes(String(flameChickStaffProfile?.role||'').toLowerCase())"));
   assert.ok(queueUi.includes("data-reconcile-pos-table-snapshot"));
+  assert.ok(queueUi.includes("tableSnapshotChanges.length===2"));
+  assert.ok(queueUi.includes("tableSnapshotChanges.every(field=>field==='tableId'||field==='tableNumber')"));
   assert.ok(queueUi.includes("offlineQueue?.rebaseInitialDineInTable?.(o,o.tableId,o.tableNumber)"));
   const reconcile=sourceBetween(html,"async function reconcileQueuedDineInTableSnapshot(","async function editQueuedDineInOrder(");
   assert.ok(reconcile.includes("changedFields.length!==2"));
