@@ -1,3 +1,13 @@
+# NEWER CONTINUATION — 2026-12-12
+
+The approved plan and the latest new-chat starting handoff now live here:
+- **Read first in a new chat:** [2026-12-12 current continuation](2026-12-12-pos-offline-first-continuation.md)
+- **Implementation plan:** [2026-12-12 POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
+
+The user explicitly deferred staff offline access. Do not implement offline staff grants, offline login/cold start, or service-worker app-shell caching as part of this work. Continue only on `fix/pos-dinein-table-amendments-2026-12-09` / PR #61. No merge/deploy without separate approval. Preserve the absolute prohibition on Supabase Logs, Logs Explorer, Log Query, and Log Ingestion.
+
+---
+
 # Flame Chick POS — Dine-in offline-first correction handoff
 **Date:** December 11, 2026  
 **Read this document first when continuing POS Dine-in work in a new chat.**
