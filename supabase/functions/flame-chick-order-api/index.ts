@@ -667,7 +667,7 @@ function getClientIp(req: Request): string {
   return candidate.length <= 45 && /^[0-9a-fA-F:.]+$/.test(candidate) ? candidate : "";
 }
 
-async function callRpc(name: "flame_chick_create_order" | "flame_chick_create_website_order" | "flame_chick_get_website_order_by_idempotency" | "flame_chick_update_order_status" | "flame_chick_check_website_order_rate_limit" | "flame_chick_collect_order_payment" | "flame_chick_sync_pos_order", payload: Record<string, unknown>) {
+async function callRpc(name: "flame_chick_create_order" | "flame_chick_create_website_order" | "flame_chick_get_website_order_by_idempotency" | "flame_chick_update_order_status" | "flame_chick_check_website_order_rate_limit" | "flame_chick_collect_order_payment" | "flame_chick_sync_pos_order" | "flame_chick_pos_settle_dinein_payment", payload: Record<string, unknown>) {
   const res = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
     method: "POST",
     headers: {
@@ -1318,6 +1318,103 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     return response(result.data,result.data.already_processed===true?200:201);
   }
 
+  if (action === "settle_dinein_payment") {
+    const authorization = req.headers.get("authorization") ?? "";
+    const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    const user = await verifyStaffUser(token,apiKey);
+    if (!user) return response({ok:false,error:{code:"STAFF_AUTH_REQUIRED",message:"Sign in with a Flame Chick staff account to settle this Dine-in check."}},401);
+    const context = await resolveStaffContext(user.id);
+    if (!context || !["owner","admin","manager","cashier"].includes(context.role)) {
+      return response({ok:false,error:{code:"POS_DINE_IN_PAYMENT_STAFF_REQUIRED",message:"An active Cashier, Manager, Admin or Owner role is required to settle a Dine-in check."}},403);
+    }
+
+    const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const orderId=typeof body.order_id==="string"?body.order_id.trim():"";
+    const localOrderId=typeof body.local_order_id==="string"?body.local_order_id.trim():"";
+    const requestId=typeof body.request_id==="string"?body.request_id.trim():"";
+    const revision=body.local_revision;
+    const amount=body.amount;
+    const paymentMethod=typeof body.payment_method==="string"?body.payment_method.trim().toLowerCase():"";
+    if (!uuidPattern.test(orderId) || !uuidPattern.test(localOrderId) || !uuidPattern.test(requestId) ||
+        !Number.isSafeInteger(revision) || Number(revision)<1 ||
+        typeof amount!=="number" || !Number.isFinite(amount) || amount<=0 ||
+        Math.round(amount*100)!==amount*100 ||
+        !["cash","card","bank","wallet","other"].includes(paymentMethod)) {
+      return response({ok:false,error:{code:"POS_DINE_IN_PAYMENT_REQUEST_INVALID",message:"The Dine-in order, revision, payment ID, amount or method is invalid."}},400);
+    }
+
+    // Actor, restaurant and branch come only from the verified staff context.
+    // The browser cannot select another cashier or move this request across branches.
+    const payload={
+      restaurant_id:context.restaurant_id,
+      branch_id:context.branch_id,
+      actor_user_id:user.id,
+      order_id:orderId,
+      local_order_id:localOrderId,
+      local_revision:revision,
+      request_id:requestId,
+      amount,
+      payment_method:paymentMethod
+    };
+    const result=await callRpc("flame_chick_pos_settle_dinein_payment",payload);
+    if(!result.ok)return response(result.body,result.status);
+    if(!isObject(result.data))return response({ok:false,error:{code:"POS_DINE_IN_PAYMENT_RESPONSE_INVALID",message:"The database did not return a verifiable Dine-in payment result."}},503);
+    if(result.data.ok===false){
+      const err=isObject(result.data.error)?result.data.error:{};
+      const code=String(err.code??"POS_DINE_IN_PAYMENT_FAILED");
+      const status=code==="POS_DINE_IN_PAYMENT_STAFF_REQUIRED"?403:
+        [
+          "POS_DINE_IN_PAYMENT_ORDER_NOT_FOUND",
+          "POS_DINE_IN_PAYMENT_FULFILLMENT_INVALID",
+          "POS_DINE_IN_PAYMENT_REVISION_CONFLICT",
+          "POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT",
+          "POS_DINE_IN_PAYMENT_ORDER_STATE_INVALID",
+          "POS_DINE_IN_PAYMENT_BALANCE_CONFLICT"
+        ].includes(code)?409:400;
+      return response({ok:false,error:{code,message:String(err.message??"The Dine-in payment could not be confirmed.")}},status);
+    }
+
+    const exactResponse=result.data.ok===true &&
+      result.data.order_id===orderId &&
+      result.data.local_order_id===localOrderId &&
+      Number(result.data.local_revision)===revision &&
+      String(result.data.fulfillment_type??"").toLowerCase()==="dine_in" &&
+      String(result.data.status??"").toLowerCase()==="completed" &&
+      String(result.data.payment_status??"").toLowerCase()==="paid" &&
+      Number(result.data.total)===amount &&
+      Number(result.data.paid_amount)===amount &&
+      Number(result.data.balance_due)===0 &&
+      result.data.request_id===requestId &&
+      Number(result.data.amount)===amount &&
+      String(result.data.payment_method??"").toLowerCase()===paymentMethod &&
+      typeof result.data.payment_id==="string" && uuidPattern.test(result.data.payment_id);
+    if(!exactResponse){
+      return response({ok:false,error:{code:"POS_DINE_IN_PAYMENT_RESPONSE_MISMATCH",message:"The database response did not confirm the exact Dine-in order and payment. Keep the same payment request for safe retry or Manager review."}},503);
+    }
+
+    return response({
+      ok:true,
+      already_processed:result.data.already_processed===true,
+      order_id:result.data.order_id,
+      local_order_id:result.data.local_order_id,
+      local_revision:result.data.local_revision,
+      status:result.data.status,
+      payment_status:result.data.payment_status,
+      fulfillment_type:result.data.fulfillment_type,
+      subtotal:result.data.subtotal,
+      delivery_fee:result.data.delivery_fee,
+      total:result.data.total,
+      paid_amount:result.data.paid_amount,
+      balance_due:result.data.balance_due,
+      currency_code:result.data.currency_code,
+      payment_method_summary:result.data.payment_method_summary,
+      payment_id:result.data.payment_id,
+      request_id:result.data.request_id,
+      amount:result.data.amount,
+      payment_method:result.data.payment_method
+    },result.data.already_processed===true?200:201);
+  }
+
   if (action === "sync_pos_order") {
     const authorization = req.headers.get("authorization") ?? "";
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
@@ -1469,7 +1566,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     return response(result.data, 200);
   }
 
-  return response({ ok: false, error: { code: "ACTION_NOT_FOUND", message: "Supported actions are website_context (GET), quote_website_order, create_website_order, place_website_order, sync_pos_order, collect_payment, update_status, cancel and reject." } }, 404);
+  return response({ ok: false, error: { code: "ACTION_NOT_FOUND", message: "Supported actions are website_context (GET), quote_website_order, create_website_order, place_website_order, sync_pos_order, settle_dinein_payment, collect_payment, update_status, cancel and reject." } }, 404);
 }
 
 if (import.meta.main) {
