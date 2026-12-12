@@ -137,6 +137,14 @@ BEGIN
       'code','POS_DINE_IN_PAYMENT_REVISION_CONFLICT','message','The saved Production check is on a different revision. Refresh and ask a Manager to review it.'));
   END IF;
 
+  -- Serialize use of a request ID across this branch. The payment table's
+  -- unique index is order-scoped, so this transaction lock also protects the
+  -- branch-wide reuse check from two simultaneous requests targeting different
+  -- orders with the same UUID.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_restaurant_id::text||':'||v_branch_id::text||':'||v_request_id::text,0)
+  );
+
   -- Enforce request-ID uniqueness across this branch, not merely within one
   -- order, so a client cannot accidentally reassign an old payment ID.
   SELECT p.* INTO v_existing
