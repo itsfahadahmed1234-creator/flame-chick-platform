@@ -83,22 +83,23 @@ Relevant source/test commits:
 - API and SQL tests plus fixes: `675a0a7a79269384059b28ba040c36442e3a7a9f`, `5ec1a08c2fd1c0c5db7a462c509c00a64642f782`, `d733bb04b3dd23da0d613e7edb365d3303c5e457`, `1d1e3844ed99b94751535358434b2cae9cbbcc4f`
 - Client static regression: `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`
 
-### 2. Atomic Takeaway/Delivery local order + outbox
-- In `apps/flame-chick-pos/index.html`, `finalizeReceiptOrder()` now calls `await persistPosOrderAndQueue(current,true)`.
-- This uses the existing single IndexedDB readwrite transaction over orders+queue, instead of two independent `put()` commits. Sync and printing continue only after successful transaction completion.
-- Commit: `d7192ae78db7b0a2ba646316d8d232be16113fb2`.
-- `apps/flame-chick-pos/tests/pos-manual-delivery-receipt-ux.test.cjs` now simulates a successful two-store commit and an aborted transaction where neither row is committed; receipt test verifies atomic commit before sync/print. Test harness fixes: `e156d4ba1d62bb3fc2b2f622bbf45327ddeea57e`, `35db0b26249c11820901ff5988eade0b2a13af6a`, `f5f433519100c96de7e056d915b0b48a7f48dd3d`.
-- **Still outstanding:** do not assume historical orphaned confirmed orders will recover; no orphan-recovery code is implemented. Design and test it only for provably confirmed orders, never drafts.
+### 2. Atomic Takeaway/Delivery local order + outbox, including legacy orphan recovery
+- In `apps/flame-chick-pos/index.html`, both receipt-finalization paths use `await persistPosOrderAndQueue(current,true)`. Order projection and durable queue row commit together in one IndexedDB readwrite transaction before sync or printing.
+- Main receipt-confirmation change: `d7192ae78db7b0a2ba646316d8d232be16113fb2`; legacy recovery and fallback-path transaction conversion: `45b218b5d4075a1fc513852e1415abe0f687ca5a`.
+- New final receipts persist `receiptConfirmedAt`.
+- Legacy crash-window recovery uses `isRecoverableConfirmedLocalReceiptOutboxGap(order)`. It accepts only POS Takeaway/Delivery records in the exact confirmed-but-unsynced state: `checkoutPending===false`, `status='Pending'`, `syncStatus='pending'`, no server order ID, valid `syncOrderId` UUID, non-empty local ID/items, valid revision, V3 catalog publication ID/version, finite total and no stored sync error. The missing outbox is restored atomically before candidate selection.
+- Drafts (`checkoutPending===true`), Dine-in, server-linked/synced, terminal, Needs Review and malformed rows are excluded.
+- `apps/flame-chick-pos/tests/pos-manual-delivery-receipt-ux.test.cjs` covers two-store commit/abort and the eligibility matrix; `tests/pos-dinein-completion.test.mjs` verifies recovery runs before sync candidate selection.
+- Recovery test commits/fixes: `3d68b40237cb067fdaf4a557d3c709e54c880832`, `69eab640df16653360dd53dc01fae044036991fc`, `1fd78fd19e2e1ae9451a8e2294d9b22e837616ca`, `74c2e41948aca3366187627397a69c2f6313ea8d`.
 
-## CI validation as last checked
-For source/test head `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4):
-- **PASS** — `49081879791`, POS Offline History Reconciliation Regression. POS source regressions, Order API Deno type-check, mocked Auth/POS/Website route regression all passed.
-- **PASS** — `49081879863`, POS Arrival Chime and Compact Inbox Status. Full POS Cloudflare/UX regression suite, POS public asset build and Wrangler bundle validation without deployment passed.
-- **PASS** — `49081879824`, POS Session and Dine-in Production Promotion Checks. Full POS/release regression, public asset build and non-deploying Worker bundle validation passed.
-- **PENDING / IN PROGRESS at last check** — `49081879847`, QA POS Dine-in Revision and Payment Recovery on Local Supabase. Source preflight passed; the workflow was starting a disposable local Supabase stack with log services excluded. It still needed to apply full migrations and exercise the Dine-in SQL integration test. Poll this run before claiming database validation is complete.
-- Earlier CI attempts exposed two test-only failures (Deno literal narrowing and overly literal static action assertion); both were corrected. The three passing runs above include the corrections.
+## CI validation — all gates PASS
+Validated against tested source/test head `74c2e41948aca3366187627397a69c2f6313ea8d`:
+- **PASS** — `49082466175`, POS Offline History Reconciliation Regression: source checks, Deno API TypeScript check and authenticated Order API route tests.
+- **PASS** — `49082466194`, POS Arrival Chime and Compact Inbox Status: full POS Cloudflare/UX regression, public POS asset build and non-deploying Wrangler bundle validation.
+- **PASS** — `49082466181`, POS Session and Dine-in Production Promotion Checks: full POS/release regression, allowlisted asset build and non-deploying Worker bundle validation.
+- **PASS** — `49082466168`, QA POS Dine-in Revision and Payment Recovery on Local Supabase: disposable local Supabase started with log services excluded, full migrations applied, Dine-in served-check payment/replay/table-release tests passed, local stack stopped.
 
-No workflow ran against hosted Supabase. No Supabase Logs or log services were used.
+All checks completed successfully. No workflow ran against hosted Supabase. No Supabase Logs, Logs Explorer, Log Query or Log Ingestion were used.
 
 ## Next tasks
 1. Implement/test legacy orphan recovery only after defining robust evidence that the saved receipt was confirmed, the order identity is valid and no cancellation/completion makes it ineligible. Never requeue drafts.
