@@ -2630,6 +2630,30 @@ function persistPosOrderAndQueue(order,queued=true){
 }
 
 
+function isRecoverableConfirmedLocalReceiptOutboxGap(order){
+  if(!order||order.orderSource!=='POS')return false;
+  const fulfillment=String(order.fulfillmentType||'').trim().toLowerCase();
+  const status=String(order.status||'').trim().toLowerCase();
+  const syncStatus=String(order.syncStatus||'').trim().toLowerCase();
+  const localRevision=Number(order.localRevision);
+  const catalogVersion=Number(order.catalogVersion);
+  const total=Number(order.total);
+  const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  return (fulfillment==='takeaway'||fulfillment==='delivery')&&
+    order.checkoutPending===false&&
+    status==='pending'&&syncStatus==='pending'&&
+    !order.serverOrderId&&
+    typeof order.localOrderId==='string'&&order.localOrderId.trim().length>0&&
+    typeof order.syncOrderId==='string'&&uuidPattern.test(order.syncOrderId)&&
+    Number.isSafeInteger(localRevision)&&localRevision>=1&&
+    Array.isArray(order.items)&&order.items.length>0&&
+    Number.isFinite(total)&&total>=0&&
+    typeof order.catalogPublicationId==='string'&&order.catalogPublicationId.trim().length>0&&
+    Number.isSafeInteger(catalogVersion)&&catalogVersion>=1&&
+    !String(order.lastSyncError||'').trim();
+}
+
+
 
 const ONLINE_ORDER_MAX_AGE_DAYS=1;
 const SYNC_RETRY_BASE_MS=10000;
@@ -5514,8 +5538,24 @@ async function syncPendingUnifiedPosOrderPass(){
       byId.set(id,row);
     }
   }
-  const candidates=[];
   const queuedIds=new Set(queueRows.map(row=>String(row.localOrderId||'')));
+  let recoveredReceiptOutboxes=0;
+  for(const [id,row] of byId){
+    if(queuedIds.has(id)||!isRecoverableConfirmedLocalReceiptOutboxGap(row))continue;
+    // Legacy crash-window recovery: only the exact final-receipt state is
+    // eligible. Drafts remain checkoutPending=true; synced/terminal/review
+    // orders, server-linked rows, invalid identities and malformed snapshots
+    // are deliberately excluded.
+    row.receiptOutboxRecoveredAt=new Date().toISOString();
+    await persistPosOrderAndQueue(row,true);
+    queueRows.push(row);
+    queuedIds.add(id);
+    recoveredReceiptOutboxes++;
+  }
+  if(recoveredReceiptOutboxes>0){
+    await updateSyncBox();
+  }
+  const candidates=[];
   for(const [id,row] of byId){
     if(!queuedIds.has(id))continue;
     const retryAt=window.FlameChickPosSyncCoordinator.getPosOrderRetryAt(row,Date.now(),180000);
@@ -6646,7 +6686,8 @@ async function finalizeReceiptOrder(order){
       });
     }
     current.checkoutPending=false;
-    current.updatedAt=new Date().toISOString();
+    current.receiptConfirmedAt=current.receiptConfirmedAt||new Date().toISOString();
+    current.updatedAt=current.receiptConfirmedAt;
     current.syncStatus='pending';
     current.lastSyncError='';
     current.nextSyncAt=0;
@@ -6799,8 +6840,9 @@ async function finalizeReceiptOrder(order){
     current.status='Pending';
     if(!current.pendingPayment)current.paymentStatus='Unpaid';
   }
-  await put(STORES.orders,current);
-  await put(STORES.queue,current);
+  current.receiptConfirmedAt=current.receiptConfirmedAt||new Date().toISOString();
+  current.updatedAt=current.receiptConfirmedAt;
+  await persistPosOrderAndQueue(current,true);
   const printOpened=await printThermalReceipt({
     ...current,
     paymentStatus:current.pendingPayment?'Paid':'Unpaid',
