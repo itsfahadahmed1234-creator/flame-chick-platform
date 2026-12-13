@@ -661,3 +661,44 @@ test("Save Table durably queues an open unpaid Dine-in check and does not dispat
   assert.match(dineInAppendMigration,/pos_dine_in_items_added/);
 });
 
+
+
+test("payment-only Dine-in closes use the dedicated settlement command and never resend the order-content revision",()=>{
+  const sync=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  const paymentOnly=sourceBetween(
+    sync,
+    "if(isDineIn&&order.serverOrderId&&order.localDineInClosedPendingSync===true&&order.pendingPayment){",
+    "if(isDineIn&&order.localDineInClosedPendingSync===true&&!order.pendingPayment){"
+  );
+  const appendStart=sync.indexOf("if(appendRows.length||hasCommittedAppendReplay)");
+  const paymentStart=sync.indexOf("if(isDineIn&&order.serverOrderId&&order.localDineInClosedPendingSync===true&&order.pendingPayment){");
+  assert.ok(appendStart>=0&&paymentStart>appendStart,"append and committed-append replay remains ahead of the payment-only path");
+  assert.match(paymentOnly,/action:'settle_dinein_payment'/);
+  assert.match(paymentOnly,/order_id:serverOrderId/);
+  assert.match(paymentOnly,/local_order_id:serverLocalOrderId/);
+  assert.match(paymentOnly,/local_revision:revision/);
+  assert.match(paymentOnly,/request_id:requestId/);
+  assert.match(paymentOnly,/paymentAcknowledgement=offlineQueue\.acknowledgeLocalPayment/);
+  assert.match(paymentOnly,/await persistPosOrderAndQueue\(latest,false\)/);
+  assert.match(paymentOnly,/Number\(response\.balance_due\)!==0/);
+  assert.doesNotMatch(paymentOnly,/action:'sync_pos_order'/);
+  assert.doesNotMatch(paymentOnly,/buildSyncPayload/);
+  assert.match(sync,/if\(appendRows.length\|\|hasCommittedAppendReplay\)/);
+  assert.match(sync,/action:'sync_pos_order'/);
+});
+
+test("dedicated Dine-in settlement leaves local order revision stable and preserves retry identity",()=>{
+  const paymentOnly=sourceBetween(
+    html,
+    "if(isDineIn&&order.serverOrderId&&order.localDineInClosedPendingSync===true&&order.pendingPayment){",
+    "if(isDineIn&&order.localDineInClosedPendingSync===true&&!order.pendingPayment){"
+  );
+  assert.match(paymentOnly,/const revision=Number\(order\.serverLocalRevision\)/);
+  assert.match(paymentOnly,/localRevision!==revision/);
+  assert.match(paymentOnly,/const requestId=String\(order\.pendingPayment\.requestId/);
+  assert.match(paymentOnly,/The same payment request remains queued/);
+  assert.match(paymentOnly,/latest\.serverLocalRevision=Number\(response\.local_revision\)/);
+  assert.match(paymentOnly,/latest\.syncStatus='synced'/);
+  assert.doesNotMatch(paymentOnly,/localRevision\s*\+\s*1/);
+  assert.doesNotMatch(paymentOnly,/pendingPayment:\s*\{/);
+});
