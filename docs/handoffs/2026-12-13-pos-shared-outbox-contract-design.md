@@ -143,7 +143,24 @@ Do not remove `pendingDineInAppends`, legacy queue-row fields or snapshot sync a
 - Staff offline authentication / cold offline startup remain deferred.
 - Do not add multi-device locks or leases.
 
-## Status after this design pass
+## Phase 3 Step 3.1 — pure shared outbox module added
+- Latest PR head when this handoff update began: `c510e072a73a339e89865e0ec598e5b4977dcdde`. This is still the isolated draft PR #61; the PR remains unmerged.
+- Added `apps/flame-chick-pos/order-outbox.js`, a deterministic UMD/CommonJS helper with no IndexedDB, network, clock, random ID generation or UI calls. It exports versioned envelope validation, stable serialization/fingerprinting, legacy queue conversion, immutable append/update helpers, first-operation selection and exact acknowledgement handling.
+- Added `apps/flame-chick-pos/tests/order-outbox.test.cjs` with 21 focused Node tests. Added this file to `apps/flame-chick-pos/package.json` `test:cloudflare` so CI actually executes it.
+- Legacy conversion preserves existing identities: create uses `syncOrderId`; Dine-in append uses its existing `requestId`; Dine-in settlement and Delivery collection retain the pending payment request ID. Append+payment stays attached to the last append operation, preserving current server contract.
+- Conversion rejects unconfirmed Takeaway/Delivery drafts, unsupported fulfillment types, invalid payment request IDs/amount/methods, Dine-in payment without an exact server revision, Delivery payment before Rider Delivered, and gaps/mismatches in the append revision chain. Retry metadata changes cannot alter the payload fingerprint; acknowledgements only consume the exact first operation.
+- `order-outbox.js` is **not loaded by `index.html` and not used by the sync dispatcher yet**. Existing queue behavior remains unchanged; no IndexedDB or database schema was changed in Step 3.1.
+- Next is Step 3.2: design and test a backward-compatible IndexedDB adapter that preserves the envelope across all current queue writes and acknowledgements before any dispatch migration. Do not wire it into runtime until adapter crash/restart/ack tests pass.
+
+### CI on current PR head
+- `49083751909` POS Offline History Reconciliation Regression: **completed/success**.
+- `49083751876` POS Arrival Chime and Compact Inbox Status: **completed/success**.
+- `49083751899` POS Session and Dine-in Production Promotion Checks: **completed/success**.
+- `49083751886` QA POS Dine-in Revision and Payment Recovery on Local Supabase: **completed/success**.
+- `49083746097` POS Session and Dine-in Production Promotion Checks: **completed/cancelled**.
+- `49083746063` Flame Chick POS Dine-in Review Version (no production traffic): **completed/success**.
+
+
 - Phase 1 dedicated Dine-in payment-only settlement is implemented and validated.
 - Phase 2 atomic Takeaway/Delivery order+outbox commit and strict legacy orphan recovery are implemented and validated.
 - Phase 3: current architecture mapped and this design written; **no Phase 3 source changes yet**.
