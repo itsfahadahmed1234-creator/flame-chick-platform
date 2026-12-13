@@ -111,6 +111,37 @@ test('legacy Takeaway queue snapshot wraps as a create operation with the existi
   assert.equal(operation.payloadFingerprint, Outbox.stableStringify(operation.payload));
 });
 
+
+test('legacy Takeaway and Delivery drafts cannot be promoted into create operations', () => {
+  assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ checkoutPending: true })), {
+    code: 'POS_OUTBOX_UNCONFIRMED_CREATE'
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ status: 'Cancelled' })), {
+    code: 'POS_OUTBOX_UNCONFIRMED_CREATE'
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ syncStatus: 'needs_review' })), {
+    code: 'POS_OUTBOX_UNCONFIRMED_CREATE'
+  });
+});
+
+test('create operation payload excludes mutable queue metadata and duplicates pending payment', () => {
+  const row = legacyOrder({
+    syncAttempts: 3,
+    lastSyncError: '',
+    nextSyncAt: 1234,
+    lastSyncAttemptAt: '2026-12-13T07:03:00.000Z',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash' }
+  });
+  const operation = Outbox.wrapLegacyQueueRow(row).operations[0];
+  assert.equal(operation.payload.order.syncStatus, undefined);
+  assert.equal(operation.payload.order.syncAttempts, undefined);
+  assert.equal(operation.payload.order.lastSyncError, undefined);
+  assert.equal(operation.payload.order.pendingPayment, undefined);
+  assert.deepEqual(operation.payload.payment, {
+    request_id: PAYMENT_ID, amount: 599, payment_method: 'cash'
+  });
+});
+
 test('legacy Delivery receipt create preserves the stable identity and receipt snapshot', () => {
   const row = legacyOrder({
     fulfillmentType: 'Delivery',
