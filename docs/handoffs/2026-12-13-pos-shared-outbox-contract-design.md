@@ -165,3 +165,22 @@ Do not remove `pendingDineInAppends`, legacy queue-row fields or snapshot sync a
 - Phase 2 atomic Takeaway/Delivery order+outbox commit and strict legacy orphan recovery are implemented and validated.
 - Phase 3: current architecture mapped and this design written; **no Phase 3 source changes yet**.
 - Phase 4 historical catalog/Delivery configuration versioning is not started.
+
+## Phase 3 Step 3.1 — pure shared outbox module implemented
+**Source/test head at this handoff refresh:** `5e13cd8980ef0434d46a58e33fe46e4f8a067587`. PR #61 remains open, Draft and unmerged.
+
+- Added `apps/flame-chick-pos/order-outbox.js`: deterministic UMD/CommonJS helper. It performs no IndexedDB access, network calls, UI work, clock reads or random ID generation.
+- Added `apps/flame-chick-pos/tests/order-outbox.test.cjs` with 21 focused tests and included it in the `test:cloudflare` script in `apps/flame-chick-pos/package.json`.
+- Covered canonical payload fingerprints, create operation validation, legacy Takeaway/Delivery create conversion, rejection of unconfirmed drafts and unknown fulfillment, Dine-in append conversion preserving request IDs and revisions, append-plus-payment identity, payment-only Dine-in settlement identity/revision, Delivery collection only after Rider Delivered, malformed payment data, revision-chain continuity, ordering, retry-state changes, exact acknowledgement, duplicate IDs and envelope validation.
+- Legacy operation IDs are preserved: initial create uses `syncOrderId`; Dine-in append uses append `requestId`; Dine-in settle / Delivery collect use the pending payment `requestId`. Append+payment remains on the final append to preserve the current server API contract.
+- The module is **not yet loaded by `index.html`** and the sync dispatcher does not yet consume `operations[]`. Existing POS runtime behavior is unchanged. No IndexedDB version/store, SQL migration, API endpoint or Production behavior changed in Step 3.1.
+- Next: Step 3.2 adapter design and tests. It must preserve existing queue mirror fields and old IndexedDB formats, transactionally convert/reconcile legacy rows, retain stable IDs and only advance on exact server acknowledgement. Do not change live dispatcher until crash/restart/replay coverage passes.
+
+### Latest GitHub branch checks
+- `49084013704` QA POS Dine-in Revision and Payment Recovery on Local Supabase: **pending** (commit `5e13cd8980ef`).
+- `49084013698` POS Offline History Reconciliation Regression: **completed/success** (commit `5e13cd8980ef`).
+- `49084013706` POS Session and Dine-in Production Promotion Checks: **in_progress** (commit `5e13cd8980ef`).
+- `49084013702` POS Arrival Chime and Compact Inbox Status: **completed/success** (commit `5e13cd8980ef`).
+- `49083746063` Flame Chick POS Dine-in Review Version (no production traffic): **completed/success** (commit `c510e072a73a`).
+
+The previous Phase 1/2 disposable local-Supabase run `49082466168` passed with log services excluded. Step 3.1 changes only a pure JavaScript helper and tests; no SQL or database migration changed.
