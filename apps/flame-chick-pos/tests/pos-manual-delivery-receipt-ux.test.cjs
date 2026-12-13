@@ -541,3 +541,42 @@ test('existing Dine-in table receipts remain editable and cannot be discarded as
   const back = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
   assert.match(back, /if\(!isDineIn&&\(order\.serverOrderId\|\|order\.checkoutPending!==true\|\|queued\)\)/);
 });
+
+
+test('legacy orphan-outbox recovery accepts only a proven confirmed pending Takeaway or Delivery receipt', () => {
+  const helper = regularFunctionSource('isRecoverableConfirmedLocalReceiptOutboxGap', 'const ONLINE_ORDER_MAX_AGE_DAYS');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(helper, sandbox);
+  const valid = {
+    localOrderId: 'LOCAL-20261213000100-01234567',
+    syncOrderId: 'e1111111-1111-4111-8111-111111111117',
+    orderSource: 'POS',
+    fulfillmentType: 'Delivery',
+    checkoutPending: false,
+    status: 'Pending',
+    syncStatus: 'pending',
+    localRevision: 1,
+    catalogPublicationId: 'pub-test-47',
+    catalogVersion: 47,
+    total: 850,
+    items: [{ productId: 'product-1', quantity: 1 }],
+    lastSyncError: ''
+  };
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap(valid), true);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, fulfillmentType: 'Takeaway' }), true);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, checkoutPending: true }), false, 'draft remains editable and is never requeued');
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, serverOrderId: 'PROD-1' }), false, 'server-linked order is already accepted');
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncStatus: 'synced' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncStatus: 'needs_review' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, status: 'Cancelled' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, fulfillmentType: 'Dine-in' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, orderSource: 'Website' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncOrderId: 'not-a-uuid' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, localRevision: 0 }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, items: [] }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, catalogPublicationId: '' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, catalogVersion: 0 }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, lastSyncError: 'POS_ORDER_REVISION_CONFLICT' }), false);
+});
+
