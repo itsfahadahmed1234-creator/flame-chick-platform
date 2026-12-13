@@ -1,86 +1,112 @@
 # Flame Chick POS — current continuation handoff
-**Date:** December 12, 2026  
-**Read this file first when continuing this POS reliability work in a new chat.**  
-**Plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
+**Last updated:** December 13, 2026  
+**Read this document first when starting a new chat on the POS offline-first reliability work.**  
+**Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
 
-## Current repository state at the start of this work
+## Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
-- Work branch: `fix/pos-dinein-table-amendments-2026-12-09`
-- Existing draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
-- PR base: `release/pos-rider-delivery-optimization-2026-11-28`
-- Branch head before this plan's docs: `3aac2b7c0f828f8d92e5b6a8cd888331e39dcaf4`
-- Latest POS implementation/test source before this plan: `13eab79ad5105913432b24a0ea8a86bcd6b5c826`
-- PR #61 was open, Draft, unmerged; 135 commits and 20 changed files at the start of this work.
-- Latest previous implementation handoff: [2026-12-11 Dine-in offline-first correction](2026-12-11-pos-dinein-offline-first-correction.md).
-- Earlier product behavior and Dine-in implementation detail: [2026-12-09 Table 7 / Dine-in add-ons](2026-12-09-pos-table-seven-exact-check-and-dinein-addons.md).
+- Working branch: `fix/pos-dinein-table-amendments-2026-12-09`
+- Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
+- Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
+- Current PR head (documentation progress update): `6ad891e344ca1126546c0d7c63c2bc9fb21df130`
+- Latest source/test head: `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`
+- PR #61 remains **open, Draft, and unmerged**.
+- Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
 
-## User direction for this work
-The user approved proceeding with the POS audit correction plan and explicitly deferred **staff offline access**. The current scope is reliable local persistence, cross-order-type sync durability, Dine-in settlement, and replay/recovery. Do not implement staff offline auth, offline staff grants, cold offline startup, token caching, or an offline application shell. That is a later separate project.
+## User's current direction and scope
+The user approved implementing the audit correction plan and explicitly deferred **staff offline access**. Do not implement offline staff grants, offline login/cold restart, role caching, token/refresh redesign, or service-worker/app-shell caching. That is a later, separate project.
 
-## Audit results carried forward
-1. **Dine-in payment-only retry risk (highest priority):** An existing server-linked Dine-in order with no pending additions can still be sent through the ordinary full-order `sync_pos_order` path when payment is pending. The SQL migration checks the already-used order revision's request fingerprint before reaching the payment handler. If the reconstructed payload differs in any canonical content field, it rejects with `POS_ORDER_REVISION_CONFLICT`. The POS matcher `serverOrderMatchesSyncPayload` does not currently compare every canonical fingerprint field (notably catalog publication/version, schedule/prepare/kitchen timing and original POS-created timestamp). The exact differing fingerprint field in older Table 2 / Table 5 cases is not proven.
-2. **Takeaway/Delivery local commit gap:** Receipt finalization writes order and queue separately using `put(STORES.orders,...)` then `put(STORES.queue,...)`; a process crash between writes leaves a confirmed local order without an outbox row.
-3. **Persistence contract differs by type:** Dine-in has an atomic order/outbox helper and append-only operation records; Takeaway/Delivery use full-order queue snapshots.
-4. **Catalog/config drift:** Current published catalog and active Delivery-area/fee settings can cause a legitimate offline order to become a non-retryable conflict after rules change. Keep server pricing/security; phase in trusted historical snapshot/version validation later.
-5. **Staff session:** Browser restart while offline requires online Auth/staff verification and is a known limitation. Explicitly deferred; no work on it in this plan.
+Current active work:
+1. Dedicated Dine-in payment-only settlement for an existing Production-linked Dine-in order, without resending order contents.
+2. Atomic local order+outbox persistence for confirmed Takeaway/Delivery receipts.
+3. Finish local disposable database validation and recovery tests.
 
-## Required business behavior
-- Any authorised, already signed-in role with existing POS permission can create multiple separate Dine-in, Takeaway, and Delivery orders on the same POS terminal while the current tab/session remains usable offline.
-- Each order must have its own stable local identity and durable queued intent. One failed order must not block independent orders.
-- Dine-in Save Table persists Open/Unpaid and keeps the same table/order identity. Reopening restores the same items/order. Additions are append-only and never create a second kitchen ticket/KOT or print/dispatch.
-- Dine-in Take Payment & Close is separate. For an offline payment, local Paid/closed state and the operation must be persisted first; sync later and only report Production-confirmed completion after exact acknowledgement. Never recollect due to a sync error.
-- Takeaway receipt confirmation and Delivery receipt confirmation each need an atomic local order+outbox commit. Online Delivery payment behavior remains exactly as today: Rider marks Delivered; cashier collects payment.
-- Retries reuse the exact operation ID and same payload. A changed payload under an already-used idempotency key becomes Manager Review, never a replacement order/payment.
-- One POS terminal only. Per-order operations remain sequential; no multi-device lock/lease system.
+Later phases:
+- Recovery of historical confirmed receipts that lack queue rows, only when persisted evidence proves receipt confirmation and valid identity/payload.
+- A gradual common operation/outbox model for order types.
+- Trusted historical catalog publication and Delivery configuration snapshots so legitimate offline orders survive subsequent configuration changes.
 
-## Hard project constraints
-1. **Never query/open Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.** Zero usage of these surfaces. Use code, tests, and non-log read-only sources only.
-2. Work only on this branch / PR #61. Do not touch `main`, release branch, Website, Admin, or Rider.
-3. No PR merge, Production deploy, Cloudflare traffic change, or hosted Supabase writes without explicit separate approval.
-4. The review Worker alias `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev` uses live Production Supabase. Do not create or mutate any test order/payment/table there.
-5. Do not blindly retry, delete, replace, close, or recollect payment for an existing Needs Review order. Verify exact Production status/payment state through a safe read-only Order API path first.
-6. No Vercel attempts, paid upgrades, staging Supabase, or Production test records.
-7. No direct Admin CRUD, no GST, no guessed catalog seed data.
-8. Keep the Online Delivery payment lifecycle and Rider behavior unchanged.
-9. Preserve the single-terminal architecture; no multi-device leases or locks.
-10. Staff offline access is deferred as stated above.
+## Non-negotiable boundaries
+1. **Absolutely never access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.** Zero usage. Do not open or query any of these services.
+2. Work only on this branch / PR #61. Never alter `main` or the release branch.
+3. Do not merge PR #61, deploy/promote a Worker, alter Cloudflare live traffic, or perform any hosted Supabase writes without separate explicit user approval.
+4. The review Worker alias `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev` uses live Production Supabase. Never write-test it.
+5. Never create Production test orders/payments/tables. Never blindly retry, replace, cancel, close, or recollect an existing Needs Review payment. Confirm exact Production state only via a safe read-only Order API route or user-provided data.
+6. No Vercel attempts, paid upgrades, staging Supabase, or rebuilds.
+7. Preserve server-authoritative V3 pricing, role checks, request fingerprints and exact acknowledgements.
+8. Online Delivery stays unchanged: Rider marks Delivered; authorized Cashier/Manager/Admin/Owner records payment after delivery. Do not collect payment on the Rider delivery action.
+9. Dine-in add-ons remain append-only and must not create duplicate kitchen tickets/KOTs or additional printing/dispatch.
+10. Single POS terminal only; no multi-device leases or lock infrastructure.
+11. No GST, guessed catalog seed data, or legacy direct-table CRUD in Admin.
+12. Staff offline access is deferred as described above.
 
-## Existing PR #61 Dine-in implementation and validation
-PR #61 already contains:
-- Exact server Dine-in order lookup by immutable UUID.
-- Dine-in board checks and served-state handling.
-- Append-only Dine-in add-ons using stable request IDs and server revisions.
-- Server-side V3 pricing and role checks with request fingerprints.
-- IndexedDB-backed offline Dine-in append queue and ordered sync.
-- Idempotent payment/complete flow and exact acknowledgement checks.
-- Local Paid/closed state and table release only after durable local persistence, with Production confirmation required to mark fully synced.
-- Automatic retry/recovery for fresh pending rows, backoff for failed rows, stale syncing recovery, reconnect/focus/pageshow and catalog-ready.
-- Same-table barrier while a prior offline-paid close is awaiting sync.
-- Online Delivery behavior preserved.
-- Previously passed test/workflow set is documented in the 2026-12-11 handoff. Those historical successes predate this plan's changes; rerun after implementation changes.
+## Findings that motivated the plan
+- **Dine-in payment-only conflict:** An existing server-linked Dine-in with no pending append could submit the full order again at an already-used local revision. The database validates the stored request fingerprint before reaching payment handling, so a reconstructed payload with any differing canonical field is rejected as `POS_ORDER_REVISION_CONFLICT`. The client comparison missed some canonical fingerprint fields. The exact differing field in earlier Table 2 / Table 5 cases was not proven.
+- The existing `flame_chick_collect_order_payment` RPC is explicitly Delivery-only (Delivery must already be `delivered`). It must not be reused for Dine-in.
+- **Takeaway/Delivery local outbox gap:** receipt finalization used separate IndexedDB writes for `STORES.orders` and `STORES.queue`, leaving a crash window.
+- Catalog publication / Delivery area or fee changes can make a valid offline order conflict after the configuration changes; keep server-side validation and address with trusted historical versions later.
+- Cold offline app restart still requires online staff verification; this remains deferred.
 
-## Implementation order
-Follow [the plan](2026-12-12-pos-offline-first-reliability-plan.md):
-1. Add a dedicated idempotent Dine-in payment-only settlement operation. Do not reuse Delivery-only `collect_payment`. It must settle an existing Dine-in order without resending/replacing order content or advancing the content revision. Validate order identity, branch, Auth-derived role, status, revision, balance, amount, method, stable request ID; settle atomically and support exact replay/lost acknowledgement. Extend SQL/API/POS tests.
-2. Make Takeaway/Delivery order+outbox persistence one IndexedDB transaction; add transaction-level crash atomicity/recovery tests.
-3. Progress toward a common durable per-order operation contract without a risky big-bang rewrite.
-4. Add trusted historical catalog and Delivery configuration version validation; do not weaken server-side pricing or role checks.
-5. Staff offline authentication remains out of scope.
+## Implemented changes on the branch
 
-## Work status at handoff creation
-- Read the 2026-12-11 handoff and the relevant current source sections.
-- Confirmed PR #61 remained open/Draft/unmerged at head `3aac2b7c0f828f8d92e5b6a8cd888331e39dcaf4`.
-- Created this plan and continuation handoff as documentation commits on the existing PR branch.
-- **No application source/test changes or production changes had been made at the time this handoff was first written.** Update this section and the source/test commit SHAs as soon as implementation work begins.
-- No Supabase Log/Logs Explorer/Log Query/Log Ingestion access.
+### 1. Dedicated Dine-in payment-only settlement
+**Database migration:** `supabase/migrations/20261212100000_flame_chick_pos_dinein_payment_v1.sql`
+- Adds `public.flame_chick_pos_settle_dinein_payment(jsonb)`.
+- Service-role-only SECURITY DEFINER function with postgres owner and empty search path.
+- Locks exact branch/restaurant/order/local-order identity and verifies `source='pos'`, Dine-in fulfillment, current server revision and an allowed unpaid state.
+- Derives authorized roles (Owner/Admin/Manager/Cashier) through existing staff helper.
+- Requires exact full outstanding balance (no partial collection).
+- Uses stable payment request UUID; advisory transaction lock protects branch-level request ID reuse. Changed amount/method/order reuse is rejected.
+- One transaction inserts payment ledger row, changes payment/status timestamps and appends status history. It does not mutate order items or increment `local_revision`.
+- Exact retry returns original payment ID and acknowledgement; lost response does not add another payment.
 
-## How the next chat should proceed
-1. Read this continuation, then the plan, then the 2026-12-11 handoff before touching code.
-2. Verify current PR #61 branch head and compare it with the SHAs in this file; never overwrite newer work.
-3. Resume Phase 1 first. Read the existing API handler and SQL migration/security grants in full before designing the new Dine-in settlement operation.
-4. Add regression coverage before/alongside implementation. Use only disposable local Supabase tests with log services excluded; do not run against the hosted project.
-5. Then perform Phase 2 transaction work and focused tests.
-6. Update this handoff after every meaningful source/test change with exact paths, commit/test heads, run IDs, success/failure, and what remains.
-7. Do not merge PR #61 or deploy/release without explicit user approval.
+**Authenticated Order API:** `supabase/functions/flame-chick-order-api/index.ts`
+- Adds `settle_dinein_payment` action.
+- Auth-derived actor, restaurant and branch; client-supplied actor/branch/restaurant are ignored.
+- Validates request and checks exact returned order ID, local order ID, revision, Dine-in type, completed/paid status, amount, method, payment ID and zero balance.
 
-**Absolute reminder: zero Supabase Log Query / Logs Explorer / Log Ingestion access.**
+**POS client:** `apps/flame-chick-pos/index.html`
+- For an existing server-linked Dine-in order, when payment is the only outstanding operation, uses `settle_dinein_payment` instead of rebuilding/reposting full order content.
+- Validates server/local UUID identity, matching local/server revision and stable payment intent before calling.
+- Requires exact server acknowledgement before removing the queued payment.
+- Pending append + payment continues through existing append sequence; initial create/replay flow is preserved.
+
+**Regression coverage:**
+- `supabase/functions/flame-chick-order-api/index_test.ts`: authenticated test for staff context spoofing, cashier settlement, exact replay, altered request rejection, invalid amount, Rider denial and mismatched acknowledgement.
+- `supabase/tests/flame_chick_pos_order_sync_v1.sql`: disposable SQL test creates and serves an unpaid Dine-in order; verifies full settlement, unchanged order items/revision, exact replay/no duplicate ledger or status history, altered amount/method, stale revision, already-paid state, cross-order request key reuse, wrong balance and Rider denial.
+- `tests/pos-dinein-completion.test.mjs`: verifies client chooses dedicated settlement only for payment-only path and append operations remain ahead of it.
+
+Relevant source/test commits:
+- Migration initial + lock/hardening: `7a1ede0878609498b4ce764a9e6919bf6cdce940`, `1a212b0f0409ba6ccce884aadbfbec6e5ef23dab`, `9aeb2c321e13ae9306b9d407bec53fd2fbb8b36e`
+- Authenticated API action: `140a18c43dd839fc8345252564874941919dec7d`
+- Client payment-only route: `d289f715d2a7e86d1fb893e39e2a3d6f38fd6f76`
+- API and SQL tests plus fixes: `675a0a7a79269384059b28ba040c36442e3a7a9f`, `5ec1a08c2fd1c0c5db7a462c509c00a64642f782`, `d733bb04b3dd23da0d613e7edb365d3303c5e457`, `1d1e3844ed99b94751535358434b2cae9cbbcc4f`
+- Client static regression: `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`
+
+### 2. Atomic Takeaway/Delivery local order + outbox
+- In `apps/flame-chick-pos/index.html`, `finalizeReceiptOrder()` now calls `await persistPosOrderAndQueue(current,true)`.
+- This uses the existing single IndexedDB readwrite transaction over orders+queue, instead of two independent `put()` commits. Sync and printing continue only after successful transaction completion.
+- Commit: `d7192ae78db7b0a2ba646316d8d232be16113fb2`.
+- `apps/flame-chick-pos/tests/pos-manual-delivery-receipt-ux.test.cjs` now simulates a successful two-store commit and an aborted transaction where neither row is committed; receipt test verifies atomic commit before sync/print. Test harness fixes: `e156d4ba1d62bb3fc2b2f622bbf45327ddeea57e`, `35db0b26249c11820901ff5988eade0b2a13af6a`, `f5f433519100c96de7e056d915b0b48a7f48dd3d`.
+- **Still outstanding:** do not assume historical orphaned confirmed orders will recover; no orphan-recovery code is implemented. Design and test it only for provably confirmed orders, never drafts.
+
+## CI validation as last checked
+For source/test head `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4):
+- **PASS** — `49081879791`, POS Offline History Reconciliation Regression. POS source regressions, Order API Deno type-check, mocked Auth/POS/Website route regression all passed.
+- **PASS** — `49081879863`, POS Arrival Chime and Compact Inbox Status. Full POS Cloudflare/UX regression suite, POS public asset build and Wrangler bundle validation without deployment passed.
+- **PASS** — `49081879824`, POS Session and Dine-in Production Promotion Checks. Full POS/release regression, public asset build and non-deploying Worker bundle validation passed.
+- **PENDING / IN PROGRESS at last check** — `49081879847`, QA POS Dine-in Revision and Payment Recovery on Local Supabase. Source preflight passed; the workflow was starting a disposable local Supabase stack with log services excluded. It still needed to apply full migrations and exercise the Dine-in SQL integration test. Poll this run before claiming database validation is complete.
+- Earlier CI attempts exposed two test-only failures (Deno literal narrowing and overly literal static action assertion); both were corrected. The three passing runs above include the corrections.
+
+No workflow ran against hosted Supabase. No Supabase Logs or log services were used.
+
+## Next tasks
+1. Poll run `49081879847`. Inspect its GitHub Actions job steps/logs if needed. These are GitHub Actions logs, not Supabase log services. Never use Supabase Logs/Log Query.
+2. If local migration/integration fails, fix migration/test in the same isolated branch and rerun; never apply this migration to hosted Supabase.
+3. After validation, update this handoff and `PROJECT_HANDOFF.md` with final outcome and exact SHA / run IDs.
+4. Implement Phase 2 legacy orphan recovery only after defining safe evidence and tests.
+5. Then plan Phase 3 common operation/outbox model and Phase 4 trusted historical catalog/Delivery configuration versions.
+6. Keep staff offline access deferred.
+7. No merge/deploy/promote/Production writes without separate explicit approval.
+
+**Absolute reminder: zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion access.**
