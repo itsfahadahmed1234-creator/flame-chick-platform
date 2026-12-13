@@ -87,6 +87,7 @@ test('createOperation validates identity, kind, sequence and immutable payload f
   });
   assert.equal(operation.payloadFingerprint, Outbox.stableStringify(operation.payload));
   assert.equal(operation.state, 'pending');
+  assert.equal(operation.createdAt, null, 'pure helper does not synthesize a timestamp');
   assert.equal(operation.attempts, 0);
   assert.throws(() => Outbox.createOperation({ ...operation, operationId: 'not-a-uuid' }), { code: 'POS_OUTBOX_OPERATION_ID_INVALID' });
   assert.throws(() => Outbox.createOperation({ ...operation, kind: 'replace_order' }), { code: 'POS_OUTBOX_OPERATION_KIND_INVALID' });
