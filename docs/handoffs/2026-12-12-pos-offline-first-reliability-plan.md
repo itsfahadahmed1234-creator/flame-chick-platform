@@ -3,17 +3,21 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
-## Progress update — 2026-12-13 (implementation)
-**Current reviewed source/test head:** `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`.  
-**PR #61 current docs head at update:** `6ad891e344ca1126546c0d7c63c2bc9fb21df130`; open, Draft, unmerged.  
-**State:** Phase 1 implementation and Phase 2 atomic order/outbox commit are implemented. Three CI gates are PASS. Disposable local-Supabase migration + SQL integration gate is still in progress.
+## Progress update — 2026-12-13 (implementation and validation)
+**Latest reviewed source/test head:** `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`.  
+**PR #61:** Open, Draft, unmerged; base remains `release/pos-rider-delivery-optimization-2026-11-28`.  
+**State:** Phase 1 Dine-in payment-only settlement and the Phase 2 atomic Takeaway/Delivery local order+outbox commit are implemented. All four CI gates below passed.
 
-- PASS: run `49081879791` — POS Offline History Reconciliation Regression; includes Deno type check and authenticated Order API test.
-- PASS: run `49081879863` — full POS Cloudflare/UX regression, public assets build, non-deploying Worker bundle validation.
-- PASS: run `49081879824` — full POS/release promotion validation, public assets build, non-deploying Worker bundle validation.
-- IN PROGRESS: run `49081879847` — source preflight passed; disposable local Supabase is being started without log services; migration replay and payment-only SQL integration not completed at last check.
-- Phase 2 orphaned confirmed-order recovery remains unimplemented. Phase 3 and Phase 4 have not started. Staff offline access remains deferred.
-- No hosted Supabase writes, Production changes, deploy, merge, or Supabase log access occurred.
+- **PASS — `49081879791`** POS Offline History Reconciliation Regression; includes Deno API type check and authenticated Order API route tests.
+- **PASS — `49081879863`** Full POS Cloudflare/UX suite, public POS assets build, and non-deploying Worker bundle validation.
+- **PASS — `49081879824`** POS Session and Dine-in Production Promotion checks, full POS/release regression suite, public asset build, and non-deploying Worker bundle validation.
+- **PASS — `49081879847`** Disposable local-Supabase Dine-in revision/payment recovery regression. The workflow started local Supabase with log services excluded, applied the full migration history, ran the served Dine-in settlement, idempotent replay, and table-release scenarios, then stopped the stack.
+- Phase 2 legacy orphaned confirmed-order recovery remains unimplemented. Implement only after specifying evidence that distinguishes a confirmed receipt from an unconfirmed draft.
+- Phase 3 common operation/outbox model and Phase 4 trusted historical catalog/Delivery configuration snapshots have not started.
+- Staff offline access remains explicitly deferred.
+- All validation used repository tests and a disposable local database. No hosted Supabase migration/write, Production order/payment/table change, merge, deploy, or Cloudflare traffic change occurred. No Supabase Log/Logs Explorer/Log Query/Log Ingestion was accessed.
+
+Earlier test-only CI failures (Deno literal narrowing and an overly specific static assertion) were corrected before the final four passing runs.
 
 ---
 
