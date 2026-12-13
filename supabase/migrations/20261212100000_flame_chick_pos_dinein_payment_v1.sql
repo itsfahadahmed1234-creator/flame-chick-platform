@@ -145,24 +145,37 @@ BEGIN
     pg_catalog.hashtextextended(v_restaurant_id::text||':'||v_branch_id::text||':'||v_request_id::text,0)
   );
 
-  -- Enforce request-ID uniqueness across this branch, not merely within one
-  -- order, so a client cannot accidentally reassign an old payment ID.
+  -- Reject any pre-existing reuse of this branch-scoped request key on
+  -- another order or with changed payment details. Check all matching rows,
+  -- not only an arbitrary first row, before considering an exact replay.
+  IF EXISTS(
+    SELECT 1
+    FROM public.payments p
+    WHERE p.restaurant_id=v_restaurant_id
+      AND p.branch_id=v_branch_id
+      AND p.idempotency_key=v_request_id::text
+      AND (
+        p.order_id<>v_order.id
+        OR p.entry_type<>'collection'
+        OR p.status<>'succeeded'
+        OR p.amount<>v_amount
+        OR p.payment_method<>v_method
+      )
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
+      'code','POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT','message','This payment request ID was already used with different order or payment details.'));
+  END IF;
+
+  -- Lock and replay the one canonical payment row for this exact order/key.
   SELECT p.* INTO v_existing
   FROM public.payments p
   WHERE p.restaurant_id=v_restaurant_id
     AND p.branch_id=v_branch_id
+    AND p.order_id=v_order.id
     AND p.idempotency_key=v_request_id::text
   FOR UPDATE;
 
   IF FOUND THEN
-    IF v_existing.order_id<>v_order.id
-       OR v_existing.entry_type<>'collection'
-       OR v_existing.status<>'succeeded'
-       OR v_existing.amount<>v_amount
-       OR v_existing.payment_method<>v_method THEN
-      RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
-        'code','POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT','message','This payment request ID was already used with different order or payment details.'));
-    END IF;
 
     -- Exact replay is allowed for any currently-authorized cashier/manager in
     -- the same branch. This covers a lost acknowledgement and staff handover.
