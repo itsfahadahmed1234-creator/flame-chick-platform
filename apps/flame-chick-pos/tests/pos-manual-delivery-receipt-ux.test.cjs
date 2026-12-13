@@ -17,6 +17,14 @@ function functionSource(name, nextMarker) {
   return source.slice(start, end).trim();
 }
 
+function regularFunctionSource(name, nextMarker) {
+  const start = source.indexOf('function ' + name + '(');
+  assert.notEqual(start, -1, 'function ' + name + ' must exist');
+  const end = source.indexOf(nextMarker, start);
+  assert.notEqual(end, -1, 'end marker for ' + name + ' must exist');
+  return source.slice(start, end).trim();
+}
+
 function makeButton(innerHTML) {
   const attributes = new Map();
   const classes = new Set();
@@ -347,6 +355,7 @@ test('persistPosOrderAndQueue commits order and outbox together or commits neith
   let transactionCount = 0;
   const sandbox = {
     STORES: { orders: 'orders', queue: 'queue' },
+    queueMicrotask,
     db: {
       transaction(stores, mode) {
         transactionCount += 1;
@@ -376,7 +385,7 @@ test('persistPosOrderAndQueue commits order and outbox together or commits neith
     }
   };
   vm.createContext(sandbox);
-  const helper = functionSource('persistPosOrderAndQueue', '\\n\\nconst ONLINE_ORDER_MAX_AGE_DAYS');
+  const helper = regularFunctionSource('persistPosOrderAndQueue', '\\n\\nconst ONLINE_ORDER_MAX_AGE_DAYS');
   vm.runInContext(helper, sandbox);
 
   const committed = { localOrderId: 'LOCAL-ATOMIC-COMMIT', status: 'Pending' };
