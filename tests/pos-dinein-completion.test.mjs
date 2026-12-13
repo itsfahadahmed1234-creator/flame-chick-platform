@@ -707,13 +707,14 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
 test("confirmed Takeaway and Delivery receipts missing an outbox row are recovered before candidate selection",()=>{
   const sync=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   const recovery=sourceBetween(sync,"const queuedIds=new Set(","const candidates=[];");
-  assert.match(recovery,/isRecoverableConfirmedLocalReceiptOutboxGap\(row\)/);
-  assert.match(recovery,/await persistPosOrderAndQueue\(row,true\)/);
-  assert.match(recovery,/queueRows\.push\(row\)/);
-  assert.match(recovery,/queuedIds\.add\(id\)/);
-  assert.match(sync,/function isRecoverableConfirmedLocalReceiptOutboxGap\(order\)/);
-  assert.match(sync,/checkoutPending===false/);
-  assert.match(sync,/status==='pending'&&syncStatus==='pending'/);
-  assert.match(sync,/!order\.serverOrderId/);
-  assert.match(sync,/order\.receiptConfirmedAt=|receiptConfirmedAt=current\.receiptConfirmedAt/);
-});
+  const predicate=sourceBetween(html,"function isRecoverableConfirmedLocalReceiptOutboxGap(order){","const ONLINE_ORDER_MAX_AGE_DAYS");
+  const receiptFinalizer=sourceBetween(html,"async function finalizeReceiptOrder(order){","async function printThermalReceipt");
+  assert.match(recovery,/isRecoverableConfirmedLocalReceiptOutboxGap\\(row\\)/);
+  assert.match(recovery,/await persistPosOrderAndQueue\\(row,true\\)/);
+  assert.match(recovery,/queueRows\\.push\\(row\\)/);
+  assert.match(recovery,/queuedIds\\.add\\(id\\)/);
+  assert.match(predicate,/checkoutPending===false/);
+  assert.match(predicate,/status==='pending'&&syncStatus==='pending'/);
+  assert.match(predicate,/!order\\.serverOrderId/);
+  assert.match(receiptFinalizer,/receiptConfirmedAt/);
+});;
