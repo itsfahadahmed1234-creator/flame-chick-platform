@@ -1,3 +1,17 @@
+# CURRENT ACTIVE WORK — POS OFFLINE-FIRST RELIABILITY (2026-12-13)
+
+**Start every new Flame Chick POS chat by reading these two files:**
+- **Current continuation handoff:** [docs/handoffs/2026-12-12-pos-offline-first-continuation.md](docs/handoffs/2026-12-12-pos-offline-first-continuation.md)
+- **Approved implementation plan:** [docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md](docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md)
+
+**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Source/test head `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`; PR's latest docs head when updated: `6ad891e344ca1126546c0d7c63c2bc9fb21df130`. Dine-in payment-only settlement and atomic Takeaway/Delivery order+outbox persistence are implemented; three CI gates passed, with disposable local-Supabase migration/integration gate `49081879847` still in progress at last check. No merge or deployment.
+
+**User explicitly deferred staff offline access.** Do not add offline staff grants/authentication, cold-offline restart, cached role/token work, or service-worker app-shell caching.
+
+**Hard constraints:** NEVER access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion (zero usage). No Production test data/writes. No hosted Supabase migration application. Do not touch `main` or release branch, merge PR #61, deploy/promote Cloudflare, or change live traffic without explicit separate approval. No Vercel, paid upgrades, staging Supabase, rebuilds, or multi-device leases. Preserve Delivery payment lifecycle (Rider Delivered; Cashier collects), append-only Dine-in add-ons, server-side pricing/roles, and single-terminal model.
+
+---
+
 # CURRENT CONTINUATION — POS PRODUCTION CHECK VERIFICATION FAILURE (2026-12-08)
 
 **Status:** PR #58 merged; POS history verification fix deployed to Cloudflare Worker v28 at 100% traffic. Live browser acceptance of Take Payment & Close Table remains to be confirmed by an authorised cashier.
