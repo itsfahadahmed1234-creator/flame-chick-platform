@@ -220,6 +220,34 @@ test('legacy append-plus-payment remains one final append operation and preserve
   });
 });
 
+
+test('Dine-in settlement refuses a missing server revision and malformed payment identity', () => {
+  assert.throws(() => Outbox.wrapLegacyQueueRow(linkedDineIn({
+    serverLocalRevision: null,
+    pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash' }
+  })), { code: 'POS_OUTBOX_REVISION_INVALID' });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(linkedDineIn({
+    pendingPayment: { requestId: 'not-a-uuid', amount: 599, method: 'cash' }
+  })), { code: 'POS_OUTBOX_PAYMENT_ID_INVALID' });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(linkedDineIn({
+    pendingPayment: { requestId: PAYMENT_ID, amount: 0, method: 'cash' }
+  })), { code: 'POS_OUTBOX_PAYMENT_AMOUNT_INVALID' });
+});
+
+test('Delivery collection cannot be sequenced before Rider Delivered', () => {
+  const row = legacyOrder({
+    fulfillmentType: 'Delivery',
+    serverOrderId: '94000000-0000-4000-8000-000000000006',
+    serverLocalRevision: 3,
+    localRevision: 3,
+    status: 'Preparing',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 699, method: 'cash' }
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(row), {
+    code: 'POS_OUTBOX_DELIVERY_NOT_DELIVERED'
+  });
+});
+
 test('legacy Delivery collection remains a Delivery-only operation after server order exists', () => {
   const row = legacyOrder({
     fulfillmentType: 'Delivery',
