@@ -1,0 +1,299 @@
+/* Flame Chick POS per-order durable operation envelope.
+ * Pure helpers only: IndexedDB transactions and network dispatch live elsewhere.
+ * Legacy queue and Dine-in request identities are preserved during conversion.
+ */
+(function(root, factory) {
+  'use strict';
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.FlameChickPosOrderOutbox = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
+  'use strict';
+
+  const VERSION = 1;
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const KINDS = Object.freeze([
+    'create_order',
+    'dinein_append',
+    'dinein_settle',
+    'delivery_collect',
+    'status_command'
+  ]);
+  const STATES = Object.freeze(['pending', 'syncing', 'failed', 'needs_review']);
+
+  function fail(message, code) {
+    const error = new Error(message);
+    error.code = code || 'POS_OUTBOX_INVALID';
+    return error;
+  }
+  function isRecord(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+  function clone(value) {
+    if (value === undefined) return undefined;
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch (_) {
+      throw fail('The POS outbox payload must contain only serializable data.', 'POS_OUTBOX_PAYLOAD_INVALID');
+    }
+  }
+  function stableStringify(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map(key => JSON.stringify(key) + ':' + stableStringify(value[key])).join(',') + '}';
+  }
+  function normalizeRevision(value, label, nullable) {
+    if (value === null || value === undefined) {
+      if (nullable) return null;
+      throw fail('The POS outbox ' + label + ' is required.');
+    }
+    const number = Number(value);
+    if (!Number.isSafeInteger(number) || number < 1) {
+      throw fail('The POS outbox ' + label + ' is invalid.');
+    }
+    return number;
+  }
+  function createOperation(input) {
+    if (!isRecord(input)) throw fail('A POS outbox operation is required.');
+    const operationId = String(input.operationId || '').trim();
+    const localOrderId = String(input.localOrderId || '').trim();
+    const syncOrderId = String(input.syncOrderId || '').trim();
+    const kind = String(input.kind || '').trim();
+    const sequence = Number(input.sequence);
+    if (!UUID_RE.test(operationId)) throw fail('The POS operation ID must be a stable UUID.', 'POS_OUTBOX_OPERATION_ID_INVALID');
+    if (!localOrderId || !UUID_RE.test(syncOrderId)) throw fail('The POS operation order identity is invalid.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
+    if (!KINDS.includes(kind)) throw fail('The POS operation type is not supported.', 'POS_OUTBOX_OPERATION_KIND_INVALID');
+    if (!Number.isSafeInteger(sequence) || sequence < 1) throw fail('The POS operation sequence is invalid.', 'POS_OUTBOX_SEQUENCE_INVALID');
+    if (!isRecord(input.payload)) throw fail('The POS operation must preserve an object payload.', 'POS_OUTBOX_PAYLOAD_INVALID');
+    const payload = clone(input.payload);
+    const fingerprint = stableStringify(payload);
+    if (input.payloadFingerprint && String(input.payloadFingerprint) !== fingerprint) {
+      throw fail('The POS operation payload changed under its existing operation ID.', 'POS_OUTBOX_PAYLOAD_CONFLICT');
+    }
+    const state = String(input.state || 'pending').trim().toLowerCase();
+    if (!STATES.includes(state)) throw fail('The POS operation state is invalid.', 'POS_OUTBOX_STATE_INVALID');
+    const baseRevision = normalizeRevision(input.baseRevision, 'base revision', true);
+    const targetRevision = normalizeRevision(input.targetRevision, 'target revision', true);
+    const attempts = Number(input.attempts ?? 0);
+    const nextAttemptAt = Number(input.nextAttemptAt ?? 0);
+    if (!Number.isSafeInteger(attempts) || attempts < 0 || !Number.isFinite(nextAttemptAt) || nextAttemptAt < 0) {
+      throw fail('The POS operation retry metadata is invalid.', 'POS_OUTBOX_RETRY_STATE_INVALID');
+    }
+    return {
+      operationId, localOrderId, syncOrderId, sequence, kind,
+      baseRevision, targetRevision, payload, payloadFingerprint: fingerprint,
+      state, attempts, nextAttemptAt,
+      createdAt: String(input.createdAt || new Date().toISOString()),
+      lastAttemptAt: input.lastAttemptAt ? String(input.lastAttemptAt) : null,
+      lastError: input.lastError ? String(input.lastError) : ''
+    };
+  }
+  function cloneProjection(order) {
+    const projection = clone(order);
+    delete projection.outboxSchemaVersion;
+    delete projection.operations;
+    delete projection.lastAcknowledgedSequence;
+    delete projection.lastAcknowledgedOperationId;
+    delete projection.receiptOutboxRecoveredAt;
+    return projection;
+  }
+  function paymentMethod(payment) {
+    return String(payment?.method || payment?.payment_method || '').trim().toLowerCase();
+  }
+  function paymentPayload(payment) {
+    if (!isRecord(payment)) return null;
+    return {
+      request_id: String(payment.requestId || payment.request_id || ''),
+      amount: Number(payment.amount),
+      payment_method: paymentMethod(payment)
+    };
+  }
+  function legacyOperation(input) {
+    return createOperation(input);
+  }
+  function wrapLegacyQueueRow(row) {
+    if (!isRecord(row)) throw fail('A legacy POS queue row is required.');
+    const localOrderId = String(row.localOrderId || '').trim();
+    const syncOrderId = String(row.syncOrderId || '').trim();
+    if (String(row.orderSource || '').trim().toUpperCase() !== 'POS' ||
+        !localOrderId || !UUID_RE.test(syncOrderId)) {
+      throw fail('The legacy POS queue row has no safe stable order identity.', 'POS_OUTBOX_LEGACY_IDENTITY_INVALID');
+    }
+    const order = cloneProjection(row);
+    const fulfillment = String(row.fulfillmentType || '').trim().toLowerCase().replace(/[_ ]/g, '-');
+    const isDineIn = fulfillment === 'dine-in';
+    const isDelivery = fulfillment === 'delivery';
+    const localRevision = normalizeRevision(row.localRevision, 'local revision', false);
+    const serverRevision = Number.isSafeInteger(Number(row.serverLocalRevision)) && Number(row.serverLocalRevision) > 0
+      ? Number(row.serverLocalRevision) : null;
+    const operations = [];
+    let sequence = 1;
+
+    if (!row.serverOrderId) {
+      const payload = { order };
+      const payment = paymentPayload(row.pendingPayment);
+      if (payment) payload.payment = payment;
+      operations.push(legacyOperation({
+        operationId: syncOrderId, localOrderId, syncOrderId, sequence: sequence++,
+        kind: 'create_order', baseRevision: null, targetRevision: localRevision,
+        payload, createdAt: row.receiptConfirmedAt || row.createdAt
+      }));
+    }
+
+    const appendRows = Array.isArray(row.pendingDineInAppends) ? row.pendingDineInAppends : [];
+    if (appendRows.length && (!isDineIn || !row.serverOrderId)) {
+      throw fail('Legacy Dine-in append commands are not attached to an existing server Dine-in order.', 'POS_OUTBOX_LEGACY_APPEND_INVALID');
+    }
+    for (const append of appendRows) {
+      const appendPayload = clone(append);
+      const baseRevision = normalizeRevision(append.baseServerRevision, 'Dine-in append base revision', false);
+      const targetRevision = normalizeRevision(append.localRevision, 'Dine-in append target revision', false);
+      const operationId = String(append.requestId || '');
+      operations.push(legacyOperation({
+        operationId, localOrderId, syncOrderId, sequence: sequence++,
+        kind: 'dinein_append', baseRevision, targetRevision,
+        payload: appendPayload, createdAt: append.createdAt || row.createdAt
+      }));
+    }
+
+    const payment = paymentPayload(row.pendingPayment);
+    if (payment && row.serverOrderId && !appendRows.length) {
+      const kind = isDineIn ? 'dinein_settle' : (isDelivery ? 'delivery_collect' : null);
+      if (kind) {
+        const requestId = payment.request_id;
+        const targetRevision = isDineIn ? serverRevision : null;
+        operations.push(legacyOperation({
+          operationId: requestId, localOrderId, syncOrderId, sequence: sequence++,
+          kind, baseRevision: targetRevision, targetRevision,
+          payload: {
+            orderId: String(row.serverOrderId),
+            localOrderId,
+            syncOrderId,
+            localRevision: targetRevision,
+            payment
+          },
+          createdAt: row.localDineInPaidAt || row.updatedAt || row.createdAt
+        }));
+      }
+    } else if (payment && row.serverOrderId && appendRows.length) {
+      const last = operations[operations.length - 1];
+      const payload = { ...last.payload, payment };
+      operations[operations.length - 1] = legacyOperation({ ...last, payload });
+    }
+
+    return {
+      ...clone(row),
+      outboxSchemaVersion: VERSION,
+      operations,
+      lastAcknowledgedSequence: 0,
+      lastAcknowledgedOperationId: null
+    };
+  }
+  function normalizeEnvelope(row) {
+    if (!isRecord(row)) throw fail('A POS outbox row is required.');
+    if (Number(row.outboxSchemaVersion || 0) !== VERSION) return wrapLegacyQueueRow(row);
+    const localOrderId = String(row.localOrderId || '').trim();
+    const syncOrderId = String(row.syncOrderId || '').trim();
+    if (!localOrderId || !UUID_RE.test(syncOrderId) || String(row.orderSource || '').trim().toUpperCase() !== 'POS') {
+      throw fail('The POS outbox row identity is invalid.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
+    }
+    const lastAcknowledgedSequence = Number(row.lastAcknowledgedSequence || 0);
+    if (!Number.isSafeInteger(lastAcknowledgedSequence) || lastAcknowledgedSequence < 0) {
+      throw fail('The POS outbox acknowledged sequence is invalid.', 'POS_OUTBOX_SEQUENCE_INVALID');
+    }
+    const operations = Array.isArray(row.operations) ? row.operations.map(createOperation) : [];
+    let expectedSequence = lastAcknowledgedSequence + 1;
+    const seenIds = new Set();
+    for (const operation of operations) {
+      if (operation.localOrderId !== localOrderId || operation.syncOrderId !== syncOrderId) {
+        throw fail('An operation is attached to a different local order.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+      }
+      if (operation.sequence !== expectedSequence++) {
+        throw fail('The POS outbox operation sequence contains a gap or reordering.', 'POS_OUTBOX_SEQUENCE_INVALID');
+      }
+      if (seenIds.has(operation.operationId)) {
+        throw fail('A POS operation ID appears more than once in the outbox.', 'POS_OUTBOX_DUPLICATE_OPERATION');
+      }
+      seenIds.add(operation.operationId);
+    }
+    return {
+      ...clone(row),
+      outboxSchemaVersion: VERSION,
+      operations,
+      lastAcknowledgedSequence,
+      lastAcknowledgedOperationId: row.lastAcknowledgedOperationId ? String(row.lastAcknowledgedOperationId) : null
+    };
+  }
+  function appendOperation(row, input) {
+    const envelope = normalizeEnvelope(row);
+    const operation = createOperation({
+      ...input,
+      localOrderId: envelope.localOrderId,
+      syncOrderId: envelope.syncOrderId,
+      sequence: envelope.lastAcknowledgedSequence + envelope.operations.length + 1,
+      state: 'pending', attempts: 0, nextAttemptAt: 0
+    });
+    if (envelope.operations.some(item => item.operationId === operation.operationId) ||
+        envelope.lastAcknowledgedOperationId === operation.operationId) {
+      throw fail('The POS operation ID has already been used for this order.', 'POS_OUTBOX_DUPLICATE_OPERATION');
+    }
+    return { ...envelope, operations: [...envelope.operations, operation] };
+  }
+  function updateOperation(row, operationId, changes) {
+    const envelope = normalizeEnvelope(row);
+    if (!isRecord(changes) || !STATES.includes(String(changes.state || ''))) {
+      throw fail('A valid POS operation state update is required.', 'POS_OUTBOX_STATE_INVALID');
+    }
+    const index = envelope.operations.findIndex(item => item.operationId === String(operationId || ''));
+    if (index < 0) throw fail('The POS operation was not found.', 'POS_OUTBOX_OPERATION_NOT_FOUND');
+    const current = envelope.operations[index];
+    const next = createOperation({
+      ...current,
+      state: changes.state,
+      attempts: changes.attempts ?? current.attempts,
+      nextAttemptAt: changes.nextAttemptAt ?? current.nextAttemptAt,
+      lastAttemptAt: changes.lastAttemptAt ?? current.lastAttemptAt,
+      lastError: changes.lastError ?? current.lastError
+    });
+    const operations = envelope.operations.slice();
+    operations[index] = next;
+    return { ...envelope, operations };
+  }
+  function selectNextOperation(row) {
+    const envelope = normalizeEnvelope(row);
+    const first = envelope.operations[0];
+    if (!first || first.state === 'needs_review') return null;
+    return clone(first);
+  }
+  function acknowledgeOperation(row, acknowledgement) {
+    const envelope = normalizeEnvelope(row);
+    if (!isRecord(acknowledgement)) throw fail('A POS operation acknowledgement is required.');
+    const first = envelope.operations[0];
+    if (!first) throw fail('There is no pending POS operation to acknowledge.', 'POS_OUTBOX_OPERATION_NOT_FOUND');
+    if (first.state === 'needs_review' ||
+        String(acknowledgement.operationId || '') !== first.operationId ||
+        Number(acknowledgement.sequence) !== first.sequence ||
+        String(acknowledgement.localOrderId || '') !== first.localOrderId ||
+        String(acknowledgement.syncOrderId || '') !== first.syncOrderId ||
+        (first.targetRevision !== null && Number(acknowledgement.localRevision) !== first.targetRevision)) {
+      throw fail('Production acknowledged a different POS operation. Keep the operation queued for Manager review.', 'POS_OUTBOX_ACK_MISMATCH');
+    }
+    return {
+      ...envelope,
+      operations: envelope.operations.slice(1),
+      lastAcknowledgedSequence: first.sequence,
+      lastAcknowledgedOperationId: first.operationId
+    };
+  }
+  function sameOperationPayload(left, right) {
+    if (!isRecord(left) || !isRecord(right)) return false;
+    return stableStringify(left) === stableStringify(right);
+  }
+
+  return Object.freeze({
+    VERSION, UUID_RE, KINDS, STATES,
+    stableStringify, createOperation, wrapLegacyQueueRow, normalizeEnvelope,
+    appendOperation, updateOperation, selectNextOperation, acknowledgeOperation, sameOperationPayload
+  });
+});
