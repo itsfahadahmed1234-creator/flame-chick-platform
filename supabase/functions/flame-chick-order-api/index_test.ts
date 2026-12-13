@@ -706,3 +706,118 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
     globalThis.fetch = originalFetch;
   }
 });
+
+
+Deno.test("authenticated Dine-in payment-only settlement derives trusted staff scope and exactly acknowledges idempotent payments", async () => {
+  const cashierId="aa100000-0000-4000-8000-000000000001";
+  const riderId="aa100000-0000-4000-8000-000000000002";
+  const orderId="99000000-0000-4000-8000-000000000099";
+  const localOrderId="bb100000-0000-4000-8000-000000000001";
+  const requestId="cc100000-0000-4000-8000-000000000001";
+  const paymentId="dd100000-0000-4000-8000-000000000001";
+  const rpcPayloads: Record<string, any>[]=[];
+  let mismatchAcknowledgement=false;
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathName=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathName.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      if(authorization==="Bearer dinein-cashier-token")return json({id:cashierId});
+      if(authorization==="Bearer dinein-rider-token")return json({id:riderId});
+      return json({message:"Unauthorized"},401);
+    }
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      const userId=JSON.parse(String(init?.body||"{}")).p_user_id;
+      const isRider=userId===riderId;
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:isRider?"rider":"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathName.endsWith("/rpc/flame_chick_pos_settle_dinein_payment")&&method==="POST"){
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      rpcPayloads.push(payload);
+      if(payload.payment_method==="card"){
+        return json({ok:false,error:{code:"POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT",message:"The request ID was already used with different payment details."}});
+      }
+      return json({
+        ok:true,already_processed:rpcPayloads.length>1,
+        order_id:orderId,local_order_id:localOrderId,local_revision:4,
+        status:"completed",payment_status:mismatchAcknowledgement?"unpaid":"paid",
+        fulfillment_type:"dine_in",subtotal:765.5,delivery_fee:0,total:765.5,
+        paid_amount:765.5,balance_due:0,currency_code:"PKR",
+        payment_method_summary:"cash",payment_id:paymentId,
+        request_id:requestId,amount:765.5,payment_method:"cash"
+      });
+    }
+    return json({message:"Unexpected Dine-in payment test request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+
+  async function invoke(token:string,body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",headers:{...headers,authorization:"Bearer "+token},body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const body={
+      action:"settle_dinein_payment",order_id:orderId,local_order_id:localOrderId,
+      local_revision:4,request_id:requestId,amount:765.5,payment_method:"cash",
+      actor_user_id:riderId,branch_id:"aa200000-0000-4000-8000-000000000002",
+      restaurant_id:"aa200000-0000-4000-8000-000000000003"
+    };
+    const settled=await invoke("dinein-cashier-token",body);
+    if(settled.status!==201||settled.body.ok!==true||
+       settled.body.order_id!==orderId||settled.body.local_order_id!==localOrderId||
+       settled.body.local_revision!==4||settled.body.fulfillment_type!=="dine_in"||
+       settled.body.status!=="completed"||settled.body.payment_status!=="paid"||
+       settled.body.payment_id!==paymentId||Number(settled.body.balance_due)!==0||
+       rpcPayloads.length!==1){
+      throw new Error("The Dine-in payment-only action did not return the exact settlement acknowledgement: "+JSON.stringify(settled));
+    }
+    const trusted=rpcPayloads[0];
+    if(trusted.actor_user_id!==cashierId||trusted.branch_id!==branchId||
+       trusted.restaurant_id!==restaurantId||trusted.order_id!==orderId||
+       trusted.local_order_id!==localOrderId||trusted.request_id!==requestId){
+      throw new Error("Client-supplied staff, branch or restaurant context was trusted by the settlement API.");
+    }
+
+    const replay=await invoke("dinein-cashier-token",body);
+    if(replay.status!==200||replay.body.ok!==true||replay.body.already_processed!==true||
+       replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+      throw new Error("An exact lost-acknowledgement retry did not replay the same payment: "+JSON.stringify(replay));
+    }
+
+    const conflicting=await invoke("dinein-cashier-token",{...body,payment_method:"card"});
+    if(conflicting.status!==409||conflicting.body.error?.code!=="POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT"||
+       rpcPayloads.length!==3){
+      throw new Error("Changed payment details under the same request ID were not rejected.");
+    }
+
+    const invalid=await invoke("dinein-cashier-token",{...body,amount:0});
+    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_PAYMENT_REQUEST_INVALID"||
+       rpcPayloads.length!==3){
+      throw new Error("An invalid payment amount reached the database RPC.");
+    }
+
+    const denied=await invoke("dinein-rider-token",body);
+    if(denied.status!==403||denied.body.error?.code!=="POS_DINE_IN_PAYMENT_STAFF_REQUIRED"||
+       rpcPayloads.length!==3){
+      throw new Error("A Rider was allowed to invoke Dine-in payment settlement.");
+    }
+
+    mismatchAcknowledgement=true;
+    const mismatched=await invoke("dinein-cashier-token",body);
+    if(mismatched.status!==503||mismatched.body.error?.code!=="POS_DINE_IN_PAYMENT_RESPONSE_MISMATCH"||
+       rpcPayloads.length!==4){
+      throw new Error("A non-matching database payment acknowledgement was not rejected.");
+    }
+    console.log("Authenticated Dine-in payment-only settlement: trusted staff scope, exact replay, changed-request rejection, role guard and acknowledgement verification passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
