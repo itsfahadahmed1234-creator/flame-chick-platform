@@ -75,6 +75,20 @@
     if (!STATES.includes(state)) throw fail('The POS operation state is invalid.', 'POS_OUTBOX_STATE_INVALID');
     const baseRevision = normalizeRevision(input.baseRevision, 'base revision', true);
     const targetRevision = normalizeRevision(input.targetRevision, 'target revision', true);
+    if (kind === 'create_order' && (baseRevision !== null || targetRevision === null)) {
+      throw fail('A create operation needs an initial target revision and no base revision.', 'POS_OUTBOX_REVISION_INVALID');
+    }
+    if (kind === 'dinein_append' &&
+        (baseRevision === null || targetRevision === null || targetRevision <= baseRevision)) {
+      throw fail('A Dine-in append must advance from its exact base revision.', 'POS_OUTBOX_REVISION_INVALID');
+    }
+    if (kind === 'dinein_settle' &&
+        (baseRevision === null || targetRevision === null || targetRevision !== baseRevision)) {
+      throw fail('Dine-in payment-only settlement must preserve the exact order-content revision.', 'POS_OUTBOX_REVISION_INVALID');
+    }
+    if (kind === 'delivery_collect' && (baseRevision !== null || targetRevision !== null)) {
+      throw fail('Delivery collection is a financial operation and must not invent an order-content revision.', 'POS_OUTBOX_REVISION_INVALID');
+    }
     const attempts = Number(input.attempts ?? 0);
     const nextAttemptAt = Number(input.nextAttemptAt ?? 0);
     if (!Number.isSafeInteger(attempts) || attempts < 0 || !Number.isFinite(nextAttemptAt) || nextAttemptAt < 0) {
@@ -164,19 +178,27 @@
     }
 
     const appendRows = Array.isArray(row.pendingDineInAppends) ? row.pendingDineInAppends : [];
-    if (appendRows.length && (!isDineIn || !row.serverOrderId)) {
-      throw fail('Legacy Dine-in append commands are not attached to an existing server Dine-in order.', 'POS_OUTBOX_LEGACY_APPEND_INVALID');
+    if (appendRows.length && (!isDineIn || !row.serverOrderId || serverRevision === null)) {
+      throw fail('Legacy Dine-in append commands must be attached to a revisioned server Dine-in order.', 'POS_OUTBOX_LEGACY_APPEND_INVALID');
     }
+    let expectedAppendBase = serverRevision;
     for (const append of appendRows) {
       const appendPayload = clone(append);
       const baseRevision = normalizeRevision(append.baseServerRevision, 'Dine-in append base revision', false);
       const targetRevision = normalizeRevision(append.localRevision, 'Dine-in append target revision', false);
+      if (baseRevision !== expectedAppendBase || targetRevision <= baseRevision) {
+        throw fail('The legacy Dine-in append sequence has a gap or revision mismatch.', 'POS_OUTBOX_LEGACY_APPEND_REVISION_CONFLICT');
+      }
+      expectedAppendBase = targetRevision;
       const operationId = String(append.requestId || '');
       operations.push(legacyOperation({
         operationId, localOrderId, syncOrderId, sequence: sequence++,
         kind: 'dinein_append', baseRevision, targetRevision,
         payload: appendPayload, createdAt: append.createdAt || row.createdAt
       }));
+    }
+    if (appendRows.length && expectedAppendBase !== localRevision) {
+      throw fail('The local Dine-in revision does not match the end of its pending append queue.', 'POS_OUTBOX_LEGACY_APPEND_REVISION_CONFLICT');
     }
 
     const payment = paymentPayload(row.pendingPayment);
