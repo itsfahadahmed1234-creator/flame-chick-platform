@@ -112,6 +112,12 @@ test('legacy Takeaway queue snapshot wraps as a create operation with the existi
 });
 
 
+test('legacy converter rejects unknown fulfillment types instead of guessing an order contract', () => {
+  assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ fulfillmentType: 'shipping' })), {
+    code: 'POS_OUTBOX_FULFILLMENT_INVALID'
+  });
+});
+
 test('legacy Takeaway and Delivery drafts cannot be promoted into create operations', () => {
   assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ checkoutPending: true })), {
     code: 'POS_OUTBOX_UNCONFIRMED_CREATE'
