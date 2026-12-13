@@ -716,6 +716,7 @@ Deno.test("authenticated Dine-in payment-only settlement derives trusted staff s
   const requestId="cc100000-0000-4000-8000-000000000001";
   const paymentId="dd100000-0000-4000-8000-000000000001";
   const rpcPayloads: Record<string, any>[]=[];
+  const readRpcCount=():number=>rpcPayloads.length;
   let mismatchAcknowledgement=false;
   globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
     const url=new URL(input instanceof Request?input.url:String(input));
@@ -743,7 +744,7 @@ Deno.test("authenticated Dine-in payment-only settlement derives trusted staff s
         return json({ok:false,error:{code:"POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT",message:"The request ID was already used with different payment details."}});
       }
       return json({
-        ok:true,already_processed:rpcPayloads.length>1,
+        ok:true,already_processed:readRpcCount()>1,
         order_id:orderId,local_order_id:localOrderId,local_revision:4,
         status:"completed",payment_status:mismatchAcknowledgement?"unpaid":"paid",
         fulfillment_type:"dine_in",subtotal:765.5,delivery_fee:0,total:765.5,
@@ -776,7 +777,7 @@ Deno.test("authenticated Dine-in payment-only settlement derives trusted staff s
        settled.body.local_revision!==4||settled.body.fulfillment_type!=="dine_in"||
        settled.body.status!=="completed"||settled.body.payment_status!=="paid"||
        settled.body.payment_id!==paymentId||Number(settled.body.balance_due)!==0||
-       rpcPayloads.length!==1){
+       readRpcCount()!==1){
       throw new Error("The Dine-in payment-only action did not return the exact settlement acknowledgement: "+JSON.stringify(settled));
     }
     const trusted=rpcPayloads[0];
@@ -788,32 +789,32 @@ Deno.test("authenticated Dine-in payment-only settlement derives trusted staff s
 
     const replay=await invoke("dinein-cashier-token",body);
     if(replay.status!==200||replay.body.ok!==true||replay.body.already_processed!==true||
-       replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+       replay.body.payment_id!==paymentId||readRpcCount()!==2){
       throw new Error("An exact lost-acknowledgement retry did not replay the same payment: "+JSON.stringify(replay));
     }
 
     const conflicting=await invoke("dinein-cashier-token",{...body,payment_method:"card"});
     if(conflicting.status!==409||conflicting.body.error?.code!=="POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT"||
-       rpcPayloads.length!==3){
+       readRpcCount()!==3){
       throw new Error("Changed payment details under the same request ID were not rejected.");
     }
 
     const invalid=await invoke("dinein-cashier-token",{...body,amount:0});
     if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_PAYMENT_REQUEST_INVALID"||
-       rpcPayloads.length!==3){
+       readRpcCount()!==3){
       throw new Error("An invalid payment amount reached the database RPC.");
     }
 
     const denied=await invoke("dinein-rider-token",body);
     if(denied.status!==403||denied.body.error?.code!=="POS_DINE_IN_PAYMENT_STAFF_REQUIRED"||
-       rpcPayloads.length!==3){
+       readRpcCount()!==3){
       throw new Error("A Rider was allowed to invoke Dine-in payment settlement.");
     }
 
     mismatchAcknowledgement=true;
     const mismatched=await invoke("dinein-cashier-token",body);
     if(mismatched.status!==503||mismatched.body.error?.code!=="POS_DINE_IN_PAYMENT_RESPONSE_MISMATCH"||
-       rpcPayloads.length!==4){
+       readRpcCount()!==4){
       throw new Error("A non-matching database payment acknowledgement was not rejected.");
     }
     console.log("Authenticated Dine-in payment-only settlement: trusted staff scope, exact replay, changed-request rejection, role guard and acknowledgement verification passed.");
