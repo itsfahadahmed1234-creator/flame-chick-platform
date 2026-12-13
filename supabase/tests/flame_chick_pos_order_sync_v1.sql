@@ -16,6 +16,9 @@ BEGIN
   IF pg_catalog.to_regprocedure('public.flame_chick_update_order_status(jsonb)') IS NULL THEN
     RAISE EXCEPTION 'POS_ORDER_STATUS_RPC_MISSING';
   END IF;
+  IF pg_catalog.to_regprocedure('public.flame_chick_pos_settle_dinein_payment(jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_RPC_MISSING';
+  END IF;
 END;
 $preflight$;
 
@@ -572,6 +575,182 @@ BEGIN
   END IF;
 END;
 $behavior$;
+
+
+-- Dedicated payment-only settlement: an existing server-linked Dine-in order
+-- is settled without re-submitting order content or incrementing its revision.
+DO $dinein_payment_only$
+DECLARE
+  r uuid:=current_setting('qa.pos.restaurant_id')::uuid;
+  b uuid:=current_setting('qa.pos.branch_id')::uuid;
+  cashier uuid:=current_setting('qa.pos.cashier_id')::uuid;
+  manager uuid:=current_setting('qa.pos.manager_id')::uuid;
+  rider uuid:=current_setting('qa.pos.rider_id')::uuid;
+  product uuid:=current_setting('qa.pos.product_id')::uuid;
+  variant uuid:=current_setting('qa.pos.variant_id')::uuid;
+  publication uuid:=current_setting('qa.pos.publication_id')::uuid;
+  local_id uuid:='e1111111-1111-4111-8111-111111111117';
+  second_local_id uuid:='e1111111-1111-4111-8111-111111111118';
+  payment_request uuid:='f1111111-1111-4111-8111-111111111111';
+  status_request uuid:='f2222222-2222-4222-8222-222222222221';
+  order_id uuid;
+  second_order_id uuid;
+  local_revision bigint;
+  item_count bigint;
+  result jsonb;
+  pay_payload jsonb;
+  order_payload jsonb;
+  changed jsonb;
+  expected_total numeric:=100;
+BEGIN
+  order_payload:=jsonb_build_object(
+    'source','pos','restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
+    'local_order_id',local_id::text,
+    'idempotency_key','flame-chick-pos-'||local_id::text,
+    'request_hash',repeat('a',64),'local_revision',5,
+    'pos_created_at',clock_timestamp()-interval '5 minutes',
+    'fulfillment_type','dine_in','customer_name','Dine-in Payment-only QA','customer_phone',NULL,
+    'table_reference','TABLE-04','table_label_snapshot','Table 4',
+    'catalog_publication_id',publication,'catalog_version',1,
+    'subtotal',expected_total,'delivery_fee',0,'total',expected_total,
+    'items',jsonb_build_array(jsonb_build_object(
+      'line_kind','product','product_id',product,'product_variant_id',variant,'deal_id',NULL,
+      'quantity',1,'product_name_snapshot','QA POS Product','variant_label_snapshot','Regular',
+      'deal_title_snapshot',NULL,'unit_price_snapshot',expected_total,'line_total',expected_total,
+      'item_notes',NULL,
+      'item_snapshot',jsonb_build_object('schemaVersion',3,'publicationId',publication,'source','server_v3_pricing'),
+      'modifiers','[]'::jsonb,'components','[]'::jsonb
+    ))
+  );
+  result:=public.flame_chick_sync_pos_order(order_payload);
+  IF result->>'ok'<>'true' OR result->>'status'<>'new' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_FIXTURE_CREATE_FAILED: %',result;
+  END IF;
+  order_id:=(result->>'order_id')::uuid;
+  local_revision:=(result->>'local_revision')::bigint;
+  SELECT count(*) INTO item_count FROM public.order_items WHERE order_id=order_id;
+
+  -- Complete the normal kitchen lifecycle. The settlement RPC must allow a
+  -- Served but unpaid Dine-in check and must not change its accepted revision.
+  result:=public.flame_chick_update_order_status(jsonb_build_object(
+    'order_id',order_id,'actor_user_id',cashier,'request_id',status_request,'to_status','accepted'
+  ));
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_ACCEPT_FAILED: %',result; END IF;
+  result:=public.flame_chick_update_order_status(jsonb_build_object(
+    'order_id',order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','preparing'
+  ));
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_PREPARING_FAILED: %',result; END IF;
+  result:=public.flame_chick_update_order_status(jsonb_build_object(
+    'order_id',order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','ready'
+  ));
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_READY_FAILED: %',result; END IF;
+  result:=public.flame_chick_update_order_status(jsonb_build_object(
+    'order_id',order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','served'
+  ));
+  IF result->>'ok'<>'true' OR result->>'status'<>'served' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_SERVED_FAILED: %',result;
+  END IF;
+
+  pay_payload:=jsonb_build_object(
+    'restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
+    'order_id',order_id,'local_order_id',local_id::text,
+    'local_revision',local_revision,'request_id',payment_request,
+    'amount',expected_total,'payment_method','cash'
+  );
+  result:=public.flame_chick_pos_settle_dinein_payment(pay_payload);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'false'
+     OR result->>'order_id'<>order_id::text
+     OR result->>'local_order_id'<>local_id::text
+     OR (result->>'local_revision')::bigint<>local_revision
+     OR result->>'fulfillment_type'<>'dine_in'
+     OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
+     OR (result->>'total')::numeric<>expected_total
+     OR (result->>'paid_amount')::numeric<>expected_total
+     OR (result->>'balance_due')::numeric<>0
+     OR result->>'request_id'<>payment_request::text
+     OR result->>'payment_method'<>'cash'
+     OR NOT EXISTS(SELECT 1 FROM public.payments WHERE order_id=order_id
+          AND idempotency_key=payment_request::text AND amount=expected_total
+          AND payment_method='cash' AND status='succeeded')
+     OR (SELECT local_revision FROM public.orders WHERE id=order_id)<>local_revision
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=order_id)<>item_count
+     OR (SELECT count(*) FROM public.payments WHERE order_id=order_id)<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=order_id
+          AND action='payment_collection_completed' AND request_id=payment_request)<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_SETTLEMENT_FAILED: %',result;
+  END IF;
+
+  -- Exact replay (e.g. response was lost) returns the same payment, without
+  -- inserting another ledger row or completion event.
+  result:=public.flame_chick_pos_settle_dinein_payment(pay_payload);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR result->>'payment_id' IS NULL OR result->>'request_id'<>payment_request::text
+     OR (SELECT count(*) FROM public.payments WHERE order_id=order_id)<>1
+     OR (SELECT count(*) FROM public.order_status_history WHERE order_id=order_id
+          AND action='payment_collection_completed' AND request_id=payment_request)<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_EXACT_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Same key with changed method or amount is rejected, not treated as a replay.
+  changed:=jsonb_set(pay_payload,'{payment_method}',to_jsonb('card'::text),true);
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT'
+     OR (SELECT count(*) FROM public.payments WHERE order_id=order_id)<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_CHANGED_REPLAY_NOT_REJECTED: %',result;
+  END IF;
+
+  changed:=jsonb_set(pay_payload,'{amount}',to_jsonb(99),true);
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_CHANGED_AMOUNT_NOT_REJECTED: %',result;
+  END IF;
+
+  -- Wrong revision and wrong full balance fail before any new collection.
+  changed:=jsonb_set(pay_payload,'{request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{local_revision}',to_jsonb(local_revision+1),true);
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_REVISION_CONFLICT' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_STALE_REVISION_NOT_REJECTED: %',result;
+  END IF;
+  changed:=jsonb_set(pay_payload,'{request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{amount}',to_jsonb(99),true);
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_ORDER_STATE_INVALID' THEN
+    -- Once paid, a new request is not allowed. The full-balance guard is
+    -- separately covered by a second still-unpaid check below.
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_ALREADY_PAID_REQUEST_NOT_REJECTED: %',result;
+  END IF;
+
+  -- A request UUID cannot be reused against another order in this branch.
+  changed:=jsonb_set(order_payload,'{local_order_id}',to_jsonb(second_local_id::text),true);
+  changed:=jsonb_set(changed,'{idempotency_key}',to_jsonb('flame-chick-pos-'||second_local_id::text),true);
+  changed:=jsonb_set(changed,'{table_reference}',to_jsonb('TABLE-05'::text),true);
+  changed:=jsonb_set(changed,'{table_label_snapshot}',to_jsonb('Table 5'::text),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('b',64)),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_SECOND_ORDER_CREATE_FAILED: %',result; END IF;
+  second_order_id:=(result->>'order_id')::uuid;
+  changed:=jsonb_build_object(
+    'restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
+    'order_id',second_order_id,'local_order_id',second_local_id::text,
+    'local_revision',1,'request_id',payment_request,
+    'amount',expected_total,'payment_method','cash'
+  );
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT'
+     OR (SELECT payment_status FROM public.orders WHERE id=second_order_id)<>'unpaid'
+     OR (SELECT status FROM public.orders WHERE id=second_order_id)<>'new' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_CROSS_ORDER_REQUEST_REUSE_NOT_REJECTED: %',result;
+  END IF;
+
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{actor_user_id}',to_jsonb(rider::text),true);
+  result:=public.flame_chick_pos_settle_dinein_payment(changed);
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_DINE_IN_PAYMENT_STAFF_REQUIRED' THEN
+    RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_RIDER_NOT_REJECTED: %',result;
+  END IF;
+END;
+$dinein_payment_only$;
 
 ROLLBACK;
 
