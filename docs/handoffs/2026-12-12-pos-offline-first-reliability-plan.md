@@ -3,26 +3,17 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
-## Progress update — 2026-12-13
-**Reviewed source/test head:** `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4` (subsequent commits in the branch may update documentation only).  
-**PR #61:** Open, Draft, unmerged.  
-**Implementation status:** Phase 1 client/API/database code and Phase 2 atomic local outbox commit are implemented on this branch. Full local-Supabase SQL validation and the promotion gate are not yet confirmed.
+## Progress update — 2026-12-13 (implementation)
+**Current reviewed source/test head:** `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`.  
+**PR #61 current docs head at update:** `6ad891e344ca1126546c0d7c63c2bc9fb21df130`; open, Draft, unmerged.  
+**State:** Phase 1 implementation and Phase 2 atomic order/outbox commit are implemented. Three CI gates are PASS. Disposable local-Supabase migration + SQL integration gate is still in progress.
 
-- Phase 1: dedicated `flame_chick_pos_settle_dinein_payment(jsonb)` migration, authenticated `settle_dinein_payment` Order API action, and client payment-only retry branch are present. Payment-only retry does not resubmit order content or increase the order revision. Dine-in append-plus-payment still uses the existing append operation path.
-- Phase 1 coverage: new authenticated Deno API test and disposable SQL regression covering Served/unpaid settlement, no item/revision mutation, exact replay, changed request details, stale revision, cross-order key reuse, wrong balance, and Rider denial.
-- Phase 2: Takeaway/Delivery receipt confirmation now calls the existing `persistPosOrderAndQueue(current,true)` transaction helper instead of writing `STORES.orders` and `STORES.queue` separately. A transaction test covers both-store commit and abort.
-- Pending part of Phase 2: no legacy orphaned confirmed-order recovery has been implemented yet. It must only recover proven receipt-confirmed orders, never drafts.
-- Phase 3 common operation/outbox architecture and Phase 4 historical catalog/Delivery-configuration snapshots have not started.
-- Staff offline access, offline staff grants, cold-offline login/start and app-shell caching are explicitly deferred.
-
-**CI on source/test head `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`:**
-- PASS — run `49081879791`, POS Offline History Reconciliation Regression. Node source regressions, Order API Deno type-check and mocked Auth/POS/Website route tests all passed.
-- PASS — run `49081879863`, POS Arrival Chime and Compact Inbox Status. Full POS Cloudflare/UX regression suite, public POS asset build and Wrangler bundle validation (no deployment) passed.
-- PENDING — run `49081879824`, POS Session and Dine-in Production Promotion Checks.
-- PENDING — run `49081879847`, QA POS Dine-in Revision and Payment Recovery on Local Supabase. This is the disposable local database test; no hosted Supabase is used.
-- An earlier attempt failed because a new static test expected the wrong literal location for the composed sync action; that assertion was corrected. The latest two PASS runs include the correction.
-
-No source or test has been pushed to `main` or the release branch. No merge, Production deployment, Worker traffic change, hosted Supabase write, or Supabase Log/Logs Explorer/Log Query/Log Ingestion access has occurred.
+- PASS: run `49081879791` — POS Offline History Reconciliation Regression; includes Deno type check and authenticated Order API test.
+- PASS: run `49081879863` — full POS Cloudflare/UX regression, public assets build, non-deploying Worker bundle validation.
+- PASS: run `49081879824` — full POS/release promotion validation, public assets build, non-deploying Worker bundle validation.
+- IN PROGRESS: run `49081879847` — source preflight passed; disposable local Supabase is being started without log services; migration replay and payment-only SQL integration not completed at last check.
+- Phase 2 orphaned confirmed-order recovery remains unimplemented. Phase 3 and Phase 4 have not started. Staff offline access remains deferred.
+- No hosted Supabase writes, Production changes, deploy, merge, or Supabase log access occurred.
 
 ---
 
