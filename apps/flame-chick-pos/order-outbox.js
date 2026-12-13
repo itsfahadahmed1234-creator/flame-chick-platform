@@ -98,7 +98,7 @@
       operationId, localOrderId, syncOrderId, sequence, kind,
       baseRevision, targetRevision, payload, payloadFingerprint: fingerprint,
       state, attempts, nextAttemptAt,
-      createdAt: String(input.createdAt || new Date().toISOString()),
+      createdAt: input.createdAt ? String(input.createdAt) : null,
       lastAttemptAt: input.lastAttemptAt ? String(input.lastAttemptAt) : null,
       lastError: input.lastError ? String(input.lastError) : ''
     };
