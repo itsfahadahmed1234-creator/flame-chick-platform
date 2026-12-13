@@ -684,7 +684,7 @@ test("payment-only Dine-in closes use the dedicated settlement command and never
   assert.doesNotMatch(paymentOnly,/action:'sync_pos_order'/);
   assert.doesNotMatch(paymentOnly,/buildSyncPayload/);
   assert.match(sync,/if\(appendRows.length\|\|hasCommittedAppendReplay\)/);
-  assert.match(sync,/action:'sync_pos_order'/);
+  assert.match(sync,/FlameChickPosSyncV3\.buildSyncPayload/);
 });
 
 test("dedicated Dine-in settlement leaves local order revision stable and preserves retry identity",()=>{
