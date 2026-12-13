@@ -385,7 +385,7 @@ test('persistPosOrderAndQueue commits order and outbox together or commits neith
     }
   };
   vm.createContext(sandbox);
-  const helper = regularFunctionSource('persistPosOrderAndQueue', '\\n\\nconst ONLINE_ORDER_MAX_AGE_DAYS');
+  const helper = regularFunctionSource('persistPosOrderAndQueue', '\n\nconst ONLINE_ORDER_MAX_AGE_DAYS');
   vm.runInContext(helper, sandbox);
 
   const committed = { localOrderId: 'LOCAL-ATOMIC-COMMIT', status: 'Pending' };
