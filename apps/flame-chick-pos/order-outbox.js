@@ -107,11 +107,19 @@
   }
   function paymentPayload(payment) {
     if (!isRecord(payment)) return null;
-    return {
-      request_id: String(payment.requestId || payment.request_id || ''),
-      amount: Number(payment.amount),
-      payment_method: paymentMethod(payment)
-    };
+    const requestId = String(payment.requestId || payment.request_id || '').trim();
+    const amount = Number(payment.amount);
+    const method = paymentMethod(payment);
+    if (!UUID_RE.test(requestId)) {
+      throw fail('The saved payment request must retain a stable UUID.', 'POS_OUTBOX_PAYMENT_ID_INVALID');
+    }
+    if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+      throw fail('The saved payment amount must be positive and have at most two decimal places.', 'POS_OUTBOX_PAYMENT_AMOUNT_INVALID');
+    }
+    if (!['cash','card','bank','wallet','other'].includes(method)) {
+      throw fail('The saved payment method is not supported.', 'POS_OUTBOX_PAYMENT_METHOD_INVALID');
+    }
+    return { request_id: requestId, amount, payment_method: method };
   }
   function legacyOperation(input) {
     return createOperation(input);
@@ -173,23 +181,35 @@
 
     const payment = paymentPayload(row.pendingPayment);
     if (payment && row.serverOrderId && !appendRows.length) {
-      const kind = isDineIn ? 'dinein_settle' : (isDelivery ? 'delivery_collect' : null);
-      if (kind) {
-        const requestId = payment.request_id;
-        const targetRevision = isDineIn ? serverRevision : null;
-        operations.push(legacyOperation({
-          operationId: requestId, localOrderId, syncOrderId, sequence: sequence++,
-          kind, baseRevision: targetRevision, targetRevision,
-          payload: {
-            orderId: String(row.serverOrderId),
-            localOrderId,
-            syncOrderId,
-            localRevision: targetRevision,
-            payment
-          },
-          createdAt: row.localDineInPaidAt || row.updatedAt || row.createdAt
-        }));
+      let kind = null;
+      let targetRevision = null;
+      if (isDineIn) {
+        if (serverRevision === null) {
+          throw fail('A linked Dine-in settlement must retain the exact Production revision.', 'POS_OUTBOX_REVISION_INVALID');
+        }
+        kind = 'dinein_settle';
+        targetRevision = serverRevision;
+      } else if (isDelivery) {
+        if (String(row.status || '').trim().toLowerCase() !== 'delivered') {
+          throw fail('Delivery payment collection cannot be queued before Rider Delivered.', 'POS_OUTBOX_DELIVERY_NOT_DELIVERED');
+        }
+        kind = 'delivery_collect';
+      } else {
+        throw fail('This linked fulfillment type has no supported payment-only operation.', 'POS_OUTBOX_PAYMENT_KIND_UNSUPPORTED');
       }
+      const requestId = payment.request_id;
+      operations.push(legacyOperation({
+        operationId: requestId, localOrderId, syncOrderId, sequence: sequence++,
+        kind, baseRevision: targetRevision, targetRevision,
+        payload: {
+          orderId: String(row.serverOrderId),
+          localOrderId,
+          syncOrderId,
+          localRevision: targetRevision,
+          payment
+        },
+        createdAt: row.localDineInPaidAt || row.updatedAt || row.createdAt
+      }));
     } else if (payment && row.serverOrderId && appendRows.length) {
       const lastIndex = operations.length - 1;
       const last = operations[lastIndex];
