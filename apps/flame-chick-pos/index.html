@@ -6652,11 +6652,13 @@ async function finalizeReceiptOrder(order){
     current.nextSyncAt=0;
     current.status='Pending';
     if(!current.pendingPayment)current.paymentStatus='Unpaid';
-    await put(STORES.orders,current);
-    await put(STORES.queue,current);
+    // The order projection and its durable outbox command are one
+    // IndexedDB transaction. An abort commits neither store, so no confirmed
+    // receipt can be stranded without the queue row that drives synchronization.
+    await persistPosOrderAndQueue(current,true);
 
-    // This is the irreversible commit boundary: after the queue write, the
-    // receipt becomes print-only and cannot be edited or cancelled.
+    // This is the irreversible commit boundary: after the atomic local
+    // transaction completes, the receipt becomes print-only and cannot be edited or cancelled.
     window.editingLocalOrderId='';
     receiptEditContext=null;
     resetNewOrderMode();
