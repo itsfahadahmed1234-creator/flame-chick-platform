@@ -8,7 +8,7 @@
 - Working branch: `fix/pos-dinein-table-amendments-2026-12-09`
 - Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
 - Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
-- Current PR head (documentation progress update): `6ad891e344ca1126546c0d7c63c2bc9fb21df130`
+- Verify the current PR head before editing; this file is itself updated in the PR.
 - Latest source/test head: `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`
 - PR #61 remains **open, Draft, and unmerged**.
 - Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
@@ -101,12 +101,10 @@ For source/test head `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4):
 No workflow ran against hosted Supabase. No Supabase Logs or log services were used.
 
 ## Next tasks
-1. Poll run `49081879847`. Inspect its GitHub Actions job steps/logs if needed. These are GitHub Actions logs, not Supabase log services. Never use Supabase Logs/Log Query.
-2. If local migration/integration fails, fix migration/test in the same isolated branch and rerun; never apply this migration to hosted Supabase.
-3. After validation, update this handoff and `PROJECT_HANDOFF.md` with final outcome and exact SHA / run IDs.
-4. Implement Phase 2 legacy orphan recovery only after defining safe evidence and tests.
-5. Then plan Phase 3 common operation/outbox model and Phase 4 trusted historical catalog/Delivery configuration versions.
-6. Keep staff offline access deferred.
-7. No merge/deploy/promote/Production writes without separate explicit approval.
+1. Implement/test legacy orphan recovery only after defining robust evidence that the saved receipt was confirmed, the order identity is valid and no cancellation/completion makes it ineligible. Never requeue drafts.
+2. Then plan Phase 3 common operation/outbox model as an incremental migration (not a big-bang rewrite).
+3. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server authoritative pricing or role checks.
+4. Keep staff offline access deferred.
+5. No merge/deploy/promote/Production writes without separate explicit approval.
 
 **Absolute reminder: zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion access.**
