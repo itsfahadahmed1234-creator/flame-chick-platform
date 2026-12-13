@@ -184,6 +184,45 @@ test('legacy Dine-in append conversion preserves every existing request ID, revi
   assert.deepEqual(envelope.operations[1].payload.fullOrderSnapshot, row.pendingDineInAppends[1].fullOrderSnapshot);
 });
 
+
+test('legacy Dine-in append conversion rejects revision gaps and a stale local revision', () => {
+  const base = linkedDineIn({
+    localRevision: 7,
+    serverLocalRevision: 5,
+    pendingDineInAppends: [
+      append(APPEND_1, 5, 6, 1),
+      append(APPEND_2, 8, 9, 2)
+    ]
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(base), {
+    code: 'POS_OUTBOX_LEGACY_APPEND_REVISION_CONFLICT'
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow({
+    ...base,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1)],
+    localRevision: 7
+  }), { code: 'POS_OUTBOX_LEGACY_APPEND_REVISION_CONFLICT' });
+});
+
+test('operation kinds enforce their content-revision semantics', () => {
+  const base = {
+    operationId: APPEND_1, localOrderId: LOCAL_ID, syncOrderId: SYNC_ID,
+    sequence: 1, payload: { payment: { request_id: PAYMENT_ID } }
+  };
+  assert.throws(() => Outbox.createOperation({
+    ...base, kind: 'create_order', baseRevision: 1, targetRevision: 2
+  }), { code: 'POS_OUTBOX_REVISION_INVALID' });
+  assert.throws(() => Outbox.createOperation({
+    ...base, kind: 'dinein_append', baseRevision: 2, targetRevision: 2
+  }), { code: 'POS_OUTBOX_REVISION_INVALID' });
+  assert.throws(() => Outbox.createOperation({
+    ...base, kind: 'dinein_settle', baseRevision: 2, targetRevision: 3
+  }), { code: 'POS_OUTBOX_REVISION_INVALID' });
+  assert.throws(() => Outbox.createOperation({
+    ...base, kind: 'delivery_collect', baseRevision: 2, targetRevision: 2
+  }), { code: 'POS_OUTBOX_REVISION_INVALID' });
+});
+
 test('legacy Dine-in payment-only intent becomes a settlement operation at the saved revision', () => {
   const row = linkedDineIn({
     pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash', createdAt: '2026-12-13T07:04:00.000Z' },
