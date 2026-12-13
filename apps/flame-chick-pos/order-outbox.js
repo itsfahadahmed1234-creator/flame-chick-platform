@@ -91,11 +91,15 @@
   }
   function cloneProjection(order) {
     const projection = clone(order);
-    delete projection.outboxSchemaVersion;
-    delete projection.operations;
-    delete projection.lastAcknowledgedSequence;
-    delete projection.lastAcknowledgedOperationId;
-    delete projection.receiptOutboxRecoveredAt;
+    [
+      'outboxSchemaVersion','operations','lastAcknowledgedSequence',
+      'lastAcknowledgedOperationId','receiptOutboxRecoveredAt',
+      'syncStatus','syncAttempts','lastSyncError','nextSyncAt',
+      'lastSyncAttemptAt','syncedAt','receiptConfirmedAt',
+      'pendingDineInAppend','pendingDineInAppends','pendingPayment',
+      'lastCommittedDineInAppend','localDineInClosedPendingSync',
+      'localDineInPaymentSyncState','localDineInPaidAmount','localDineInPaidAt'
+    ].forEach(key => delete projection[key]);
     return projection;
   }
   function paymentMethod(payment) {
@@ -131,6 +135,13 @@
     let sequence = 1;
 
     if (!row.serverOrderId) {
+      if (!isDineIn && (
+        row.checkoutPending !== false ||
+        String(row.status || '').trim().toLowerCase() !== 'pending' ||
+        !['pending','failed','syncing'].includes(String(row.syncStatus || '').trim().toLowerCase())
+      )) {
+        throw fail('Only a receipt-confirmed pending Takeaway or Delivery order can become a create operation.', 'POS_OUTBOX_UNCONFIRMED_CREATE');
+      }
       const payload = { order };
       const payment = paymentPayload(row.pendingPayment);
       if (payment) payload.payment = payment;
@@ -177,9 +188,11 @@
         }));
       }
     } else if (payment && row.serverOrderId && appendRows.length) {
-      const last = operations[operations.length - 1];
+      const lastIndex = operations.length - 1;
+      const last = operations[lastIndex];
       const payload = { ...last.payload, payment };
-      operations[operations.length - 1] = legacyOperation({ ...last, payload });
+      const { payloadFingerprint: _previousFingerprint, ...unfingerprinted } = last;
+      operations[lastIndex] = legacyOperation({ ...unfingerprinted, payload });
     }
 
     return {
