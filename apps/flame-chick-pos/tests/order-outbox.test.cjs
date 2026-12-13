@@ -1,0 +1,301 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const Outbox = require('../order-outbox.js');
+
+const SYNC_ID = '91000000-0000-4000-8000-000000000001';
+const LOCAL_ID = 'LOCAL-20261213-ORDER-001';
+const CREATE_ID = SYNC_ID;
+const APPEND_1 = '92000000-0000-4000-8000-000000000001';
+const APPEND_2 = '92000000-0000-4000-8000-000000000002';
+const PAYMENT_ID = '93000000-0000-4000-8000-000000000001';
+
+function legacyOrder(overrides = {}) {
+  return {
+    orderSource: 'POS',
+    localOrderId: LOCAL_ID,
+    syncOrderId: SYNC_ID,
+    localRevision: 1,
+    fulfillmentType: 'Takeaway',
+    checkoutPending: false,
+    status: 'Pending',
+    syncStatus: 'pending',
+    syncAttempts: 0,
+    lastSyncError: '',
+    nextSyncAt: 0,
+    createdAt: '2026-12-13T07:00:00.000Z',
+    receiptConfirmedAt: '2026-12-13T07:01:00.000Z',
+    catalogPublicationId: 'publication-47',
+    catalogVersion: 47,
+    total: 599,
+    items: [{ productId: 'product-1', variantId: 'variant-1', quantity: 1, price: 599 }],
+    ...overrides
+  };
+}
+
+function append(requestId, baseServerRevision, localRevision, suffix) {
+  return {
+    requestId,
+    baseServerRevision,
+    localRevision,
+    items: [{ productId: 'product-' + suffix, variantId: 'variant-' + suffix, quantity: 1 }],
+    fullItems: [
+      { productId: 'product-existing', variantId: 'variant-existing', quantity: 1 },
+      { productId: 'product-' + suffix, variantId: 'variant-' + suffix, quantity: 1 }
+    ],
+    fullOrderSnapshot: { localRevision, items: [{ productId: 'product-' + suffix }] },
+    createdAt: '2026-12-13T07:0' + suffix + ':00.000Z'
+  };
+}
+
+function linkedDineIn(overrides = {}) {
+  return legacyOrder({
+    fulfillmentType: 'dine-in',
+    checkoutPending: false,
+    serverOrderId: '94000000-0000-4000-8000-000000000001',
+    serverLocalOrderId: SYNC_ID,
+    serverLocalRevision: 5,
+    localRevision: 5,
+    tableId: 'table-4',
+    tableNumber: 'Table 4',
+    pendingDineInAppends: undefined,
+    pendingPayment: undefined,
+    ...overrides
+  });
+}
+
+test('canonical JSON fingerprints ignore object key order but preserve array order', () => {
+  assert.equal(
+    Outbox.stableStringify({ z: 1, a: { y: 2, x: 3 } }),
+    Outbox.stableStringify({ a: { x: 3, y: 2 }, z: 1 })
+  );
+  assert.notEqual(
+    Outbox.stableStringify([{ id: 1 }, { id: 2 }]),
+    Outbox.stableStringify([{ id: 2 }, { id: 1 }])
+  );
+});
+
+test('createOperation validates identity, kind, sequence and immutable payload fingerprint', () => {
+  const operation = Outbox.createOperation({
+    operationId: CREATE_ID,
+    localOrderId: LOCAL_ID,
+    syncOrderId: SYNC_ID,
+    sequence: 1,
+    kind: 'create_order',
+    baseRevision: null,
+    targetRevision: 1,
+    payload: { order: { total: 599, items: [{ id: 'p1' }] } }
+  });
+  assert.equal(operation.payloadFingerprint, Outbox.stableStringify(operation.payload));
+  assert.equal(operation.state, 'pending');
+  assert.equal(operation.attempts, 0);
+  assert.throws(() => Outbox.createOperation({ ...operation, operationId: 'not-a-uuid' }), { code: 'POS_OUTBOX_OPERATION_ID_INVALID' });
+  assert.throws(() => Outbox.createOperation({ ...operation, kind: 'replace_order' }), { code: 'POS_OUTBOX_OPERATION_KIND_INVALID' });
+  assert.throws(() => Outbox.createOperation({ ...operation, sequence: 0 }), { code: 'POS_OUTBOX_SEQUENCE_INVALID' });
+  assert.throws(() => Outbox.createOperation({ ...operation, payload: { order: { total: 600 } } }), { code: 'POS_OUTBOX_PAYLOAD_CONFLICT' });
+});
+
+test('legacy Takeaway queue snapshot wraps as a create operation with the existing order ID', () => {
+  const row = legacyOrder({ fulfillmentType: 'Takeaway' });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(envelope.outboxSchemaVersion, 1);
+  assert.equal(envelope.operations.length, 1);
+  const operation = envelope.operations[0];
+  assert.equal(operation.operationId, SYNC_ID);
+  assert.equal(operation.syncOrderId, SYNC_ID);
+  assert.equal(operation.localOrderId, LOCAL_ID);
+  assert.equal(operation.kind, 'create_order');
+  assert.equal(operation.sequence, 1);
+  assert.equal(operation.targetRevision, 1);
+  assert.equal(operation.payload.order.total, 599);
+  assert.equal(operation.payload.order.items[0].productId, 'product-1');
+  assert.equal(operation.payloadFingerprint, Outbox.stableStringify(operation.payload));
+});
+
+test('legacy Delivery receipt create preserves the stable identity and receipt snapshot', () => {
+  const row = legacyOrder({
+    fulfillmentType: 'Delivery',
+    deliveryAreaId: 'area-1',
+    deliveryFee: 100,
+    total: 699,
+    items: [{ productId: 'product-1', variantId: 'variant-1', quantity: 1, price: 599 }]
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(envelope.operations.length, 1);
+  assert.equal(envelope.operations[0].kind, 'create_order');
+  assert.equal(envelope.operations[0].operationId, SYNC_ID);
+  assert.equal(envelope.operations[0].payload.order.deliveryAreaId, 'area-1');
+  assert.equal(envelope.operations[0].payload.order.deliveryFee, 100);
+  assert.equal(envelope.operations[0].payload.order.total, 699);
+});
+
+test('legacy Dine-in append conversion preserves every existing request ID, revision and snapshot', () => {
+  const row = linkedDineIn({
+    localRevision: 7,
+    serverLocalRevision: 5,
+    pendingDineInAppends: [
+      append(APPEND_1, 5, 6, 1),
+      append(APPEND_2, 6, 7, 2)
+    ]
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.deepEqual(envelope.operations.map(op => op.kind), ['dinein_append', 'dinein_append']);
+  assert.deepEqual(envelope.operations.map(op => op.operationId), [APPEND_1, APPEND_2]);
+  assert.deepEqual(envelope.operations.map(op => op.sequence), [1, 2]);
+  assert.deepEqual(envelope.operations.map(op => op.baseRevision), [5, 6]);
+  assert.deepEqual(envelope.operations.map(op => op.targetRevision), [6, 7]);
+  assert.deepEqual(envelope.operations[0].payload.items, row.pendingDineInAppends[0].items);
+  assert.deepEqual(envelope.operations[1].payload.fullOrderSnapshot, row.pendingDineInAppends[1].fullOrderSnapshot);
+});
+
+test('legacy Dine-in payment-only intent becomes a settlement operation at the saved revision', () => {
+  const row = linkedDineIn({
+    pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash', createdAt: '2026-12-13T07:04:00.000Z' },
+    localDineInClosedPendingSync: true,
+    localDineInPaidAmount: 599
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(envelope.operations.length, 1);
+  const operation = envelope.operations[0];
+  assert.equal(operation.kind, 'dinein_settle');
+  assert.equal(operation.operationId, PAYMENT_ID);
+  assert.equal(operation.baseRevision, 5);
+  assert.equal(operation.targetRevision, 5);
+  assert.deepEqual(operation.payload.payment, {
+    request_id: PAYMENT_ID, amount: 599, payment_method: 'cash'
+  });
+  assert.equal(operation.payload.orderId, row.serverOrderId);
+});
+
+test('legacy append-plus-payment remains one final append operation and preserves payment identity', () => {
+  const row = linkedDineIn({
+    localRevision: 6,
+    serverLocalRevision: 5,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1)],
+    pendingPayment: { requestId: PAYMENT_ID, amount: 799, method: 'bank' }
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(envelope.operations.length, 1);
+  const operation = envelope.operations[0];
+  assert.equal(operation.kind, 'dinein_append');
+  assert.equal(operation.operationId, APPEND_1);
+  assert.deepEqual(operation.payload.payment, {
+    request_id: PAYMENT_ID, amount: 799, payment_method: 'bank'
+  });
+});
+
+test('legacy Delivery collection remains a Delivery-only operation after server order exists', () => {
+  const row = legacyOrder({
+    fulfillmentType: 'Delivery',
+    serverOrderId: '94000000-0000-4000-8000-000000000002',
+    serverLocalRevision: 3,
+    localRevision: 3,
+    status: 'Delivered',
+    paymentStatus: 'Paid',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 699, method: 'cash' }
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(envelope.operations.length, 1);
+  assert.equal(envelope.operations[0].kind, 'delivery_collect');
+  assert.equal(envelope.operations[0].operationId, PAYMENT_ID);
+  assert.deepEqual(envelope.operations[0].payload.payment, {
+    request_id: PAYMENT_ID, amount: 699, payment_method: 'cash'
+  });
+});
+
+test('appendOperation assigns the next per-order sequence and rejects duplicate operation IDs', () => {
+  let envelope = Outbox.wrapLegacyQueueRow(legacyOrder());
+  envelope = Outbox.appendOperation(envelope, {
+    operationId: APPEND_1,
+    kind: 'status_command',
+    baseRevision: 1,
+    targetRevision: 2,
+    payload: { command: 'accepted' }
+  });
+  assert.equal(envelope.operations.length, 2);
+  assert.equal(envelope.operations[1].sequence, 2);
+  assert.throws(() => Outbox.appendOperation(envelope, {
+    operationId: APPEND_1, kind: 'status_command',
+    baseRevision: 2, targetRevision: 3, payload: { command: 'ready' }
+  }), { code: 'POS_OUTBOX_DUPLICATE_OPERATION' });
+});
+
+test('updateOperation changes retry metadata without changing operation payload or fingerprint', () => {
+  const envelope = Outbox.wrapLegacyQueueRow(legacyOrder());
+  const original = envelope.operations[0];
+  const updated = Outbox.updateOperation(envelope, original.operationId, {
+    state: 'failed', attempts: 2, nextAttemptAt: 123456789,
+    lastAttemptAt: '2026-12-13T07:05:00.000Z', lastError: 'temporary network failure'
+  });
+  assert.equal(updated.operations[0].state, 'failed');
+  assert.equal(updated.operations[0].attempts, 2);
+  assert.equal(updated.operations[0].nextAttemptAt, 123456789);
+  assert.equal(updated.operations[0].payloadFingerprint, original.payloadFingerprint);
+  assert.deepEqual(updated.operations[0].payload, original.payload);
+});
+
+test('selectNextOperation never skips the first operation for a later sequence', () => {
+  const row = legacyOrder({
+    fulfillmentType: 'dine-in',
+    checkoutPending: false,
+    serverOrderId: '94000000-0000-4000-8000-000000000003',
+    serverLocalRevision: 5,
+    localRevision: 7,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1), append(APPEND_2, 6, 7, 2)]
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  assert.equal(Outbox.selectNextOperation(envelope).operationId, APPEND_1);
+  const failed = Outbox.updateOperation(envelope, APPEND_1, { state: 'failed', attempts: 1 });
+  assert.equal(Outbox.selectNextOperation(failed).operationId, APPEND_1, 'a retry can only retry the blocked first operation');
+  const review = Outbox.updateOperation(failed, APPEND_1, { state: 'needs_review', attempts: 1 });
+  assert.equal(Outbox.selectNextOperation(review), null, 'Manager Review blocks the later operation');
+});
+
+test('acknowledgeOperation removes only the exact first operation and advances its sequence', () => {
+  const row = legacyOrder({
+    fulfillmentType: 'dine-in',
+    checkoutPending: false,
+    serverOrderId: '94000000-0000-4000-8000-000000000004',
+    serverLocalRevision: 5,
+    localRevision: 7,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1), append(APPEND_2, 6, 7, 2)]
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  const first = envelope.operations[0];
+  const ack = {
+    operationId: first.operationId,
+    sequence: first.sequence,
+    localOrderId: first.localOrderId,
+    syncOrderId: first.syncOrderId,
+    localRevision: first.targetRevision
+  };
+  assert.throws(() => Outbox.acknowledgeOperation(envelope, { ...ack, operationId: APPEND_2 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
+  const acknowledged = Outbox.acknowledgeOperation(envelope, ack);
+  assert.equal(acknowledged.operations.length, 1);
+  assert.equal(acknowledged.operations[0].operationId, APPEND_2);
+  assert.equal(acknowledged.lastAcknowledgedSequence, 1);
+  assert.equal(acknowledged.lastAcknowledgedOperationId, APPEND_1);
+  assert.throws(() => Outbox.acknowledgeOperation(acknowledged, { ...ack, sequence: 1 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
+});
+
+test('normalizeEnvelope rejects sequence gaps and cross-order operation attachment', () => {
+  const envelope = Outbox.wrapLegacyQueueRow(legacyOrder({
+    fulfillmentType: 'dine-in',
+    serverOrderId: '94000000-0000-4000-8000-000000000005',
+    serverLocalRevision: 5,
+    localRevision: 6,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1)]
+  }));
+  assert.throws(() => Outbox.normalizeEnvelope({
+    ...envelope,
+    operations: [{ ...envelope.operations[0], sequence: 2 }]
+  }), { code: 'POS_OUTBOX_SEQUENCE_INVALID' });
+  assert.throws(() => Outbox.normalizeEnvelope({
+    ...envelope,
+    operations: [{ ...envelope.operations[0], localOrderId: 'OTHER-ORDER' }]
+  }), { code: 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH' });
+});
+
+test('sameOperationPayload compares semantic JSON rather than key insertion order', () => {
+  assert.equal(Outbox.sameOperationPayload({ amount: 10, method: 'cash' }, { method: 'cash', amount: 10 }), true);
+  assert.equal(Outbox.sameOperationPayload({ amount: 10 }, { amount: 11 }), false);
+});
