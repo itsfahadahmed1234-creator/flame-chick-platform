@@ -2,6 +2,7 @@
 **Last updated:** December 13, 2026  
 **Read this document first when starting a new chat on the POS offline-first reliability work.**  
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
+**Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)
 
 ## Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
@@ -101,11 +102,17 @@ Validated against tested source/test head `74c2e41948aca3366187627397a69c2f6313e
 
 All checks completed successfully. No workflow ran against hosted Supabase. No Supabase Logs, Logs Explorer, Log Query or Log Ingestion were used.
 
+## Phase 3 architecture audit — design committed
+- Design: [2026-12-13 shared durable outbox contract](2026-12-13-pos-shared-outbox-contract-design.md), commit `31ca9b3f00e037dc6c9e08d76c4e76d7743fcc62`.
+- Existing Dine-in appends use `pendingDineInAppends[]` with stable request IDs and revision sequence. Dine-in payment stores a separate pending payment request. Takeaway/Delivery queue rows are full current-order snapshots. The shared coordinator serializes sync passes and applies per-order retry state, but there is no first-class immutable operation sequence.
+- Proposed compatibility strategy: add versioned `operations[]` to the existing per-order queue row while retaining current projection fields; lazily wrap legacy snapshot rows and translate Dine-in append/payment intents without changing their IDs or payloads. Avoid a new IndexedDB store/version initially.
+- Operation sequence is independent of content revision. First operation adapter work will be pure helpers and tests only; existing server endpoints and role/pricing rules remain unchanged. No Phase 3 source code has been changed yet.
+
 ## Next tasks
 1. Implement/test legacy orphan recovery only after defining robust evidence that the saved receipt was confirmed, the order identity is valid and no cancellation/completion makes it ineligible. Never requeue drafts.
 2. Then plan Phase 3 common operation/outbox model as an incremental migration (not a big-bang rewrite).
 3. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server authoritative pricing or role checks.
-4. Keep staff offline access deferred.
-5. No merge/deploy/promote/Production writes without separate explicit approval.
+5. Keep staff offline access deferred.
+6. No merge/deploy/promote/Production writes without separate explicit approval.
 
 **Absolute reminder: zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion access.**
