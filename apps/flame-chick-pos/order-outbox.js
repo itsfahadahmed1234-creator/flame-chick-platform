@@ -126,6 +126,9 @@
     }
     const order = cloneProjection(row);
     const fulfillment = String(row.fulfillmentType || '').trim().toLowerCase().replace(/[_ ]/g, '-');
+    if (!['dine-in','delivery','takeaway','pickup'].includes(fulfillment)) {
+      throw fail('The legacy POS order has an unsupported fulfillment type.', 'POS_OUTBOX_FULFILLMENT_INVALID');
+    }
     const isDineIn = fulfillment === 'dine-in';
     const isDelivery = fulfillment === 'delivery';
     const localRevision = normalizeRevision(row.localRevision, 'local revision', false);
