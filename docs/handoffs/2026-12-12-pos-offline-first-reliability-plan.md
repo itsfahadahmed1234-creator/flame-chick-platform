@@ -21,6 +21,19 @@ An earlier rerun failed only because a static test over-escaped its match for th
 
 ---
 
+## Progress update — 2026-12-13 (Phase 1, Phase 2 and Phase 3 Step 3.1)
+**Current source/test head at handoff refresh:** `5e13cd8980ef0434d46a58e33fe46e4f8a067587`. PR #61 remains open, Draft and unmerged.
+- Phase 1: Dine-in payment-only settlement implemented and validated with API/SQL replay tests.
+- Phase 2: Takeaway/Delivery order+outbox atomic commit and strict recovery for proven confirmed orphaned receipts implemented; drafts excluded.
+- Phase 3 Step 3.1: deterministic pure helper `apps/flame-chick-pos/order-outbox.js` and 21 tests are implemented; test file is in `test:cloudflare`. The helper is not loaded by POS runtime yet.
+- Phase 3 Step 3.2: transactional IndexedDB adapter is the next step. Keep existing queue snapshots and Dine-in append/payment fields dual-readable until proven.
+- Phase 4 historical catalog/Delivery configuration version snapshots not started.
+- Staff offline access explicitly deferred.
+- Latest branch CI status and run IDs are in `docs/handoffs/2026-12-13-pos-shared-outbox-contract-design.md`. The last full disposable local-Supabase Dine-in payment/replay run `49082466168` passed; Step 3.1 changes no SQL or database schema.
+- No main/release changes, hosted Supabase writes, Production mutations, merge or live deployment. The branch automation's review Worker workflow is version-only; no Production traffic change.
+
+---
+
 ## Repository and scope
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
 - Working branch: `fix/pos-dinein-table-amendments-2026-12-09`
