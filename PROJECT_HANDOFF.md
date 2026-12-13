@@ -3,8 +3,9 @@
 **Start every new Flame Chick POS chat by reading these two files:**
 - **Current continuation handoff:** [docs/handoffs/2026-12-12-pos-offline-first-continuation.md](docs/handoffs/2026-12-12-pos-offline-first-continuation.md)
 - **Approved implementation plan:** [docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md](docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md)
+- **Phase 3 architecture design:** [docs/handoffs/2026-12-13-pos-shared-outbox-contract-design.md](docs/handoffs/2026-12-13-pos-shared-outbox-contract-design.md)
 
-**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Latest tested source/test head `74c2e41948aca3366187627397a69c2f6313ea8d`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery order+outbox persistence plus safe legacy orphan recovery are implemented. All four latest CI gates passed: `49082466175`, `49082466194`, `49082466181`, and disposable local-Supabase migration/integration `49082466168`. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
+**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Latest tested source/test head `74c2e41948aca3366187627397a69c2f6313ea8d`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery order+outbox persistence plus safe legacy orphan recovery are implemented. Phase 3 persistence audit/design is documented; its first source step has not started. All four latest CI gates passed: `49082466175`, `49082466194`, `49082466181`, and disposable local-Supabase migration/integration `49082466168`. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
 
 **User explicitly deferred staff offline access.** Do not add offline staff grants/authentication, cold-offline restart, cached role/token work, or service-worker app-shell caching.
 
