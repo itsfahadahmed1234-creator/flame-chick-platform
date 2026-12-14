@@ -1,0 +1,480 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const Outbox = require('../order-outbox.js');
+const Store = require('../order-outbox-store.js');
+
+const SYNC_ID = 'a1000000-0000-4000-8000-000000000001';
+const SERVER_ID = 'a2000000-0000-4000-8000-000000000001';
+const CREATE_ID = SYNC_ID;
+const APPEND_1 = 'a3000000-0000-4000-8000-000000000001';
+const APPEND_2 = 'a3000000-0000-4000-8000-000000000002';
+
+function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
+
+// A small asynchronous IndexedDB transaction model. Reads and writes are
+// queued as IDB requests, and staged writes become visible only on commit.
+class FakeTransaction {
+  constructor(database, names, mode) {
+    this.database = database;
+    this.names = names;
+    this.mode = mode;
+    this.error = null;
+    this.oncomplete = null;
+    this.onerror = null;
+    this.onabort = null;
+    this.pending = 0;
+    this.scheduledCommit = false;
+    this.done = false;
+    this.aborted = false;
+    this.views = new Map();
+    for (const name of names) this.views.set(name, new Map(database.data.get(name) || []));
+  }
+  objectStore(name) {
+    if (!this.views.has(name)) throw new Error('NotFoundError: store is outside this transaction');
+    const tx = this;
+    const keyPath = this.database.keyPaths.get(name) || 'localOrderId';
+    return {
+      get(key) {
+        return tx.request(() => clone(tx.views.get(name).get(key)));
+      },
+      put(value) {
+        if (tx.mode !== 'readwrite') throw new Error('ReadOnlyError');
+        const copy = clone(value);
+        return tx.request(() => {
+          const key = copy && copy[keyPath];
+          if (key === undefined || key === null) throw new Error('DataError: key path missing');
+          tx.views.get(name).set(key, copy);
+          return key;
+        });
+      },
+      delete(key) {
+        if (tx.mode !== 'readwrite') throw new Error('ReadOnlyError');
+        return tx.request(() => { tx.views.get(name).delete(key); return undefined; });
+      }
+    };
+  }
+  request(action) {
+    const request = { result: undefined, error: null, onsuccess: null, onerror: null };
+    this.pending += 1;
+    queueMicrotask(() => {
+      if (this.aborted || this.done) return;
+      try {
+        request.result = action();
+        if (typeof request.onsuccess === 'function') request.onsuccess({ target: request });
+      } catch (error) {
+        request.error = error;
+        this.abort(error);
+        if (typeof request.onerror === 'function') request.onerror({ target: request });
+      }
+      this.pending -= 1;
+      this.maybeCommit();
+    });
+    return request;
+  }
+  abort(error) {
+    if (this.done || this.aborted) return;
+    this.aborted = true;
+    this.error = error || new Error('The transaction was aborted.');
+    queueMicrotask(() => {
+      if (typeof this.onerror === 'function') this.onerror({ target: this });
+      if (typeof this.onabort === 'function') this.onabort({ target: this });
+    });
+  }
+  maybeCommit() {
+    if (this.pending !== 0 || this.scheduledCommit || this.done || this.aborted) return;
+    this.scheduledCommit = true;
+    queueMicrotask(() => {
+      this.scheduledCommit = false;
+      if (this.pending !== 0 || this.done || this.aborted) return;
+      this.done = true;
+      if (this.database.abortNextCommit) {
+        this.database.abortNextCommit = false;
+        this.error = new Error('simulated IndexedDB commit interruption');
+        this.aborted = true;
+        if (typeof this.onerror === 'function') this.onerror({ target: this });
+        if (typeof this.onabort === 'function') this.onabort({ target: this });
+        return;
+      }
+      for (const [name, view] of this.views) this.database.data.set(name, new Map(view));
+      if (typeof this.oncomplete === 'function') this.oncomplete({ target: this });
+    });
+  }
+}
+
+class FakeDatabase {
+  constructor(seed = {}) {
+    this.data = new Map([
+      ['orders', new Map(Object.entries(seed.orders || {}).map(([key, value]) => [key, clone(value)]))],
+      ['queue', new Map(Object.entries(seed.queue || {}).map(([key, value]) => [key, clone(value)]))]
+    ]);
+    this.keyPaths = new Map([['orders', 'localOrderId'], ['queue', 'localOrderId']]);
+    this.abortNextCommit = false;
+    this.transactions = [];
+  }
+  transaction(names, mode) {
+    assert.deepEqual(Array.from(names), ['orders', 'queue']);
+    assert.ok(mode === 'readonly' || mode === 'readwrite');
+    const tx = new FakeTransaction(this, Array.from(names), mode);
+    this.transactions.push(tx);
+    return tx;
+  }
+  get(store, id) { return clone(this.data.get(store).get(id)); }
+}
+
+function baseOrder(overrides = {}) {
+  return {
+    orderSource: 'POS',
+    localOrderId: 'LOCAL-OUTBOX-001',
+    syncOrderId: SYNC_ID,
+    localRevision: 1,
+    fulfillmentType: 'Takeaway',
+    checkoutPending: false,
+    status: 'Pending',
+    syncStatus: 'pending',
+    syncAttempts: 0,
+    lastSyncError: '',
+    nextSyncAt: 0,
+    createdAt: '2026-12-13T07:00:00.000Z',
+    receiptConfirmedAt: '2026-12-13T07:01:00.000Z',
+    catalogPublicationId: 'publication-47',
+    catalogVersion: 47,
+    total: 599,
+    items: [{ productId: 'product-1', variantId: 'variant-1', quantity: 1, price: 599 }],
+    ...overrides
+  };
+}
+
+function linkedDineIn(overrides = {}) {
+  return baseOrder({
+    fulfillmentType: 'Dine-in',
+    serverOrderId: SERVER_ID,
+    serverLocalOrderId: SYNC_ID,
+    serverLocalRevision: 5,
+    localRevision: 5,
+    paymentStatus: 'Unpaid',
+    status: 'Open',
+    syncStatus: 'synced',
+    tableId: 'table-4',
+    tableNumber: 'Table 4',
+    ...overrides
+  });
+}
+
+function appendOperation(id, baseRevision, targetRevision) {
+  return {
+    operationId: id,
+    kind: 'dinein_append',
+    baseRevision,
+    targetRevision,
+    payload: {
+      requestId: id,
+      baseServerRevision: baseRevision,
+      localRevision: targetRevision,
+      items: [{ productId: 'product-new', variantId: 'variant-new', quantity: 1 }],
+      fullItems: [{ productId: 'product-existing' }, { productId: 'product-new' }]
+    },
+    createdAt: '2026-12-13T08:00:00.000Z'
+  };
+}
+
+function createStore(db) {
+  return Store.createOrderOutboxStore({ db, stores: { orders: 'orders', queue: 'queue' }, outbox: Outbox });
+}
+
+test('receipt persistence atomically writes the order and a stable create operation', async () => {
+  const draft = baseOrder({ checkoutPending: true, status: 'Pending', syncStatus: 'pending', receiptConfirmedAt: null });
+  const confirmed = { ...draft, checkoutPending: false, receiptConfirmedAt: '2026-12-14T08:00:00.000Z' };
+  const db = new FakeDatabase({ orders: { [draft.localOrderId]: draft } });
+  const store = createStore(db);
+  const result = await store.persistOrderAndQueue(confirmed, true);
+  const order = db.get('orders', draft.localOrderId);
+  const queue = db.get('queue', draft.localOrderId);
+  assert.deepEqual(order, confirmed);
+  assert.equal(queue.outboxSchemaVersion, 1);
+  assert.equal(queue.operations.length, 1);
+  assert.equal(queue.operations[0].operationId, SYNC_ID);
+  assert.equal(queue.operations[0].kind, 'create_order');
+  assert.equal(queue.operations[0].payload.order.total, 599);
+  assert.equal(result.queue.operations[0].payloadFingerprint, queue.operations[0].payloadFingerprint);
+  assert.equal(db.transactions.at(-1).mode, 'readwrite');
+});
+
+test('a transaction abort after staging both stores commits neither order nor outbox', async () => {
+  const order = baseOrder();
+  const oldOrder = { ...order, customerName: 'Before' };
+  const oldQueue = { ...oldOrder, syncStatus: 'failed', lastSyncError: 'offline' };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: oldOrder }, queue: { [order.localOrderId]: oldQueue } });
+  const store = createStore(db);
+  db.abortNextCommit = true;
+  await assert.rejects(store.persistOrderAndQueue({ ...order, customerName: 'After' }, true), /simulated IndexedDB commit interruption/);
+  assert.deepEqual(db.get('orders', order.localOrderId), oldOrder);
+  assert.deepEqual(db.get('queue', order.localOrderId), oldQueue);
+});
+
+test('legacy conversion is atomic and preserves Dine-in append IDs, revisions and immutable payloads', async () => {
+  const order = linkedDineIn({
+    localRevision: 6,
+    pendingDineInAppends: [{
+      requestId: APPEND_1,
+      baseServerRevision: 5,
+      localRevision: 6,
+      items: [{ productId: 'product-new', variantId: 'variant-new', quantity: 1 }],
+      fullItems: [{ productId: 'product-existing' }, { productId: 'product-new' }],
+      fullOrderSnapshot: { localRevision: 6, items: [{ productId: 'product-new' }] },
+      createdAt: '2026-12-13T08:00:00.000Z'
+    }]
+  });
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  const envelope = await store.ensureEnvelope(order.localOrderId);
+  assert.equal(envelope.operations.length, 1);
+  assert.equal(envelope.operations[0].operationId, APPEND_1);
+  assert.equal(envelope.operations[0].baseRevision, 5);
+  assert.equal(envelope.operations[0].targetRevision, 6);
+  assert.deepEqual(envelope.operations[0].payload.fullOrderSnapshot, order.pendingDineInAppends[0].fullOrderSnapshot);
+  assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, 1);
+});
+
+test('out-of-policy Needs Review legacy rows are not auto-converted or reinterpreted', async () => {
+  const order = baseOrder({ syncStatus: 'needs_review', lastSyncError: 'revision conflict' });
+  const legacyQueue = { ...order };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: legacyQueue } });
+  const store = createStore(db);
+  await assert.rejects(store.ensureEnvelope(order.localOrderId), { code: 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED' });
+  assert.deepEqual(db.get('queue', order.localOrderId), legacyQueue);
+  const updated = { ...order, lastSyncError: 'preserved for manager review' };
+  await store.persistOrderAndQueue(updated, true);
+  assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined);
+  assert.equal(db.get('queue', order.localOrderId).syncStatus, 'needs_review');
+  assert.equal(db.get('queue', order.localOrderId).lastSyncError, 'preserved for manager review');
+});
+
+test('versioned queue mirror updates preserve immutable operations and the acknowledgement watermark', async () => {
+  const order = linkedDineIn();
+  const existing = {
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 8,
+    lastAcknowledgedOperationId: 'a4000000-0000-4000-8000-000000000008'
+  };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: existing } });
+  const store = createStore(db);
+  await store.persistOrderAndQueue({ ...order, customerName: 'Updated label', syncAttempts: 4 }, true);
+  const saved = db.get('queue', order.localOrderId);
+  assert.equal(saved.customerName, 'Updated label');
+  assert.equal(saved.syncAttempts, 4);
+  assert.deepEqual(saved.operations, []);
+  assert.equal(saved.lastAcknowledgedSequence, 8);
+  assert.equal(saved.lastAcknowledgedOperationId, existing.lastAcknowledgedOperationId);
+});
+
+test('new operations append after the last acknowledged sequence and duplicate IDs are rejected', async () => {
+  const order = linkedDineIn();
+  const emptyEnvelope = {
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 1,
+    lastAcknowledgedOperationId: CREATE_ID
+  };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: emptyEnvelope } });
+  const store = createStore(db);
+  const nextOrder = { ...order, localRevision: 6, pendingDineInAppends: [{ requestId: APPEND_1 }] };
+  const first = await store.appendOperation(order.localOrderId, nextOrder, appendOperation(APPEND_1, 5, 6));
+  assert.equal(first.queue.operations[0].sequence, 2);
+  assert.equal(first.queue.lastAcknowledgedSequence, 1);
+  await assert.rejects(
+    store.appendOperation(order.localOrderId, nextOrder, appendOperation(APPEND_1, 5, 6)),
+    { code: 'POS_OUTBOX_DUPLICATE_OPERATION' }
+  );
+  assert.equal(db.get('queue', order.localOrderId).operations.length, 1);
+  assert.equal(db.get('queue', order.localOrderId).operations[0].operationId, APPEND_1);
+});
+
+test('retry metadata may change but retry identity, payload and fingerprint stay exact', async () => {
+  const order = linkedDineIn();
+  const envelope = {
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 1,
+    lastAcknowledgedOperationId: CREATE_ID
+  };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
+  const store = createStore(db);
+  await store.appendOperation(order.localOrderId, { ...order, localRevision: 6 }, appendOperation(APPEND_1, 5, 6));
+  const before = db.get('queue', order.localOrderId).operations[0];
+  await store.updateOperation(order.localOrderId, APPEND_1, {
+    state: 'failed', attempts: 2, nextAttemptAt: 123456789,
+    lastAttemptAt: '2026-12-14T08:01:00.000Z', lastError: 'temporary network interruption'
+  }, { syncStatus: 'failed', syncAttempts: 2 });
+  const after = db.get('queue', order.localOrderId).operations[0];
+  assert.equal(after.operationId, before.operationId);
+  assert.equal(after.payloadFingerprint, before.payloadFingerprint);
+  assert.deepEqual(after.payload, before.payload);
+  assert.equal(after.attempts, 2);
+  assert.equal(Outbox.selectNextOperation(db.get('queue', order.localOrderId)).operationId, APPEND_1);
+});
+
+test('lost local acknowledgement commit leaves the same operation queued for exact replay', async () => {
+  const order = linkedDineIn();
+  const envelope = Outbox.appendOperation({
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 1,
+    lastAcknowledgedOperationId: CREATE_ID
+  }, appendOperation(APPEND_1, 5, 6));
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
+  const store = createStore(db);
+  const ack = {
+    operationId: APPEND_1,
+    sequence: 2,
+    localOrderId: order.localOrderId,
+    syncOrderId: SYNC_ID,
+    localRevision: 6
+  };
+  db.abortNextCommit = true;
+  await assert.rejects(
+    store.acknowledgeOperation(order.localOrderId, ack, { serverLocalRevision: 6, syncStatus: 'synced' }),
+    /simulated IndexedDB commit interruption/
+  );
+  const afterAbort = await store.read(order.localOrderId);
+  assert.equal(afterAbort.queue.operations[0].operationId, APPEND_1);
+  assert.equal(afterAbort.queue.operations[0].payloadFingerprint, envelope.operations[0].payloadFingerprint);
+  assert.equal(afterAbort.order.serverLocalRevision, 5);
+
+  const saved = await store.acknowledgeOperation(order.localOrderId, ack, { serverLocalRevision: 6, syncStatus: 'synced' });
+  assert.equal(saved.queue.operations.length, 0);
+  assert.equal(saved.queue.lastAcknowledgedSequence, 2);
+  assert.equal(saved.queue.lastAcknowledgedOperationId, APPEND_1);
+  assert.equal(saved.order.serverLocalRevision, 6);
+
+  const thirdOrder = { ...saved.order, localRevision: 7 };
+  const third = await store.appendOperation(order.localOrderId, thirdOrder, appendOperation(APPEND_2, 6, 7));
+  assert.equal(third.queue.operations[0].sequence, 3);
+  assert.equal(third.queue.lastAcknowledgedSequence, 2);
+});
+
+test('an acknowledgement mismatch never clears or advances an operation', async () => {
+  const order = linkedDineIn();
+  const envelope = Outbox.appendOperation({
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 1,
+    lastAcknowledgedOperationId: CREATE_ID
+  }, appendOperation(APPEND_1, 5, 6));
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
+  const store = createStore(db);
+  await assert.rejects(store.acknowledgeOperation(order.localOrderId, {
+    operationId: APPEND_2, sequence: 2, localOrderId: order.localOrderId,
+    syncOrderId: SYNC_ID, localRevision: 6
+  }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
+  assert.equal(db.get('queue', order.localOrderId).operations[0].operationId, APPEND_1);
+  assert.equal(db.get('queue', order.localOrderId).lastAcknowledgedSequence, 1);
+});
+
+test('legacy pending create cannot be removed before an operation acknowledgement', async () => {
+  const order = baseOrder();
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue({ ...order, syncStatus: 'synced' }, false), {
+    code: 'POS_OUTBOX_PENDING_OPERATION_DELETE'
+  });
+  assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined,
+    'the transaction abort leaves the original legacy queue row untouched');
+  assert.equal(db.get('orders', order.localOrderId).syncStatus, 'pending');
+});
+
+test('legacy queue with no operation is promoted to an empty envelope rather than losing its sequence history', async () => {
+  const order = linkedDineIn();
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  await store.persistOrderAndQueue({ ...order, syncStatus: 'synced' }, false);
+  const saved = db.get('queue', order.localOrderId);
+  assert.equal(saved.outboxSchemaVersion, 1);
+  assert.deepEqual(saved.operations, []);
+  assert.equal(saved.lastAcknowledgedSequence, 0);
+  assert.equal(db.get('orders', order.localOrderId).syncStatus, 'synced');
+});
+
+test('Needs Review legacy rows are protected from queue deletion even when the order snapshot is Dine-in', async () => {
+  const order = linkedDineIn({ syncStatus: 'needs_review', lastSyncError: 'review required' });
+  const legacyQueue = { ...order };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: legacyQueue } });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue({ ...order, syncStatus: 'synced' }, false), {
+    code: 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED'
+  });
+  assert.deepEqual(db.get('queue', order.localOrderId), legacyQueue);
+});
+
+test('Needs Review Dine-in orders without queue rows are not promoted into initial create operations', async () => {
+  const order = linkedDineIn({ serverOrderId: undefined, serverLocalRevision: undefined, syncStatus: 'needs_review' });
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  await store.persistOrderAndQueue(order, true);
+  const queue = db.get('queue', order.localOrderId);
+  assert.equal(queue.outboxSchemaVersion, undefined);
+  assert.equal(queue.syncStatus, 'needs_review');
+  assert.equal(queue.operations, undefined);
+});
+
+test('ensureEnvelope refuses to invent an outbox row for an orphan local order', async () => {
+  const order = baseOrder({ checkoutPending: false, receiptConfirmedAt: '2026-12-14T08:00:00.000Z' });
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  await assert.rejects(store.ensureEnvelope(order.localOrderId), { code: 'POS_OUTBOX_QUEUE_ROW_MISSING' });
+  assert.equal(db.get('queue', order.localOrderId), undefined);
+});
+
+test('queue identity mismatch aborts without overwriting either local record', async () => {
+  const order = baseOrder();
+  const mismatchedQueue = { ...order, syncOrderId: 'a9000000-0000-4000-8000-000000000009' };
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: mismatchedQueue } });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue({ ...order, customerName: 'Changed' }, true), {
+    code: 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH'
+  });
+  assert.deepEqual(db.get('orders', order.localOrderId), order);
+  assert.deepEqual(db.get('queue', order.localOrderId), mismatchedQueue);
+});
+
+test('malformed versioned rows cannot be normalized as an empty queue', async () => {
+  const order = linkedDineIn();
+  const malformed = { ...order, outboxSchemaVersion: 1, lastAcknowledgedSequence: 0 };
+  delete malformed.operations;
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: malformed } });
+  const store = createStore(db);
+  await assert.rejects(store.ensureEnvelope(order.localOrderId), { code: 'POS_OUTBOX_ENVELOPE_INVALID' });
+  assert.deepEqual(db.get('queue', order.localOrderId), malformed);
+});
+
+test('pending operations cannot be deleted, while empty envelopes remain as sequence watermarks', async () => {
+  const order = linkedDineIn();
+  const envelope = Outbox.appendOperation({
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 1,
+    lastAcknowledgedOperationId: CREATE_ID
+  }, appendOperation(APPEND_1, 5, 6));
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue({ ...order, syncStatus: 'synced' }, false), {
+    code: 'POS_OUTBOX_PENDING_OPERATION_DELETE'
+  });
+  assert.equal(db.get('queue', order.localOrderId).operations.length, 1);
+
+  const acked = Outbox.acknowledgeOperation(envelope, {
+    operationId: APPEND_1, sequence: 2, localOrderId: order.localOrderId,
+    syncOrderId: SYNC_ID, localRevision: 6
+  });
+  db.data.get('queue').set(order.localOrderId, acked);
+  await store.persistOrderAndQueue({ ...order, localRevision: 6, syncStatus: 'synced' }, false);
+  const saved = db.get('queue', order.localOrderId);
+  assert.equal(saved.operations.length, 0);
+  assert.equal(saved.lastAcknowledgedSequence, 2);
+});
