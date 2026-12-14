@@ -1,8 +1,9 @@
 # Flame Chick POS — current continuation handoff
-**Last updated:** December 13, 2026  
+**Last updated:** December 14, 2026  
 **Read this document first when starting a new chat on the POS offline-first reliability work.**  
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
 **Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)
+**Latest Step 3.2 adapter handoff:** [Transactional IndexedDB outbox adapter — December 14](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)
 
 ## Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
@@ -10,7 +11,7 @@
 - Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
 - Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Verify the current PR head before editing; this file is itself updated in the PR.
-- Latest source/test head: `d0a89d530c8c7ac2141919042a7eab00f5d4a2f4`
+- Latest implementation/test head: `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda` (documentation commits may advance the branch tip; verify latest head before editing).
 - PR #61 remains **open, Draft, and unmerged**.
 - Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
 
@@ -18,15 +19,27 @@
 The user approved implementing the audit correction plan and explicitly deferred **staff offline access**. Do not implement offline staff grants, offline login/cold restart, role caching, token/refresh redesign, or service-worker/app-shell caching. That is a later, separate project.
 
 Current active work:
-1. Dedicated Dine-in payment-only settlement for an existing Production-linked Dine-in order, without resending order contents.
-2. Atomic local order+outbox persistence for confirmed Takeaway/Delivery receipts.
-3. Finish local disposable database validation and recovery tests.
+1. Phase 1 Dine-in payment-only settlement and Phase 2 Takeaway/Delivery atomic receipt persistence plus strict legacy receipt-confirmation recovery are implemented.
+2. Phase 3 Step 3.1 pure operation envelope is implemented with 21 tests.
+3. Phase 3 Step 3.2 transactional IndexedDB adapter is now added with 17 focused tests and included in the normal POS Cloudflare test command. It is not yet loaded by index.html or connected to the dispatcher.
+4. Confirm the current PR CI run 49273239091 (the disposable local-Supabase migration/payment regression) and retain the native-browser IndexedDB test as an unverified acceptance gap; headless Chromium could not start in this environment.
+5. Continue the direct queue-write inventory, then plan Step 3.3 one fulfillment at a time. Do not switch the full dispatcher yet.
 
 Later phases:
 - Recovery of historical confirmed receipts that lack queue rows, only when persisted evidence proves receipt confirmation and valid identity/payload.
 - A gradual common operation/outbox model for order types.
 - Trusted historical catalog publication and Delivery configuration snapshots so legitimate offline orders survive subsequent configuration changes.
 
+## December 14 update — Phase 3 Step 3.2 adapter implementation added
+Read the dedicated [December 14 adapter handoff](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md) for files, contract, tests, CI and exact next steps.
+
+- Existing branch/PR #61 remains open, Draft and unmerged.
+- Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda.
+- Three PR checks passed: 49273239023, 49273238965, 49273239006. The disposable local-Supabase workflow 49273239091 was still in progress at last check; confirm final status.
+- Added order-outbox-store.js and its 17-test suite; hardened envelope validation and added that suite to test:cloudflare.
+- Adapter is storage-only and not loaded by POS runtime. DB version 6 and existing object stores are unchanged.
+- No merge/deploy/live traffic change/Production write/hosted Supabase mutation was performed.
+- Native-browser IndexedDB smoke was attempted but Chromium failed even for about:blank; do not claim browser-native verification.
 ## Non-negotiable boundaries
 1. **Absolutely never access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.** Zero usage. Do not open or query any of these services.
 2. Work only on this branch / PR #61. Never alter `main` or the release branch.
@@ -117,10 +130,11 @@ All checks completed successfully. No workflow ran against hosted Supabase. No S
 - Next: Step 3.2 transactional IndexedDB adapter, preserving all old queue fields and IDs. Do not integrate the dispatcher until adapter/restart/replay tests pass.
 
 ## Next tasks
-1. Implement/test legacy orphan recovery only after defining robust evidence that the saved receipt was confirmed, the order identity is valid and no cancellation/completion makes it ineligible. Never requeue drafts.
-2. Then plan Phase 3 common operation/outbox model as an incremental migration (not a big-bang rewrite).
-3. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server authoritative pricing or role checks.
-5. Keep staff offline access deferred.
-6. No merge/deploy/promote/Production writes without separate explicit approval.
+1. Confirm CI on the current implementation/test head, especially run 49273239091.
+2. Add/run native IndexedDB browser tests when a working browser environment is available; current Node transaction-model tests are not a substitute for that acceptance.
+3. Audit every direct orders/queue put/delete path in apps/flame-chick-pos/index.html and decide which belong behind the adapter.
+4. Continue Phase 3 incrementally: integrate the adapter and migrate one fulfillment type at a time only after compatibility and recovery tests pass. Preserve legacy reads, stable request IDs, retry identity, Dine-in append/payment rules and the existing Delivery lifecycle.
+5. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server-authoritative pricing or role checks.
+6. Keep staff offline access deferred. No merge/deploy/promote/Production writes without separate explicit approval.
 
 **Absolute reminder: zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion access.**
