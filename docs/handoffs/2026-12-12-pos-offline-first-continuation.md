@@ -12,7 +12,7 @@
 - Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
 - Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Verify the current PR head before editing; this file is itself updated in the PR.
-- Latest implementation/test head: `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda` (documentation commits may advance the branch tip; verify latest head before editing).
+- Latest tested source/test head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2` (docs commits may advance the branch tip; verify before editing).
 - PR #61 remains **open, Draft, and unmerged**.
 - Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
 
@@ -23,8 +23,9 @@ Current active work:
 1. Phase 1 Dine-in payment-only settlement and Phase 2 Takeaway/Delivery atomic receipt persistence plus strict legacy receipt-confirmation recovery are implemented.
 2. Phase 3 Step 3.1 pure operation envelope is implemented with 21 tests.
 3. Phase 3 Step 3.2 transactional IndexedDB adapter is now added with 17 focused tests and included in the normal POS Cloudflare test command. It is not yet loaded by index.html or connected to the dispatcher.
-4. Confirm the current PR CI run 49273239091 (the disposable local-Supabase migration/payment regression) and retain the native-browser IndexedDB test as an unverified acceptance gap; headless Chromium could not start in this environment.
-5. The direct write inventory and operation/acknowledgement map are complete. Do not wire the adapter alone or switch the dispatcher until the response-correlation gaps and exact replay payload contract are fixed.
+4. Response-correlation fixes are implemented on the current branch: exact append request UUID replay validation and echo; append-plus-payment request/payment fields; Delivery collection order/request IDs on first success and retry; API and UI exact-response validators.
+5. Push local-Supabase workflow `49306753357` passed the current migration history and Dine-in revision/payment/replay/table-release tests (log services excluded). Current-head PR checks `49306766219`, `49306766279` and `49306766438` also passed. The matching PR local database check `49306766284` encountered a parallel-run port-54322 collision before applying migrations; its failed job was re-run, and the rerun must be checked.
+6. The direct queue-write inventory and operation map are complete. Do not wire the adapter alone or switch the dispatcher: the old dispatcher still deletes queue rows without advancing sequence acknowledgements, and the legacy create converter still does not freeze a complete replay-ready V3 request.
 
 Later phases:
 - Recovery of historical confirmed receipts that lack queue rows, only when persisted evidence proves receipt confirmation and valid identity/payload.
@@ -47,6 +48,18 @@ Read the dedicated [December 14 adapter handoff](2026-12-14-pos-transactional-ou
 - The shared persistPosOrderAndQueue helper still writes raw order objects into queue atomically; it must become envelope-aware before migrated runtime paths use it.
 - Queue readers/UI counts also need to ignore empty sequence-watermark envelopes.
 - Do not replace queue deletes mechanically. Some paths represent exact server acknowledgements, some are draft-only cleanup, and some are broad reconciliation. Each must map to an immutable operation result or a safe non-committed draft path. No runtime write-path changes were made in this audit.
+
+## December 14, 2026 — response-correlation fixes validated on current branch
+
+- Current tested source/test head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`; PR #61 remains open, Draft and unmerged.
+- Added forward-only migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`.
+- Exact append UUID is now proven against the matching Dine-in append history row during same-revision replay. Append response echoes the append ID; append-plus-payment response includes payment request/amount/method/payment ID. The Order API validates those values before forwarding success.
+- Delivery collection SQL returns canonical order/request IDs on first success and idempotent replay. Order API and POS modal validate exact order/request/amount/method/payment ID and consistent paid/completed or delivered/partially-paid state.
+- SQL regression tests cover append/payment correlation, wrong append UUID rejection without duplicate item/payment rows, and Delivery success/replay acknowledgements. Deno route and POS UI regression tests cover the response contract and mismatch rejection.
+- **PASS** push local-Supabase workflow `49306753357`: migrations applied and Dine-in revision/payment/idempotent replay/table-release SQL tests passed; temporary local stack stopped with log services excluded.
+- **PASS** current-head PR workflow `49306766219` Offline History/Order API; **PASS** `49306766279` Session/Dine-in Promotion; **PASS** `49306766438` Arrival/Inbox Layout.
+- The current-head PR local-Supabase workflow `49306766284` first hit a local port-54322 collision because of overlapping push/PR runners before it could apply migrations; it has been re-run. Check the latest attempt state before treating PR required checks as fully green.
+- No hosted Supabase writes, Production data, deployment or traffic changes.
 
 ## Non-negotiable boundaries
 1. **Absolutely never access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.** Zero usage. Do not open or query any of these services.
