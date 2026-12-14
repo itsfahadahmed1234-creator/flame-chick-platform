@@ -17,6 +17,18 @@
 - Full detail and exact continuation steps: docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md.
 - No merge, deploy, live traffic change, Production order/payment/table writes or hosted Supabase mutation. Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion use.
 
+## Latest progress update — December 14, 2026 (operation mapping completed)
+
+The complete source-backed operation and acknowledgement matrix is in [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md).
+
+- Mapped create, Dine-in append, Dine-in payment-only settlement, append-with-payment, and Delivery collection identities/revisions and acknowledgement evidence.
+- Confirmed three response-contract gaps before a durable dispatcher can consume operations: append does not echo `amendment_request_id`; generic append-with-payment sync omits payment request/payment IDs in its Order API response; Delivery collection's SQL response omits `order_id` and `request_id`, including idempotent replays.
+- Confirmed that the current adapter must not be wired alone: the legacy dispatcher still deletes queue rows rather than acknowledging sequence operations, and legacy conversion does not freeze a fully built V3 request.
+- Scheduled cancellation and server-linked table-transfer command semantics remain unresolved; `statusQueue` remains a separate workflow.
+- This was a documentation/source-audit step only. No POS runtime, SQL, API, hosted database, Production data or deployment was changed.
+- Next safe work: forward-only response-correlation changes and tests; freeze replay-ready payloads; native-browser IndexedDB validation; then migrate one command at a time with a compatible adapter-backed dispatcher.
+- No Supabase log services were accessed. All previously stated scope boundaries remain in force.
+
 ## Progress update — 2026-12-13 (Phase 1 + Phase 2 implemented and validated)
 **Latest tested source/test head:** `74c2e41948aca3366187627397a69c2f6313ea8d` (the PR head may move again as these handoffs are refreshed).  
 **PR #61:** Open, Draft, unmerged; base remains `release/pos-rider-delivery-optimization-2026-11-28`.  
