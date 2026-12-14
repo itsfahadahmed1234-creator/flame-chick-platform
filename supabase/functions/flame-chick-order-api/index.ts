@@ -1439,10 +1439,24 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       ].includes(code) ? 409 : ["POS_STAFF_REQUIRED"].includes(code) ? 403 : 400;
       return response({ok:false,error:{code,message:String(err.message ?? "The POS order could not be synchronized.")}},status);
     }
-    if (result.data.ok !== true || typeof result.data.order_id !== "string" ||
+    if (result.data.ok !== true || !POS_ID_RE.test(String(result.data.order_id||"")) ||
         result.data.local_order_id !== prepared.payload.local_order_id ||
         !Number.isSafeInteger(result.data.local_revision)) {
       return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database response did not confirm the requested local order identity and revision."}},503);
+    }
+    const expectedAmendmentRequestId=prepared.payload.amendment_mode==="append"
+      ?String(prepared.payload.amendment_request_id||""):null;
+    if(expectedAmendmentRequestId && result.data.amendment_request_id!==expectedAmendmentRequestId){
+      return response({ok:false,error:{code:"POS_DINE_IN_APPEND_ACK_MISMATCH",message:"Production did not confirm the exact Dine-in append request ID. The saved operation must be retained for retry or Manager review."}},503);
+    }
+    const expectedPayment=isObject(prepared.payload.payment)?prepared.payload.payment:null;
+    if(expectedPayment && (
+      result.data.request_id!==expectedPayment.request_id ||
+      Number(result.data.amount)!==Number(expectedPayment.amount) ||
+      String(result.data.payment_method||"").toLowerCase()!==String(expectedPayment.payment_method||"").toLowerCase() ||
+      !POS_ID_RE.test(String(result.data.payment_id||""))
+    )){
+      return response({ok:false,error:{code:"POS_PAYMENT_ACK_MISMATCH",message:"Production did not confirm the exact payment request attached to this POS operation. Keep the saved order and payment intent; do not collect again."}},503);
     }
     return response({
       ok:true,
@@ -1464,6 +1478,13 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       balance_due:result.data.balance_due,
       currency_code:result.data.currency_code,
       created_at:result.data.created_at,
+      ...(expectedAmendmentRequestId?{amendment_request_id:result.data.amendment_request_id}:{}),
+      ...(expectedPayment?{
+        payment_id:result.data.payment_id,
+        request_id:result.data.request_id,
+        amount:result.data.amount,
+        payment_method:result.data.payment_method
+      }:{}),
       presentation:prepared.presentation
     },result.data.already_processed===true?200:201);
   }
@@ -1511,9 +1532,13 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     if (!canCollect) {
       return response({ ok:false, error:{ code:"PAYMENT_STAFF_REQUIRED", message:"An active Cashier, Manager, Admin or Owner role is required to collect payment." } },403);
     }
+    const orderId = typeof body.order_id === "string" ? body.order_id.trim() : "";
+    if (!POS_ID_RE.test(orderId)) {
+      return response({ ok:false, error:{ code:"PAYMENT_ORDER_ID_REQUIRED", message:"A valid server order ID is required to collect payment." } },400);
+    }
     const requestId = typeof body.request_id === "string"
       ? body.request_id.trim() : "";
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+    if (!POS_ID_RE.test(requestId)) {
       return response({ ok:false, error:{ code:"PAYMENT_REQUEST_ID_REQUIRED", message:"A valid unique payment request ID is required for safe retries." } },400);
     }
     if (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0) {
@@ -1524,7 +1549,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       return response({ ok:false, error:{ code:"PAYMENT_METHOD_INVALID", message:"Choose cash, card, bank, wallet or other." } },400);
     }
     const result = await callRpc("flame_chick_collect_order_payment", {
-      order_id: body.order_id,
+      order_id: orderId,
       actor_user_id: user.id,
       request_id: requestId,
       amount: body.amount,
@@ -1539,6 +1564,23 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
         ["PAYMENT_ALREADY_SETTLED","PAYMENT_AMOUNT_EXCEEDS_BALANCE","PAYMENT_IDEMPOTENCY_CONFLICT","PAYMENT_ORDER_STATE_INVALID","PAYMENT_FINANCIAL_STATE_INVALID"].includes(code) ? 409 :
         ["PAYMENT_REQUEST_INVALID","PAYMENT_IDENTIFIERS_INVALID","PAYMENT_AMOUNT_INVALID","PAYMENT_METHOD_INVALID"].includes(code) ? 400 : 500;
       return response({ ok:false, error:{ code, message:String(err.message ?? "Payment collection could not be completed.") } },status);
+    }
+    const completed=result.data?.completed===true;
+    const orderStatus=String(result.data?.order_status||"").toLowerCase();
+    const paymentStatus=String(result.data?.payment_status||"").toLowerCase();
+    const balanceDue=Number(result.data?.balance_due);
+    const exactState=completed
+      ?orderStatus==="completed"&&paymentStatus==="paid"&&balanceDue===0
+      :orderStatus==="delivered"&&paymentStatus==="partially_paid"&&Number.isFinite(balanceDue)&&balanceDue>0;
+    const exactAcknowledgement=isObject(result.data)&&result.data.ok===true&&
+      result.data.order_id===orderId&&result.data.request_id===requestId&&
+      Number(result.data.amount)===body.amount&&
+      String(result.data.payment_method||"").toLowerCase()===paymentMethod&&
+      POS_ID_RE.test(String(result.data.payment_id||""))&&
+      Number.isFinite(Number(result.data.paid_amount))&&
+      Number.isFinite(balanceDue)&&balanceDue>=0&&exactState;
+    if(!exactAcknowledgement){
+      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not confirm this exact Delivery payment request. Retain the same request ID and do not collect again until its result is verified."}},503);
     }
     return response(result.data,200);
   }
