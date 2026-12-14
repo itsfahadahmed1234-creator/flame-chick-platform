@@ -14,9 +14,9 @@
 ### December 14, 2026 — operation/acknowledgement map completed
 - Added [POS operation-to-acknowledgement map](docs/handoffs/2026-12-14-pos-operation-acknowledgement-map.md) on the existing POS branch / Draft PR #61.
 - Source audit maps initial create, append, Dine-in payment-only settlement, append-plus-payment and Delivery collection request identities, revisions and response proof requirements.
-- Identified that append response does not echo `amendment_request_id`; append-plus-payment API output strips payment correlation fields; Delivery collection SQL response omits both `request_id` and `order_id` even on idempotent replay.
+- The audit findings on append UUID echo, append-plus-payment identifiers, and Delivery order/request IDs were closed by the forward-only migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`, API validators and POS UI checks; see the current response-correlation progress note above.
 - Adapter remains storage-only and not wired. The existing dispatcher still removes queue rows without advancing outbox acknowledgement watermarks, and legacy conversion does not yet freeze the full V3 request. Adapter-only runtime wiring would be unsafe.
-- Identified server-linked table transfer and scheduled cancellation as unresolved command semantics; statusQueue is separate and remains outside this outbox migration.
+- Server-linked table transfer and scheduled cancellation remain unresolved command semantics; `statusQueue` is separate and remains outside this outbox migration.
 - No runtime source, SQL migration, API, browser data, Production order/payment/table, hosted Supabase or deployment was changed in this mapping step.
 
 ### December 14, 2026 — response-correlation migration implemented and push-validated
