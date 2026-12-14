@@ -88,7 +88,7 @@ PR workflow checks:
 - [49273239006 — POS Session and Dine-in Production Promotion Checks](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49273239006): completed / success.
 - [49273239091 — QA POS Dine-in Revision and Payment Recovery on Local Supabase](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49273239091): in progress at last check. It starts a disposable local Supabase stack with log services excluded, applies migration history, runs SQL/API revision/payment/idempotent replay tests, and stops the local stack. Confirm the final conclusion before declaring this head fully validated.
 
-Do not claim all checks passed until 49273239091 has completed successfully.
+All four PR workflows completed successfully on implementation/test head c8ed7a9.
 
 ## Critical current state — runtime unchanged
 - order-outbox.js and order-outbox-store.js are not loaded by index.html.
@@ -98,6 +98,21 @@ Do not claim all checks passed until 49273239091 has completed successfully.
 - Existing DB version remains 6; no store/schema migration.
 - No Production orders, payments, tables, hosted Supabase state, live Worker traffic, or deployment was changed.
 - PR #61 remains Draft/open/unmerged.
+
+
+## Read-only runtime write-path inventory completed (source head c8ed7a9)
+An audit of apps/flame-chick-pos/index.html found 11 direct queue mutation statements across the current runtime, plus the bulk backup-restore path. These must be accounted for before the new adapter is connected:
+
+- Queue put / mirror update paths: checkScheduledOrders (line 3629), cancelScheduledOrder (4669), assignScheduledTable (4703), sendScheduledToKitchenNow (4728), transferActiveDineCheckToTable (4853), retryLocalOrderSync (6906).
+- Queue deletion paths: openOrStartTable after remote terminal/paid verification (4917); saveLocalOrder while saving an editable draft (5337); reconcileAlreadyPaidPosOrder after its payment checks (5491); flameChickCreatePosDeliveryOrder after the Delivery create API response (6661); reconcileLocalHistoryOrders after history reconciliation (7426).
+- Bulk local backup restore clears and recreates queue rows (6296). The restore path must preserve a versioned envelope or safely convert a legacy row; it must not strip operations/watermarks.
+- Order-only writes requiring review alongside those queue paths: openOrStartTable (4916/4921), saveLocalOrder (5327), reconcileAlreadyPaidPosOrder (5490), flameChickCreatePosDeliveryOrder (6660), openRemoteDineInCheck (7179), and reconcileLocalHistoryOrders (7425).
+- The existing persistPosOrderAndQueue helper (2616-2624) is atomic but currently writes the raw order object to queue. It must become envelope-aware before it can be used after runtime outbox migration.
+- Queue readers and sync UI currently count/read queue rows. Empty envelopes retained for acknowledgement watermarks must be excluded from pending counts and dispatcher candidates.
+
+These paths have different meanings. A status/table edit may need a new immutable status command; a server-confirmed create/payment must consume only the exact matching operation acknowledgement; a draft delete must not delete committed work; and reconciliation must not clear an operation merely because a related server row exists. Do not mass-replace direct calls with persistOrderAndQueue or queued=false.
+
+Runtime integration remains blocked until each path has an explicit operation/ack mapping, legacy dual-read behavior, and regression coverage. The dispatcher must continue using the existing sync coordinator and per-order ordering; do not create a second worker.
 
 ## Next exact steps
 1. Check PR #61 head and complete CI status; confirm run 49273239091.
