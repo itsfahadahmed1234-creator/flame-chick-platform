@@ -1,7 +1,20 @@
 # POS shared durable outbox — Phase 3 design
 **Date:** December 13, 2026  
-**Status:** Design/audit complete; implementation has not started.  
+**Status:** Design/audit complete; Step 3.1 pure helper is implemented; Step 3.2 transactional IndexedDB adapter is added but not yet integrated into runtime.  
 **Branch:** `fix/pos-dinein-table-amendments-2026-12-09` / PR #61.
+
+## December 14, 2026 — Step 3.2 adapter implementation update
+
+Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda. See the dedicated [December 14 adapter handoff](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md) and current [continuation handoff](2026-12-12-pos-offline-first-continuation.md).
+
+- Added apps/flame-chick-pos/order-outbox-store.js using only the existing orders and queue IndexedDB stores; no IndexedDB version/store migration.
+- Added apps/flame-chick-pos/tests/order-outbox-store.test.cjs (17 tests) and registered it in test:cloudflare.
+- Adapter exposes atomic order+queue persistence, lazy legacy envelope conversion, append/update, exact acknowledgement and read operations. It retains the acknowledgement sequence watermark when the pending operation list becomes empty.
+- Hardened order-outbox.js to reject malformed versioned envelopes and inconsistent acknowledgement watermarks.
+- Node transaction-model adapter suite passed 17/17. Native-browser Chromium IndexedDB verification is not complete because headless Chromium could not start in this environment.
+- Three PR workflows passed on c8ed7a9: 49273239023, 49273238965 and 49273239006. Disposable local-Supabase workflow 49273239091 was in progress at last check; check its final status.
+- Critical: the adapter is not loaded by index.html and not connected to the sync dispatcher. Existing runtime and server contract remain unchanged. No SQL, API, hosted database, Production data or Worker traffic changes.
+- Next: complete the native IndexedDB/restart/refresh evidence and audit all existing order/queue writes before beginning Step 3.3 migration one fulfillment at a time. Do not dispatch operations[] yet.
 
 ## Objective
 Unify the POS's local durability and operation ordering for Dine-in, Takeaway and Delivery without flattening their distinct business rules or replacing currently working endpoints. Preserve the one-terminal model and all stable identities. This is an incremental adapter/format migration, not a new checkout flow.
