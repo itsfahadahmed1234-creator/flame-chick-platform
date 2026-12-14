@@ -34,7 +34,7 @@ BEGIN
   END IF;
 
   IF pg_catalog.strpos(v_sync_definition,'POS_DINE_IN_APPEND_REQUEST_MISMATCH')>0
-     OR pg_catalog.strpos(v_sync_definition,'amendment_request_id')>0
+     OR pg_catalog.strpos(v_sync_definition,'''amendment_request_id'',CASE WHEN v_amendment_mode=''append'' THEN v_amendment_request_id ELSE NULL END')>0
      OR pg_catalog.strpos(v_delivery_definition,'''request_id'',v_request_id')>0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_POS_ACK_CORRELATION_ALREADY_APPLIED';
   END IF;
