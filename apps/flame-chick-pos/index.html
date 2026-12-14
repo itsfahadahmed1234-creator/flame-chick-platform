@@ -2240,8 +2240,18 @@ async function submitOrderPaymentCollection(){
         })
       : {action:'collect_payment',order_id:state.orderId,amount,payment_method:method,request_id:state.requestId};
     const result=await flameChickOrderRequest('POST',null,paymentRequest);
-    if(result?.ok!==true||!result?.payment_id||result.completed!==true||Number(result.balance_due)!==0){
-      throw new Error('The database has not confirmed full payment and order completion.');
+    const paymentIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if(result?.ok!==true||
+       result.order_id!==state.orderId||
+       result.request_id!==state.requestId||
+       Number(result.amount)!==amount||
+       String(result.payment_method||'').toLowerCase()!==method||
+       !paymentIdPattern.test(String(result.payment_id||''))||
+       result.completed!==true||
+       String(result.order_status||'').toLowerCase()!=='completed'||
+       String(result.payment_status||'').toLowerCase()!=='paid'||
+       Number(result.balance_due)!==0){
+      throw new Error('Production did not confirm this exact Delivery payment request. Keep the same request ID and do not collect again.');
     }
     closeModal('paymentCollectionModal');
     paymentCollectionState=null;
