@@ -1,0 +1,320 @@
+/* Flame Chick POS transactional IndexedDB adapter for per-order outboxes.
+ * This module is intentionally not wired into the POS dispatcher yet. It owns
+ * only local orders/queue transactions; network dispatch stays elsewhere.
+ */
+(function(root, factory) {
+  'use strict';
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.FlameChickPosOrderOutboxStore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
+  'use strict';
+
+  function fail(message, code) {
+    const error = new Error(message);
+    error.code = code || 'POS_OUTBOX_STORE_ERROR';
+    return error;
+  }
+  function isRecord(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+  function clone(value) {
+    if (value === undefined) return undefined;
+    try { return JSON.parse(JSON.stringify(value)); }
+    catch (_) { throw fail('The local POS order/outbox record is not safely serializable.', 'POS_OUTBOX_STORE_SERIALIZATION_FAILED'); }
+  }
+  function isVersioned(row, outbox) {
+    return isRecord(row) && Number(row.outboxSchemaVersion || 0) === Number(outbox.VERSION);
+  }
+  function isNeedsReview(...records) {
+    return records.some(record => String(record?.syncStatus || '').toLowerCase() === 'needs_review');
+  }
+  function stripEnvelopeFields(value) {
+    const result = clone(value);
+    ['outboxSchemaVersion','operations','lastAcknowledgedSequence','lastAcknowledgedOperationId']
+      .forEach(key => delete result[key]);
+    return result;
+  }
+  function assertOrderIdentity(order, localOrderId, outbox) {
+    if (!isRecord(order) || String(order.localOrderId || '') !== localOrderId) {
+      throw fail('The local POS order identity does not match the requested outbox transaction.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+    if (String(order.orderSource || '').trim().toUpperCase() !== 'POS' ||
+        !outbox.UUID_RE.test(String(order.syncOrderId || ''))) {
+      throw fail('The local POS order is missing its stable synchronization identity.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
+    }
+  }
+  function assertQueueMatchesOrder(queueRow, order, localOrderId, outbox) {
+    if (!isRecord(queueRow) || String(queueRow.localOrderId || '') !== localOrderId ||
+        String(queueRow.syncOrderId || '') !== String(order.syncOrderId || '')) {
+      throw fail('The local POS order and queue row have different immutable identities.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+    if (String(queueRow.orderSource || '').trim().toUpperCase() !== 'POS' ||
+        !outbox.UUID_RE.test(String(queueRow.syncOrderId || ''))) {
+      throw fail('The existing POS queue row has no safe stable identity.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
+    }
+  }
+  function mergeOrderMirror(envelope, order, localOrderId, outbox) {
+    assertOrderIdentity(order, localOrderId, outbox);
+    if (String(envelope.localOrderId || '') !== localOrderId ||
+        String(envelope.syncOrderId || '') !== String(order.syncOrderId || '')) {
+      throw fail('The POS order update cannot change the outbox order identity.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+    const mirror = stripEnvelopeFields(order);
+    const merged = {
+      ...clone(envelope),
+      ...mirror,
+      outboxSchemaVersion: envelope.outboxSchemaVersion,
+      operations: clone(envelope.operations),
+      lastAcknowledgedSequence: envelope.lastAcknowledgedSequence,
+      lastAcknowledgedOperationId: envelope.lastAcknowledgedOperationId
+    };
+    return outbox.normalizeEnvelope(merged);
+  }
+  function mergeLegacyMirror(queueRow, order, localOrderId, outbox) {
+    assertQueueMatchesOrder(queueRow, order, localOrderId, outbox);
+    return { ...clone(queueRow), ...stripEnvelopeFields(order) };
+  }
+
+  function createOrderOutboxStore(options) {
+    const config = options || {};
+    const db = config.db;
+    const stores = config.stores || {};
+    const outbox = config.outbox;
+    const orderStoreName = String(stores.orders || 'orders');
+    const queueStoreName = String(stores.queue || 'queue');
+    if (!db || typeof db.transaction !== 'function') throw fail('An IndexedDB database handle is required.', 'POS_OUTBOX_STORE_DB_REQUIRED');
+    if (!outbox || typeof outbox.normalizeEnvelope !== 'function' ||
+        typeof outbox.wrapLegacyQueueRow !== 'function' ||
+        typeof outbox.appendOperation !== 'function' ||
+        typeof outbox.updateOperation !== 'function' ||
+        typeof outbox.acknowledgeOperation !== 'function') {
+      throw fail('The pure POS order-outbox contract is required.', 'POS_OUTBOX_STORE_CONTRACT_REQUIRED');
+    }
+
+    // All work inside apply() is synchronous. IndexedDB transactions can become
+    // inactive across an await, so this adapter deliberately uses request event
+    // callbacks and resolves only after transaction.oncomplete.
+    function transact(localOrderId, mode, apply) {
+      const id = String(localOrderId || '').trim();
+      if (!id) return Promise.reject(fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED'));
+      return new Promise((resolve, reject) => {
+        let transaction;
+        let failure = null;
+        let result;
+        let settled = false;
+        const rejectOnce = error => {
+          if (settled) return;
+          settled = true;
+          reject(error || fail('The local POS order/outbox transaction failed.'));
+        };
+        const abort = error => {
+          if (!failure) failure = error || fail('The local POS order/outbox transaction was aborted.');
+          try {
+            if (transaction) transaction.abort();
+            else rejectOnce(failure);
+          } catch (_) {
+            rejectOnce(failure);
+          }
+        };
+        try {
+          transaction = db.transaction([orderStoreName, queueStoreName], mode);
+          transaction.onerror = () => {
+            if (!failure) failure = transaction.error || fail('The local POS order/outbox transaction failed.');
+          };
+          transaction.onabort = () => rejectOnce(failure || transaction.error || fail('The local POS order/outbox transaction was aborted.'));
+          transaction.oncomplete = () => {
+            if (failure) rejectOnce(failure);
+            else if (!settled) { settled = true; resolve(result); }
+          };
+          const orderStore = transaction.objectStore(orderStoreName);
+          const queueStore = transaction.objectStore(queueStoreName);
+          const orderRequest = orderStore.get(id);
+          const queueRequest = queueStore.get(id);
+          let orderReady = false;
+          let queueReady = false;
+          let applied = false;
+          const applyWhenReady = () => {
+            if (!orderReady || !queueReady || applied) return;
+            applied = true;
+            try {
+              result = apply({
+                localOrderId: id,
+                order: orderRequest.result,
+                queue: queueRequest.result,
+                orderStore,
+                queueStore,
+                transaction
+              });
+              if (result && typeof result.then === 'function') {
+                throw fail('IndexedDB adapter callbacks must remain synchronous inside a transaction.', 'POS_OUTBOX_STORE_ASYNC_TRANSACTION_CALLBACK');
+              }
+            } catch (error) {
+              abort(error);
+            }
+          };
+          orderRequest.onsuccess = () => { orderReady = true; applyWhenReady(); };
+          queueRequest.onsuccess = () => { queueReady = true; applyWhenReady(); };
+          orderRequest.onerror = () => abort(orderRequest.error || fail('Could not read the local POS order.'));
+          queueRequest.onerror = () => abort(queueRequest.error || fail('Could not read the local POS queue row.'));
+        } catch (error) {
+          abort(error);
+        }
+      });
+    }
+
+    function convertExistingQueue(queueRow, order, localOrderId) {
+      assertQueueMatchesOrder(queueRow, order, localOrderId, outbox);
+      if (!isVersioned(queueRow, outbox) && isNeedsReview(queueRow, order)) {
+        throw fail('A legacy Needs Review row must be reconciled before it can enter the versioned outbox.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
+      }
+      return outbox.normalizeEnvelope(queueRow);
+    }
+
+    function persistOrderAndQueue(order, queued) {
+      const shouldQueue = queued !== false;
+      const localOrderId = String(order?.localOrderId || '').trim();
+      if (!localOrderId) return Promise.reject(fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED'));
+      return transact(localOrderId, 'readwrite', context => {
+        assertOrderIdentity(order, localOrderId, outbox);
+        const nextOrder = clone(order);
+        let nextQueue = null;
+        if (shouldQueue) {
+          if (context.queue) {
+            assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
+            if (isVersioned(context.queue, outbox)) {
+              nextQueue = mergeOrderMirror(outbox.normalizeEnvelope(context.queue), nextOrder, localOrderId, outbox);
+            } else if (isNeedsReview(context.queue, context.order, nextOrder)) {
+              // Preserve historical review records without converting their
+              // snapshot into a potentially sendable operation.
+              nextQueue = mergeLegacyMirror(context.queue, nextOrder, localOrderId, outbox);
+            } else {
+              const envelope = outbox.normalizeEnvelope(context.queue);
+              nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
+            }
+          } else {
+            if (isNeedsReview(nextOrder)) {
+              nextQueue = clone(nextOrder);
+            } else {
+              const envelope = outbox.wrapLegacyQueueRow(nextOrder);
+              nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
+            }
+          }
+        } else if (context.queue) {
+          if (isNeedsReview(context.queue, context.order, nextOrder)) {
+            throw fail('A Needs Review queue row cannot be deleted or reinterpreted by the outbox adapter.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
+          }
+          // Convert legacy rows before deciding whether a queue entry is safe
+          // to retire. A legacy create/append/payment is still unacknowledged
+          // work even though it has no versioned operations[] field yet.
+          const envelope = outbox.normalizeEnvelope(context.queue);
+          if (envelope.operations.length) {
+            throw fail('A queue row with unacknowledged operations cannot be deleted.', 'POS_OUTBOX_PENDING_OPERATION_DELETE');
+          }
+          // Keep an empty versioned envelope as the per-order sequence
+          // watermark, including for legacy rows that normalize to no pending
+          // command. Later commands must not restart at sequence one.
+          nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
+        }
+        context.orderStore.put(nextOrder);
+        if (shouldQueue || nextQueue) context.queueStore.put(nextQueue);
+        else context.queueStore.delete(localOrderId);
+        return { order: nextOrder, queue: nextQueue };
+      });
+    }
+
+    function ensureEnvelope(localOrderId) {
+      return transact(localOrderId, 'readwrite', context => {
+        if (!context.order) throw fail('The local POS order was not found.', 'POS_OUTBOX_ORDER_NOT_FOUND');
+        if (!context.queue) {
+          throw fail('There is no saved queue row to convert. Orphan recovery must use the separate receipt-confirmation evidence check.', 'POS_OUTBOX_QUEUE_ROW_MISSING');
+        }
+        assertOrderIdentity(context.order, context.localOrderId, outbox);
+        assertQueueMatchesOrder(context.queue, context.order, context.localOrderId, outbox);
+        if (!isVersioned(context.queue, outbox) && isNeedsReview(context.queue, context.order)) {
+          throw fail('A legacy Needs Review row must be reconciled before it can enter the versioned outbox.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
+        }
+        const envelope = outbox.normalizeEnvelope(context.queue);
+        context.queueStore.put(envelope);
+        return envelope;
+      });
+    }
+
+    function appendOperation(localOrderId, nextOrder, operation) {
+      return transact(localOrderId, 'readwrite', context => {
+        if (!context.order) throw fail('The local POS order was not found.', 'POS_OUTBOX_ORDER_NOT_FOUND');
+        assertOrderIdentity(context.order, context.localOrderId, outbox);
+        assertOrderIdentity(nextOrder, context.localOrderId, outbox);
+        if (String(nextOrder.syncOrderId) !== String(context.order.syncOrderId)) {
+          throw fail('An outbox operation cannot change the stable POS order identity.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+        }
+        if (operation?.localOrderId && String(operation.localOrderId) !== context.localOrderId) {
+          throw fail('The new operation belongs to a different local order.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+        }
+        if (operation?.syncOrderId && String(operation.syncOrderId) !== String(context.order.syncOrderId)) {
+          throw fail('The new operation belongs to a different synchronization identity.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+        }
+        if (!context.queue && isNeedsReview(context.order)) {
+          throw fail('A Needs Review order cannot be promoted into a new outbox operation.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
+        }
+        const envelope = context.queue
+          ? convertExistingQueue(context.queue, context.order, context.localOrderId)
+          : outbox.wrapLegacyQueueRow(context.order);
+        const appended = outbox.appendOperation(envelope, operation);
+        const nextQueue = mergeOrderMirror(appended, nextOrder, localOrderId, outbox);
+        context.orderStore.put(clone(nextOrder));
+        context.queueStore.put(nextQueue);
+        return { order: clone(nextOrder), queue: nextQueue, operation: nextQueue.operations[nextQueue.operations.length - 1] };
+      });
+    }
+
+    function updateOperation(localOrderId, operationId, changes, orderChanges) {
+      return transact(localOrderId, 'readwrite', context => {
+        if (!context.order || !context.queue) throw fail('The local POS order/outbox row was not found.', 'POS_OUTBOX_QUEUE_ROW_MISSING');
+        assertOrderIdentity(context.order, context.localOrderId, outbox);
+        const envelope = convertExistingQueue(context.queue, context.order, context.localOrderId);
+        const nextEnvelope = outbox.updateOperation(envelope, operationId, changes);
+        const nextOrder = { ...clone(context.order), ...clone(orderChanges || {}) };
+        const nextQueue = mergeOrderMirror(nextEnvelope, nextOrder, localOrderId, outbox);
+        context.orderStore.put(nextOrder);
+        context.queueStore.put(nextQueue);
+        return { order: nextOrder, queue: nextQueue };
+      });
+    }
+
+    function acknowledgeOperation(localOrderId, acknowledgement, orderChanges) {
+      return transact(localOrderId, 'readwrite', context => {
+        if (!context.order || !context.queue) throw fail('The local POS order/outbox row was not found.', 'POS_OUTBOX_QUEUE_ROW_MISSING');
+        assertOrderIdentity(context.order, context.localOrderId, outbox);
+        const envelope = convertExistingQueue(context.queue, context.order, context.localOrderId);
+        const acknowledged = envelope.operations[0] ? clone(envelope.operations[0]) : null;
+        const nextEnvelope = outbox.acknowledgeOperation(envelope, acknowledgement);
+        const nextOrder = { ...clone(context.order), ...clone(orderChanges || {}) };
+        const nextQueue = mergeOrderMirror(nextEnvelope, nextOrder, localOrderId, outbox);
+        context.orderStore.put(nextOrder);
+        // Deliberately retain an empty envelope; its acknowledgement watermark
+        // is needed when a later local action appends the next operation.
+        context.queueStore.put(nextQueue);
+        return { order: nextOrder, queue: nextQueue, acknowledgedOperation: acknowledged };
+      });
+    }
+
+    function read(localOrderId) {
+      return transact(localOrderId, 'readonly', context => ({
+        order: clone(context.order || null),
+        queue: clone(context.queue || null)
+      }));
+    }
+
+    return Object.freeze({
+      persistOrderAndQueue,
+      ensureEnvelope,
+      appendOperation,
+      updateOperation,
+      acknowledgeOperation,
+      read
+    });
+  }
+
+  return Object.freeze({ createOrderOutboxStore });
+});
