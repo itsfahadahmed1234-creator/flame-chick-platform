@@ -142,7 +142,9 @@ DECLARE
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
   atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
+  atomic_amendment_request uuid:='e3333333-3333-4333-8333-333333333341';
   atomic_order_id uuid;
+  request_mismatch_payload jsonb;
   unique_table_rejected boolean:=false;
   status_request uuid:='e4444444-4444-4444-8444-444444444441';
   atomic_status_request uuid:='e4444444-4444-4444-8444-444444444442';
@@ -444,7 +446,7 @@ BEGIN
   changed:=jsonb_set(changed,'{base_server_revision}',to_jsonb(1),true);
   changed:=jsonb_set(changed,'{full_order_subtotal}',to_jsonb(200),true);
   changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
-  changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
+  changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb(atomic_amendment_request::text),true);
   changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
     'request_id',atomic_payment_request,'amount',200,'payment_method','cash'
   ),true);
@@ -454,6 +456,10 @@ BEGIN
      OR result->>'payment_status'<>'paid'
      OR (result->>'subtotal')::numeric<>200 OR (result->>'total')::numeric<>200
      OR (result->>'paid_amount')::numeric<>200 OR (result->>'balance_due')::numeric<>0
+     OR result->>'amendment_request_id'<>atomic_amendment_request::text
+     OR result->>'request_id'<>atomic_payment_request::text
+     OR (result->>'amount')::numeric<>200 OR result->>'payment_method'<>'cash'
+     OR COALESCE(result->>'payment_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
      OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
      OR (SELECT sum(line_total) FROM public.order_items WHERE order_id=atomic_order_id)<>200
      OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id
@@ -471,6 +477,10 @@ BEGIN
   result:=public.flame_chick_sync_pos_order(changed);
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
      OR result->>'status'<>'completed' OR result->>'payment_status'<>'paid'
+     OR result->>'amendment_request_id'<>atomic_amendment_request::text
+     OR result->>'request_id'<>atomic_payment_request::text
+     OR (result->>'amount')::numeric<>200 OR result->>'payment_method'<>'cash'
+     OR COALESCE(result->>'payment_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
      OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
      OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id)<>1
      OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
@@ -478,6 +488,17 @@ BEGIN
      OR (SELECT count(*) FROM public.order_status_history WHERE order_id=atomic_order_id
           AND action='payment_collection_completed')<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_APPEND_AND_PAY_CROSS_STAFF_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- A different append UUID at the already-used content revision cannot be
+  -- echoed as a false acknowledgement for the previously committed append.
+  request_mismatch_payload:=jsonb_set(changed,'{amendment_request_id}',to_jsonb(gen_random_uuid()::text),true);
+  result:=public.flame_chick_sync_pos_order(request_mismatch_payload);
+  IF result->>'ok'<>'false'
+     OR result#>>'{error,code}'<>'POS_DINE_IN_APPEND_REQUEST_MISMATCH'
+     OR (SELECT count(*) FROM public.order_items WHERE order_id=atomic_order_id)<>2
+     OR (SELECT count(*) FROM public.payments WHERE order_id=atomic_order_id)<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_APPEND_WRONG_REQUEST_ID_NOT_REJECTED: %',result;
   END IF;
 
   -- Rider is not authorized to create/synchronize an order, even if the
@@ -558,7 +579,11 @@ BEGIN
     'amount',150,'payment_method','bank'
   ));
   IF result->>'ok'<>'true' OR result->>'completed'<>'true'
-     OR result->>'order_status'<>'completed' OR result->>'payment_method'<>'bank'
+     OR result->>'order_id'<>delivery_order_id::text OR result->>'request_id'<>req::text
+     OR (result->>'amount')::numeric<>150 OR result->>'payment_method'<>'bank'
+     OR COALESCE(result->>'payment_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+     OR (result->>'paid_amount')::numeric<>150 OR (result->>'balance_due')::numeric<>0
+     OR result->>'order_status'<>'completed' OR result->>'payment_status'<>'paid'
      OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'completed'
      OR (SELECT count(*) FROM public.payments WHERE order_id=delivery_order_id AND payment_method='bank')<>1
      OR NOT EXISTS(SELECT 1 FROM public.order_status_history WHERE order_id=delivery_order_id AND action='payment_collection_completed') THEN
@@ -569,7 +594,12 @@ BEGIN
     'amount',150,'payment_method','bank'
   ));
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
-     OR result->>'completed'<>'true'
+     OR result->>'order_id'<>delivery_order_id::text OR result->>'request_id'<>req::text
+     OR (result->>'amount')::numeric<>150 OR result->>'payment_method'<>'bank'
+     OR COALESCE(result->>'payment_id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+     OR result->>'completed'<>'true' OR result->>'order_status'<>'completed'
+     OR result->>'payment_status'<>'paid'
+     OR (result->>'paid_amount')::numeric<>150 OR (result->>'balance_due')::numeric<>0
      OR (SELECT count(*) FROM public.payments WHERE order_id=delivery_order_id)<>1 THEN
     RAISE EXCEPTION 'POS_DELIVERY_PAYMENT_REPLAY_FAILED: %',result;
   END IF;
