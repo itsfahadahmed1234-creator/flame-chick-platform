@@ -114,14 +114,32 @@ These paths have different meanings. A status/table edit may need a new immutabl
 
 Runtime integration remains blocked until each path has an explicit operation/ack mapping, legacy dual-read behavior, and regression coverage. The dispatcher must continue using the existing sync coordinator and per-order ordering; do not create a second worker.
 
+## December 14 operation/acknowledgement map — completed, runtime still gated
+
+Read the dedicated [operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md) before touching the dispatcher.
+
+The source audit establishes these bindings:
+- Initial Takeaway/Dine-in/Delivery `sync_pos_order` create uses `syncOrderId` as `local_order_id`, with the exact requested `local_revision` and server-generated idempotency key `flame-chick-pos-${local_order_id}`. Takeaway/Dine-in initial payment (when present) remains embedded in this one create operation.
+- Existing Production Dine-in append uses its persisted `requestId` as `amendment_request_id`, with exact base/target revision. The server stores that ID in order status history but the API response currently does not echo it.
+- Dedicated `settle_dinein_payment` does echo request ID, order ID, local order ID/revision, amount/method and payment ID; the POS client validates these exact fields.
+- Append plus local payment is one final append operation with two independent proofs. The generic `sync_pos_order` response currently strips the payment identifiers returned by the database, so it must expose them before the shared outbox acknowledges this combined command.
+- Online Delivery collection is currently an Online Orders modal flow, not a local POS outbox row. Its RPC success response omits order ID and request ID, including idempotent replay; current UI checks fewer fields than a durable acknowledgement requires. Keep Delivery collection out of the new dispatcher until SQL/API response correlation is strengthened and a server-origin order persistence strategy is defined.
+
+Additional blockers:
+- The old dispatcher still deletes queue rows without calling `acknowledgeOperation()`; adapter-only wiring is unsafe.
+- `wrapLegacyQueueRow()` currently wraps a mutable order projection for create, not the exact frozen V3 HTTP request. It is a compatibility scaffold, not a replay-ready immutable request.
+- The existing direct Delivery-create helper has no in-file call sites; do not treat it as the active path.
+- Scheduled-order cancellation semantics and server-linked table transfer have no fully proven command contract. Keep them outside generic operations until explicitly designed.
+- Remote terminal/paid checks and History reconciliation do not prove a specific queued request ID; they must not acknowledge or delete a pending operation.
+
 ## Next exact steps
 1. Re-check the current PR #61 head before editing; the four PR workflows on implementation/test head c8ed7a9 completed successfully.
 2. Preserve the passing 21-test pure outbox suite and 17-test adapter suite in the normal POS Cloudflare regression. The full POS Cloudflare and UX workflow passed on c8ed7a9.
 3. Add a native IndexedDB browser regression in an environment where Chromium can start, covering transaction completion/abort, legacy conversion, exact acknowledgements and refresh persistence. Do not claim it has passed before execution.
-4. With the write-path inventory above, define the immutable operation type and exact acknowledgement mapping for each transition. Do not delete an operation merely because a matching server order exists; require operation-specific response/idempotency evidence.
-5. Make the shared persistPosOrderAndQueue helper envelope-aware and define how queue readers/UI counts exclude empty watermark envelopes. Preserve legacy snapshot dual-read.
-6. Only after the operation mapping and browser/adapter regression coverage are sound, begin Step 3.3 migration one fulfillment at a time. Preserve stable IDs/fingerprints, per-order sequence ordering, independent progress across order IDs, existing server endpoints and exact acknowledgement checks. Do not switch the whole dispatcher at once.
-7. Keep Phase 4 historical catalog/Delivery configuration trust as a separate phase.
+4. The operation-to-acknowledgement map is now recorded in docs/handoffs/2026-12-14-pos-operation-acknowledgement-map.md. Close the append/append+payment/Delivery response-correlation gaps using new forward-only migrations and API/client tests; do not rewrite earlier migrations that may already be applied elsewhere.
+5. Do not wire the storage adapter alone. First define immutable, replay-ready operation payloads from the exact V3 request shapes and create one adapter-backed dispatcher/acknowledgement transaction; preserve legacy dual-read during the transition.
+6. Make queue readers/UI counts exclude empty watermark envelopes, and prove transaction completion/abort plus reload behavior with native-browser IndexedDB tests in an environment where Chromium is available.
+7. After these gates pass, migrate one operation kind at a time. Keep Phase 4 historical catalog/Delivery configuration trust separate.
 ## Business rules and safety boundaries
 - Dine-in add-on Save Table is append-only database sync; never print/re-send KOT or send added items to kitchen again.
 - Dine-in payment-only close is its own idempotent settlement; do not resend the entire order at an already-used revision.
