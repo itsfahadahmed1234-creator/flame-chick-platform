@@ -341,6 +341,8 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
 Deno.test("authenticated POS Dine-in append validates the final cart and can atomically collect full payment", async () => {
   const syncPayloads: Record<string, any>[] = [];
   const readSyncPayloadCount=()=>syncPayloads.length;
+  let mismatchAppendAcknowledgement=false;
+  let mismatchPaymentAcknowledgement=false;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl);
@@ -381,7 +383,14 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
         order_number:"FC-261209-0077",local_order_id:payload.local_order_id,
         local_revision:payload.local_revision,status:"completed",payment_status:"paid",
         fulfillment_type:"dine_in",subtotal:fullTotal,delivery_fee:0,total:fullTotal,
-        paid_amount:fullTotal,balance_due:0,currency_code:"PKR",created_at:databaseNow
+        paid_amount:fullTotal,balance_due:0,currency_code:"PKR",created_at:databaseNow,
+        amendment_request_id:mismatchAppendAcknowledgement
+          ?"ff000000-0000-4000-8000-000000000077":payload.amendment_request_id,
+        payment_id:"ee000000-0000-4000-8000-000000000077",
+        request_id:mismatchPaymentAcknowledgement
+          ?"ff000000-0000-4000-8000-000000000078":payload.payment.request_id,
+        amount:payload.payment.amount,
+        payment_method:payload.payment.payment_method
       });
     }
     return json({message:"Unexpected synthetic request: "+method+" "+pathName},500);
@@ -420,6 +429,10 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     if(appended.status!==201||appended.body.ok!==true||appended.body.local_revision!==2||
        appended.body.status!=="completed"||appended.body.payment_status!=="paid"||
        Number(appended.body.total)!==expectedTotal||Number(appended.body.balance_due)!==0||
+       appended.body.amendment_request_id!==amendmentId||
+       appended.body.request_id!==requestId||Number(appended.body.amount)!==expectedTotal||
+       appended.body.payment_method!=="cash"||
+       appended.body.payment_id!=="ee000000-0000-4000-8000-000000000077"||
        readSyncPayloadCount()!==1){
       throw new Error("Append plus full payment failed: "+JSON.stringify(appended));
     }
@@ -431,7 +444,20 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
        persistedPayload.payment?.amount!==expectedTotal){
       throw new Error("The database RPC did not receive the verified delta, full cart total and atomic payment intent.");
     }
-    console.log("Authenticated POS Dine-in append: full-cart V3 pricing, revision guard metadata and atomic full-balance payment payload passed.");
+    mismatchAppendAcknowledgement=true;
+    const wrongAppendAck=await invokePos(body);
+    if(wrongAppendAck.status!==503||wrongAppendAck.body.error?.code!=="POS_DINE_IN_APPEND_ACK_MISMATCH"){
+      throw new Error("A wrong Dine-in append UUID was accepted as an acknowledgement: "+JSON.stringify(wrongAppendAck));
+    }
+    mismatchAppendAcknowledgement=false;
+
+    mismatchPaymentAcknowledgement=true;
+    const wrongPaymentAck=await invokePos(body);
+    if(wrongPaymentAck.status!==503||wrongPaymentAck.body.error?.code!=="POS_PAYMENT_ACK_MISMATCH"){
+      throw new Error("A wrong payment request UUID was accepted as an acknowledgement: "+JSON.stringify(wrongPaymentAck));
+    }
+
+    console.log("Authenticated POS Dine-in append: final-cart V3 pricing, exact append UUID, exact payment UUID/amount/method/payment ID and mismatch rejection passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
