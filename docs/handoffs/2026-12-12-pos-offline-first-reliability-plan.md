@@ -11,7 +11,7 @@
 - Updated the authenticated Order API to compare database response values against the requested append/payment/Delivery identities and amounts. Updated the Delivery collection UI to require exact full-balance confirmation before closing the modal.
 - Added SQL, Deno route and POS UI regression assertions for exact identities, mismatches and idempotent retries.
 - **PASS** push local-Supabase run `49306753357` (migrations plus Dine-in revision/payment/replay/table-release tests); **PASS** PR runs `49306766219`, `49306766279` and `49306766438`. The disposable Supabase stack excluded log services.
-- The matching PR local-Supabase workflow `49306766284` hit a local port-54322 collision before migrations ran; its failed job was re-run separately. Verify the rerun before marking all PR checks green.
+- The matching PR local-Supabase workflow `49306766284` initially hit a local port-54322 collision before migrations ran; rerun attempt 2 passed. All four required PR workflows passed on tested source/test head `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`.
 - The adapter remains storage-only and is not connected to the dispatcher. Native-browser IndexedDB verification remains outstanding. No Production writes, hosted Supabase changes, merge, deployment or live traffic change.
 - Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion usage.
 
