@@ -12,7 +12,7 @@
 - Step 3.2 adds apps/flame-chick-pos/order-outbox-store.js, a storage-only adapter for the existing orders and queue IndexedDB stores. It preserves legacy fields/IDs, validates order and queue identity, writes projection + outbox in one transaction, protects Needs Review rows and pending operations, and retains an empty acknowledgement watermark.
 - Added apps/flame-chick-pos/tests/order-outbox-store.test.cjs with 17 focused transaction-model tests and included it in apps/flame-chick-pos/package.json test:cloudflare. The pure outbox normalizer was also hardened against malformed versioned envelopes and inconsistent acknowledgement watermarks.
 - The adapter is not loaded by index.html and is not connected to the sync dispatcher. No runtime flow changed; DB version remains 6; no SQL/API/hosted database changes were made.
-- On this head, PR checks 49273239023, 49273238965 and 49273239006 passed. Disposable local-Supabase run 49273239091 was still running at last check; confirm it before claiming all gates green.
+- On this head, PR checks 49273239023, 49273238965 and 49273239006 passed. Disposable local-Supabase run 49273239091 completed successfully; all four PR workflows passed on this head.
 - Node transaction-model adapter tests passed 17/17. Native Chromium IndexedDB verification is still unverified because headless Chromium could not start even on about:blank in this environment.
 - Full detail and exact continuation steps: docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md.
 - No merge, deploy, live traffic change, Production order/payment/table writes or hosted Supabase mutation. Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion use.
@@ -119,7 +119,14 @@ For every order type, the POS must persist local intent before attempting networ
 4. On startup/reconciliation, detect any historical eligible confirmed local order with no queue row and recover it only when its saved state proves that it was committed/confirmed and has a valid identity/payload. Never requeue a draft or already completed/cancelled order.
 5. Add a true IndexedDB transaction test that verifies both stores commit together or neither does; do not rely only on call-order mocks.
 
-### Phase 3 — Common durable order-operation/outbox contract
+#
+### Step 3.2 integration blocker — direct runtime write inventory
+- Read-only source audit of index.html at c8ed7a9 found 11 direct queue mutation statements plus bulk backup restore. They span scheduled order transitions, Dine-in table transfer, terminal/paid cleanup, draft cleanup, payment and history reconciliation, direct Delivery create completion, retry, and backup import.
+- Existing persistPosOrderAndQueue remains an atomic raw-snapshot writer and must become envelope-aware. Queue readers/UI counts must exclude empty watermark envelopes.
+- Each write/delete must be assigned to a safe immutable operation or exact acknowledgement before runtime integration; no mechanical delete/put replacement is safe. See docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md.
+- No runtime integration was started as part of this audit.
+
+## Phase 3 — Common durable order-operation/outbox contract
 **Goal:** Standardize the infrastructure without flattening fulfillment-specific business rules.
 
 - Model local orders as the current UI projection plus an ordered list of immutable operations.
