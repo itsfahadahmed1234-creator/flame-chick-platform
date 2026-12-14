@@ -20,16 +20,23 @@ Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbd
 
 See the [operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md) for the source-backed endpoint/request/response matrix.
 
-The current sources confirm:
-- `create_order` is based on the immutable V3 `sync_pos_order` request; `syncOrderId` is sent as `local_order_id`, and the server builds `flame-chick-pos-${local_order_id}` as its idempotency key.
-- `dinein_append` uses the saved append request UUID and exact base/target revision, but the success response does not echo the append request UUID.
-- `dinein_settle` has a dedicated API/RPC and a strong exact response contract already checked by the POS client.
-- Append-with-payment needs separate proof for the append and payment, but the generic sync API currently strips the payment request/payment identifiers from the RPC response.
-- Delivery collection currently runs from the Online Orders modal, outside the local order queue. Its SQL success/replay payload omits order and request IDs, so it cannot yet provide an operation-correlated outbox acknowledgement.
+The current sources and validated response-correlation migration establish:
+- `create_order` is based on the V3 `sync_pos_order` request; `syncOrderId` is sent as `local_order_id`, and the server builds `flame-chick-pos-${local_order_id}` as its idempotency key.
+- `dinein_append` uses the saved append request UUID and exact base/target revision. The forward patch echoes `amendment_request_id` and, for same-revision replay, checks the UUID against the exact `pos_dine_in_items_added` audit row.
+- `dinein_settle` remains on its dedicated API/RPC with exact response validation.
+- Append-with-payment now returns append and payment correlation fields; the authenticated API verifies the payment request ID, amount, method and payment ID against the prepared command before returning success.
+- Delivery collection remains an Online Orders modal flow outside the local order queue. Its forward-patched SQL response returns order/request IDs on both first success and idempotent replay; the API checks exact order/request/amount/method/payment UUID and financial state, while the UI requires full-balance paid/completed/zero-balance state.
 - The existing direct Delivery-create helper has no in-file call site. Do not treat it as the active shared-outbox route without re-audit.
-- Remote order/history reconciliation cannot consume a pending command without operation-specific identity evidence. Scheduled cancellation and server-linked table-transfer semantics remain unresolved.
+- Remote order/history reconciliation still cannot consume a pending command without operation-specific identity evidence. Scheduled cancellation and server-linked table-transfer semantics remain unresolved.
 
 **Runtime gate:** do not connect the storage adapter to the old dispatcher. The old dispatcher still consumes queue snapshots and deletes rows without updating the operation sequence watermark. In addition, the legacy-to-envelope converter retains an order projection rather than a frozen, replay-ready V3 request. Response correlation, immutable payload design, and adapter/dispatcher migration must be implemented and tested together before any versioned operation is dispatched.
+
+## December 14, 2026 — response-correlation gates closed; runtime gate remains
+
+- Forward-only migration: `supabase/migrations/20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`.
+- Current tested head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`. Push local-Supabase run `49306753357` passed migrations and Dine-in revision/payment/replay/table-release SQL tests with log services excluded. PR checks `49306766219`, `49306766279`, and `49306766438` passed.
+- Matching PR local-Supabase check `49306766284` hit a parallel-run port collision on 54322 before migrations; the failed job has been re-run separately.
+- This closes the response-correlation gaps only. The adapter remains disconnected from the legacy dispatcher; legacy conversion still needs to freeze a full replay-ready V3 request, native-browser IndexedDB tests remain outstanding, and dispatcher/acknowledgement must be migrated as one transactional unit.
 
 ## Objective
 Unify the POS's local durability and operation ordering for Dine-in, Takeaway and Delivery without flattening their distinct business rules or replacing currently working endpoints. Preserve the one-terminal model and all stable identities. This is an incremental adapter/format migration, not a new checkout flow.
