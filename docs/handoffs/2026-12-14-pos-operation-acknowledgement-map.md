@@ -1,0 +1,99 @@
+# Flame Chick POS — operation-to-acknowledgement map
+**Date:** December 14, 2026  
+**Status:** Source audit completed; mapping documented. Runtime integration remains deliberately blocked until response contracts and dispatcher migration are updated.  
+**Source branch:** `fix/pos-dinein-table-amendments-2026-12-09`  
+**PR:** #61 (open, Draft, unmerged)  
+**Audited branch tip:** `2efaac1be2b674b5daf4726387dc682fa2c1f00d` (the POS source files audited here are unchanged from implementation/test head `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda`).
+
+## Purpose and non-negotiable rule
+This document maps the current POS source paths to durable outbox operation kinds, identities, revisions and the server evidence needed before an operation may be acknowledged. It does not authorize a runtime switch by itself.
+
+**Never remove a queued operation because a related order row exists, because the order looks paid/completed, or because a history row has a matching revision.** Consume an operation only after its own request has been accepted (or exact idempotent replay verified), its exact order identity/revision is confirmed, and any attached payment intent is independently proven.
+
+The outbox's `operationId` is a client idempotency identity. It is not automatically interchangeable with the server order ID, local display ID, payment ledger ID, or revision.
+
+## 1. Active operation mapping
+
+| Operation | Current POS intent / request path | Stable operation ID | Revision rule | Exact acknowledgement requirements |
+|---|---|---|---|---|
+| `create_order` | Initial Takeaway, Dine-in or Delivery snapshot through `sync_pos_order` and the V3 sync payload builder | `syncOrderId` (UUID); it is sent as API/RPC `local_order_id` | `targetRevision = localRevision`; no base revision | `ok === true`; response `local_order_id` equals the operation's `syncOrderId`; response `local_revision` equals the exact target; `order_id` is a UUID. Reject a stale-revision result. The request must be the frozen V3 payload for this operation, including the exact order/payment intent. |
+| `dinein_append` | Add-only Save Table for an already server-linked Dine-in check, through `sync_pos_order` with `amendment_mode='append'` | The append's existing `requestId` UUID (sent as `amendment_request_id`) | `baseRevision = baseServerRevision`; `targetRevision = baseServerRevision + 1` | Exact server order UUID; `local_order_id` equals `syncOrderId`; `local_revision` equals the append target; successful response to this frozen append payload; and exact append request-ID correlation. The current response does **not** echo `amendment_request_id`; add an explicit echo before the new dispatcher treats the generic response as a fully correlated operation acknowledgement. |
+| `dinein_settle` | Payment-only close for an existing server-linked Dine-in check, through the dedicated `settle_dinein_payment` action/RPC | The saved `pendingPayment.requestId` UUID | Base and target are both the unchanged `serverLocalRevision`; payment does not bump the order-content revision | Verify `order_id`, `local_order_id`, `local_revision`, `fulfillment_type='dine_in'`, `status='completed'`, `payment_status='paid'`, `total=amount`, `paid_amount=amount`, `balance_due=0`, `request_id`, `amount`, `payment_method`, and UUID `payment_id`. The Order API currently forwards these values, and the POS client already performs these exact checks. |
+| `dinein_append` with attached payment | A pending add-on revision and locally confirmed Dine-in payment are submitted together on the final append; this preserves the existing server contract | The append's `requestId`; the payment retains its separate `pendingPayment.requestId` inside the same operation payload | Append base/target as above; payment does not create another order revision | Require both: exact append identity/revision and exact full-payment acknowledgement (request ID, method, amount, paid status, zero balance, payment ID). Do not consume the append if payment acknowledgement fails. The current generic `sync_pos_order` API response strips the RPC's payment request/payment identifiers; it must expose them (or a separate verifiable payment result) before the shared outbox can mark this combined operation complete. |
+| `delivery_collect` | Cashier collection for a server-origin Delivery order after Rider marks it `Delivered`; current flow is the Online Orders modal, not the local POS order queue | The modal's stable `requestId` UUID | No order-content revision; collection is a financial operation on the server order | Require exact server `order_id`, echoed `request_id`, exact requested `amount`, normalized `payment_method`, UUID `payment_id`, `completed=true`, `paid_amount` equal to the requested full balance, and `balance_due=0`. **Current blocker:** `flame_chick_collect_order_payment` omits both `order_id` and `request_id` from its success JSON (including idempotent replay), and the current UI checks only success/payment ID/completed/zero balance. Do not use that response to acknowledge a durable outbox operation until the SQL/API response is strengthened and the client checks every field. |
+
+### Initial create and payment rules
+- An initial Takeaway or Dine-in receipt may include a confirmed payment intent in the initial create request. That is one `create_order` operation with its payment embedded; it is not a later `dinein_settle`.
+- An initial Dine-in order that accumulated offline additions while its first create was unresolved must first recover/submit its original `initialDineInSyncSnapshot`. Only after that exact create acknowledgement may the later additions be emitted as `dinein_append`. Do not replace the original create payload with the current cart or create a second order.
+- Delivery must not contain a POS-side pending collection payment at initial create. The Rider marks Delivered; an authorized Cashier/Manager/Admin/Owner then collects the Delivery balance.
+- The V3 `sync_pos_order` route constructs the server-side idempotency key as `flame-chick-pos-${local_order_id}`; for this path, `local_order_id` is the stable `syncOrderId` UUID, not the POS display/local record key. Preserve both identities distinctly.
+- `sync-v3.js` currently checks the create response's `ok`, exact `local_order_id`, exact `local_revision`, and UUID `order_id`. This is the only generic create response contract currently accepted by the POS client; do not weaken it.
+- `flameChickCreatePosDeliveryOrder()` builds a separate `action:'create'` request with `idempotency_key='flame-chick-pos-'+localOrderId`. The source audit found only the function definition and no in-file call site in `index.html`. Treat it as an unreferenced/legacy path, not the active shared-outbox Delivery route. Re-audit before reviving it; its current success check only requires `result.order.id`.
+
+## 2. What is local projection editing, not a new server operation
+These paths currently mutate the same queued order snapshot before its initial create; they do not have separate server command endpoints or immutable request IDs:
+- Scheduled Dine-in state transitions in `checkScheduledOrders`, `assignScheduledTable`, and `sendScheduledToKitchenNow`.
+- Assigning a table to a scheduled, not-yet-created check.
+- Draft editing and draft abandonment: drafts are not committed order operations and must never be promoted to the outbox merely because an order row exists.
+- A pre-create Dine-in table change can rebase the original snapshot only while its create outcome is still safely known. Once a create might have reached Production, do not silently replace the immutable create payload; use exact lookup/recovery or Manager review.
+- A scheduled-order cancellation currently changes the local order status to `Cancelled` and writes both order and queue rows. Its intended server semantics are not sufficiently proven by this audit. Do not silently classify it as draft deletion, create cancellation, or `status_command`; resolve the expected business outcome and endpoint before migration.
+
+### Existing Production Dine-in table transfer
+`transferActiveDineCheckToTable()` can rebase an unlinked initial snapshot, but the audited API has no dedicated server-linked table-transfer operation. A server-linked table move must not be turned into an ordinary create or a generic status command. Keep this path out of the new outbox until an explicit API/database contract, authorization and acknowledgement are designed and tested.
+
+## 3. Separate status and dispatch queues
+- IndexedDB `statusQueue`, `compactStatusQueue()`, `pendingOrderStatus`, `statusIntentVersions` and `statusWriteChains` belong to the Online Orders status/inbox workflow. They are separate from the POS order queue. Do not fold them into `status_command` in this migration.
+- Delivery rider assignment and return confirmation use the Delivery API and delivery-task identity. They are not POS order-content operations. Rider delivery status does not collect payment.
+- Any future status-command outbox needs its own source audit, command ID, allowed transitions, actor rules, endpoint and exact acknowledgement response.
+
+## 4. Queue deletion and reconciliation paths that are NOT acknowledgements
+The following current paths cannot consume a new outbox operation without stronger request-specific evidence:
+1. `openOrStartTable()` can see an exact remote Dine-in order marked paid/terminal and delete the local queue row. A remote order/payment state is not proof that a specific pending append/payment request was accepted.
+2. `reconcileAlreadyPaidPosOrder()` compares order identity, status, totals and method, but the History result used there does not expose the saved `pendingPayment.requestId`. It cannot acknowledge a particular payment intent.
+3. `reconcileLocalHistoryOrders()` matches POS sync identity and revision, not the specific create/append/payment operation ID. A matching server row/revision does not prove which queued command was consumed.
+4. Draft cleanup is safe only when the row is still an editable uncommitted draft and no committed outbox operation exists. Never let draft code remove an operation envelope.
+5. Bulk `importBackup()` must preserve and validate both the order projection and the entire versioned queue envelope (including operations and acknowledgement watermark). Do not truncate the queue to its legacy mirror fields or partially replace one store.
+
+A server history/status lookup can inform a review decision; unless it returns and proves the operation-specific idempotency key, it is not permission to acknowledge or delete an outbox command.
+
+## 5. Outbox envelope and dispatcher integration gate
+The Step 3.2 adapter is storage-only and must remain unwired until the dispatcher is migrated in a compatible, tested unit:
+- The current `persistPosOrderAndQueue()` writes the raw order projection into `queue`, overwriting a versioned envelope if used unchanged.
+- The current dispatcher reads queue-row existence as eligibility and deletes the queue row on completion. It does not call `acknowledgeOperation()` or advance the acknowledgement watermark.
+- Wiring the adapter alone is unsafe: pending operations would either be rejected when the old code requests `queued=false`, or be lost if a legacy delete were allowed. The old dispatcher could also misinterpret an empty watermark row as pending work.
+- `wrapLegacyQueueRow()` currently creates a compatibility operation from the legacy order/append/payment data. For a create it stores an order projection (`payload:{order}`), not the fully built, frozen V3 HTTP request. Treat it as a legacy conversion scaffold, not as proof that a network-ready immutable request has been captured. Before dispatch, freeze the exact route/version and canonical payload required for deterministic replay.
+- The next runtime change must atomically preserve/update the compatibility mirror and envelope, dispatch only the next pending operation for each local order, record attempt/retry metadata without changing the immutable payload/fingerprint, and acknowledge only after operation-specific validation. Acknowledgement and order projection update must commit in the same IndexedDB transaction.
+- Keep per-order sequence order. Different orders may progress independently. Empty envelopes with a non-zero acknowledged watermark are not pending and must be excluded from UI counts, retries and dispatcher candidates.
+- Keep strict Needs Review behavior: do not auto-convert/dispatch or delete historical review rows.
+- Migrate one flow at a time only after native-browser IndexedDB transaction/refresh tests run in an environment where Chromium is available.
+
+## 6. Source files examined
+- `apps/flame-chick-pos/index.html`
+- `apps/flame-chick-pos/order-outbox.js`
+- `apps/flame-chick-pos/order-outbox-store.js`
+- `apps/flame-chick-pos/sync-v3.js`
+- `apps/flame-chick-pos/dinein-offline-queue.js`
+- `apps/flame-chick-pos/payment-collection.js`
+- `supabase/functions/flame-chick-order-api/index.ts`
+- `supabase/migrations/20261124082809_flame_chick_unified_pos_order_sync_v1.sql`
+- `supabase/migrations/20261124033426_flame_chick_payment_collection_v1.sql`
+- `supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql`
+- `supabase/migrations/20261212100000_flame_chick_pos_dinein_payment_v1.sql`
+
+## 7. Next safe implementation sequence
+1. Add response correlation for Dine-in append (`amendment_request_id`) and append-with-payment (request/payment identifiers) using a new forward migration/API response contract rather than rewriting an older migration that may already have been applied elsewhere.
+2. Extend Delivery collection SQL/API response to echo exact `order_id` and `request_id` on both first success and idempotent replay; strengthen the client validator. Keep the Delivered-only and full-balance rules.
+3. Define immutable operation payload schemas for the active `sync_pos_order` create/append/append+payment routes. Freeze the V3 request shape, not a mutable order projection.
+4. Add native-browser IndexedDB tests and a dual-read/compatibility test matrix.
+5. Migrate `persistPosOrderAndQueue`, the dispatcher, acknowledgement transaction, queue readers and UI counts together for a single operation kind. Do not connect the adapter to the old dispatcher alone.
+6. Bring Delivery collection into the shared outbox only after defining how server-origin Online Orders are durably represented without inventing a local order record.
+7. Separately resolve scheduled-order cancellation and server-linked table-transfer semantics before mapping them to commands.
+
+## 8. User constraints — mandatory in every handoff
+- **NEVER access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion. Zero usage.**
+- No Production test orders, payment/table writes or hosted Supabase changes.
+- No merge, deployment, Worker promotion or live traffic changes without separate explicit user approval.
+- No changes to `main`, release branches, Website, Admin or Rider.
+- No Vercel, paid upgrades, new/staging Supabase project, rebuilds or multi-device leases.
+- Staff offline access remains explicitly deferred.
+- Preserve append-only Dine-in add-ons, dedicated Dine-in payment-only settlement, Rider-delivered-then-Cashier-collected Delivery payments, server-side V3 pricing/role checks, stable IDs/fingerprints and single-terminal behavior.
