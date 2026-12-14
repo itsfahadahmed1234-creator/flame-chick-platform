@@ -126,22 +126,27 @@ These paths have different meanings. A status/table edit may need a new immutabl
 
 Runtime integration remains blocked until each path has an explicit operation/ack mapping, legacy dual-read behavior, and regression coverage. The dispatcher must continue using the existing sync coordinator and per-order ordering; do not create a second worker.
 
-## December 14 operation/acknowledgement map — completed, runtime still gated
+## December 14 operation/acknowledgement map — response contract fixes validated; runtime still gated
 
 Read the dedicated [operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md) before touching the dispatcher.
 
-The source audit establishes these bindings:
-- Initial Takeaway/Dine-in/Delivery `sync_pos_order` create uses `syncOrderId` as `local_order_id`, with the exact requested `local_revision` and server-generated idempotency key `flame-chick-pos-${local_order_id}`. Takeaway/Dine-in initial payment (when present) remains embedded in this one create operation.
-- Existing Production Dine-in append uses its persisted `requestId` as `amendment_request_id`, with exact base/target revision. The server stores that ID in order status history but the API response currently does not echo it.
-- Dedicated `settle_dinein_payment` does echo request ID, order ID, local order ID/revision, amount/method and payment ID; the POS client validates these exact fields.
-- Append plus local payment is one final append operation with two independent proofs. The generic `sync_pos_order` response currently strips the payment identifiers returned by the database, so it must expose them before the shared outbox acknowledges this combined command.
-- Online Delivery collection is currently an Online Orders modal flow, not a local POS outbox row. Its RPC success response omits order ID and request ID, including idempotent replay; current UI checks fewer fields than a durable acknowledgement requires. Keep Delivery collection out of the new dispatcher until SQL/API response correlation is strengthened and a server-origin order persistence strategy is defined.
+The request identity and acknowledgement rules are now implemented in the forward-only migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql` and the Order API/client:
+- Initial Takeaway/Dine-in/Delivery `sync_pos_order` create uses `syncOrderId` as `local_order_id`, with the exact requested `local_revision` and server idempotency key `flame-chick-pos-${local_order_id}`. Takeaway/Dine-in initial payment remains embedded in this one create operation.
+- Dine-in append uses persisted `requestId` as `amendment_request_id`; success returns it, and same-revision replay verifies it against the exact order/revision audit history row. Wrong UUID reuse is rejected.
+- Dedicated `settle_dinein_payment` retains its separate exact payment acknowledgement.
+- Append-plus-payment now returns append and payment correlation fields; the Order API compares request ID, amount, method and payment UUID against the prepared command before returning success.
+- Delivery collection SQL now returns canonical order/request IDs on first success and idempotent replay. The API and POS modal validate exact request identity, amount, method, payment UUID and financial state. Delivery collection remains an Online Orders modal flow, not a local POS outbox row.
 
-Additional blockers:
+Validated source/test head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`.
+- PASS — push local-Supabase run `49306753357`: full migration history applied and Dine-in revision/payment/idempotent replay/table-release tests passed; log services excluded and temporary stack stopped.
+- PASS — PR runs `49306766219`, `49306766279`, `49306766438`.
+- The matching PR local-Supabase run `49306766284` initially hit a port-54322 collision due to a parallel runner; it was rerun after the push job ended. Check the latest rerun state if PR required checks are being considered.
+
+Remaining integration blockers:
 - The old dispatcher still deletes queue rows without calling `acknowledgeOperation()`; adapter-only wiring is unsafe.
-- `wrapLegacyQueueRow()` currently wraps a mutable order projection for create, not the exact frozen V3 HTTP request. It is a compatibility scaffold, not a replay-ready immutable request.
+- `wrapLegacyQueueRow()` still wraps a mutable order projection for create, not the exact frozen V3 HTTP request.
 - The existing direct Delivery-create helper has no in-file call sites; do not treat it as the active path.
-- Scheduled-order cancellation semantics and server-linked table transfer have no fully proven command contract. Keep them outside generic operations until explicitly designed.
+- Scheduled-order cancellation and server-linked table transfer remain unresolved command semantics.
 - Remote terminal/paid checks and History reconciliation do not prove a specific queued request ID; they must not acknowledge or delete a pending operation.
 
 ## Next exact steps
