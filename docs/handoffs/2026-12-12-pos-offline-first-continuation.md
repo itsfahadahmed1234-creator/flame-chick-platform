@@ -137,11 +137,11 @@ All checks completed successfully. No workflow ran against hosted Supabase. No S
 - Next: Step 3.2 transactional IndexedDB adapter, preserving all old queue fields and IDs. Do not integrate the dispatcher until adapter/restart/replay tests pass.
 
 ## Next tasks
-1. Confirm CI on the current implementation/test head, especially run 49273239091.
-2. Add/run native IndexedDB browser tests when a working browser environment is available; current Node transaction-model tests are not a substitute for that acceptance.
-3. Audit every direct orders/queue put/delete path in apps/flame-chick-pos/index.html and decide which belong behind the adapter.
-4. Continue Phase 3 incrementally: integrate the adapter and migrate one fulfillment type at a time only after compatibility and recovery tests pass. Preserve legacy reads, stable request IDs, retry identity, Dine-in append/payment rules and the existing Delivery lifecycle.
-5. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server-authoritative pricing or role checks.
-6. Keep staff offline access deferred. No merge/deploy/promote/Production writes without separate explicit approval.
-
+1. Re-check PR #61 head before editing. All four PR workflows on implementation/test head c8ed7a9 completed successfully (49273239023, 49273238965, 49273239006, 49273239091).
+2. Add/run native IndexedDB browser tests when a working browser environment is available; Node transaction-model tests and passing CI do not replace this browser acceptance.
+3. Use the completed direct-write inventory to define immutable operation types and exact acknowledgement mappings for scheduled transitions, table assignment/move, retry, payment/create completion, reconciliation and draft cleanup. Do not mechanically replace queue deletes or treat mere server-row presence as an acknowledgement.
+4. Make persistPosOrderAndQueue envelope-aware and update queue readers/UI counts so empty sequence-watermark envelopes are not treated as pending work.
+5. Continue Phase 3 incrementally, migrating one fulfillment path at a time after adapter/browser/recovery tests pass. Preserve legacy reads, stable request IDs, retry identity, Dine-in append/payment rules and the existing Delivery lifecycle.
+6. Plan Phase 4 trusted historical catalog publication and Delivery configuration/fee snapshots without weakening server-authoritative pricing or role checks.
+7. Keep staff offline access deferred. No merge/deploy/promote/Production writes without separate explicit approval.
 **Absolute reminder: zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion access.**
