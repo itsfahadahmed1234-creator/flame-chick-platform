@@ -115,14 +115,13 @@ These paths have different meanings. A status/table edit may need a new immutabl
 Runtime integration remains blocked until each path has an explicit operation/ack mapping, legacy dual-read behavior, and regression coverage. The dispatcher must continue using the existing sync coordinator and per-order ordering; do not create a second worker.
 
 ## Next exact steps
-1. Check PR #61 head and complete CI status; confirm run 49273239091.
-2. Run/retain the pure outbox 21-test suite and adapter 17-test suite on the current final code head; rely on PR CI for the full POS suite.
+1. Re-check the current PR #61 head before editing; the four PR workflows on implementation/test head c8ed7a9 completed successfully.
+2. Preserve the passing 21-test pure outbox suite and 17-test adapter suite in the normal POS Cloudflare regression. The full POS Cloudflare and UX workflow passed on c8ed7a9.
 3. Add a native IndexedDB browser regression in an environment where Chromium can start, covering transaction completion/abort, legacy conversion, exact acknowledgements and refresh persistence. Do not claim it has passed before execution.
-4. Continue auditing every direct put(STORES.queue,...), queue delete and order/queue update path in index.html. Before runtime integration, route relevant local operations through the adapter without losing old queue mirror fields, Dine-in append/payment semantics or history/retry metadata.
-5. Only after adapter tests and complete write-path inventory are sound, plan Step 3.3 migration one fulfillment at a time. Do not switch the whole dispatcher at once.
-6. The first migration must keep legacy dual-read, stable IDs/fingerprints, per-order sequence ordering, independent progress across different order IDs, server endpoints and exact acknowledgement checks.
+4. With the write-path inventory above, define the immutable operation type and exact acknowledgement mapping for each transition. Do not delete an operation merely because a matching server order exists; require operation-specific response/idempotency evidence.
+5. Make the shared persistPosOrderAndQueue helper envelope-aware and define how queue readers/UI counts exclude empty watermark envelopes. Preserve legacy snapshot dual-read.
+6. Only after the operation mapping and browser/adapter regression coverage are sound, begin Step 3.3 migration one fulfillment at a time. Preserve stable IDs/fingerprints, per-order sequence ordering, independent progress across order IDs, existing server endpoints and exact acknowledgement checks. Do not switch the whole dispatcher at once.
 7. Keep Phase 4 historical catalog/Delivery configuration trust as a separate phase.
-
 ## Business rules and safety boundaries
 - Dine-in add-on Save Table is append-only database sync; never print/re-send KOT or send added items to kitchen again.
 - Dine-in payment-only close is its own idempotent settlement; do not resend the entire order at an already-used revision.
