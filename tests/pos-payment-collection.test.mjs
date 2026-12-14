@@ -73,7 +73,7 @@ test('a retry reuses the immutable payment ID and rejects changed amount or meth
 
 test('Delivery collection UI requires the exact server payment acknowledgement before closing',()=>{
   const start=posHtml.indexOf('async function submitOrderPaymentCollection');
-  const end=posHtml.indexOf('\\nasync function confirmDeliveryReturn',start);
+  const end=posHtml.indexOf('\nasync function confirmDeliveryReturn',start);
   assert.ok(start>=0&&end>start,'Could not locate the Delivery collection handler.');
   const handler=posHtml.slice(start,end);
   for(const marker of [
