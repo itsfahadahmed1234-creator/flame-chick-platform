@@ -3,6 +3,18 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
+## Latest progress update — December 14, 2026 (response-correlation fixes implemented)
+
+**Tested source/test head:** `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2` on Draft PR #61.
+
+- Added forward-only migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`. It binds a Dine-in append replay to the UUID stored in the exact order/revision history row, returns append correlation and attached payment identifiers, and returns Delivery payment order/request IDs on both initial success and idempotent replay.
+- Updated the authenticated Order API to compare database response values against the requested append/payment/Delivery identities and amounts. Updated the Delivery collection UI to require exact full-balance confirmation before closing the modal.
+- Added SQL, Deno route and POS UI regression assertions for exact identities, mismatches and idempotent retries.
+- **PASS** push local-Supabase run `49306753357` (migrations plus Dine-in revision/payment/replay/table-release tests); **PASS** PR runs `49306766219`, `49306766279` and `49306766438`. The disposable Supabase stack excluded log services.
+- The matching PR local-Supabase workflow `49306766284` hit a local port-54322 collision before migrations ran; its failed job was re-run separately. Verify the rerun before marking all PR checks green.
+- The adapter remains storage-only and is not connected to the dispatcher. Native-browser IndexedDB verification remains outstanding. No Production writes, hosted Supabase changes, merge, deployment or live traffic change.
+- Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion usage.
+
 ## Latest progress update — December 14, 2026 (Phase 3 Step 3.2 adapter added)
 
 **Implementation/test head:** c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda on the existing Draft PR #61 branch.
