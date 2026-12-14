@@ -856,6 +856,7 @@ Deno.test("authenticated Delivery payment collection requires exact order and pa
   const requestId="cc300000-0000-4000-8000-000000000001";
   const paymentId="dd300000-0000-4000-8000-000000000001";
   const rpcPayloads:Record<string,any>[]=[];
+  const rpcPayloadCount=()=>rpcPayloads.length;
   let responseMode="exact";
   globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
     const url=new URL(input instanceof Request?input.url:String(input));
@@ -913,7 +914,7 @@ Deno.test("authenticated Delivery payment collection requires exact order and pa
        settled.body.payment_id!==paymentId||Number(settled.body.amount)!==50||
        settled.body.payment_method!=="bank"||settled.body.completed!==true||
        settled.body.order_status!=="completed"||settled.body.payment_status!=="paid"||
-       Number(settled.body.balance_due)!==0||rpcPayloads.length!==1){
+       Number(settled.body.balance_due)!==0||rpcPayloadCount()!==1){
       throw new Error("Delivery payment did not return its exact database acknowledgement: "+JSON.stringify(settled));
     }
     const trusted=rpcPayloads[0];
@@ -925,18 +926,18 @@ Deno.test("authenticated Delivery payment collection requires exact order and pa
     const replay=await invoke(body);
     if(replay.status!==200||replay.body.already_processed!==true||
        replay.body.order_id!==orderId||replay.body.request_id!==requestId||
-       replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+       replay.body.payment_id!==paymentId||rpcPayloadCount()!==2){
       throw new Error("Delivery payment exact retry did not preserve the original request identity: "+JSON.stringify(replay));
     }
 
     const invalid=await invoke({...body,order_id:"not-a-uuid"});
-    if(invalid.status!==400||invalid.body.error?.code!=="PAYMENT_ORDER_ID_REQUIRED"||rpcPayloads.length!==2){
+    if(invalid.status!==400||invalid.body.error?.code!=="PAYMENT_ORDER_ID_REQUIRED"||rpcPayloadCount()!==2){
       throw new Error("An invalid Delivery server order ID reached the payment RPC.");
     }
 
     responseMode="wrong-request";
     const mismatch=await invoke(body);
-    if(mismatch.status!==503||mismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"||rpcPayloads.length!==3){
+    if(mismatch.status!==503||mismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"||rpcPayloadCount()!==3){
       throw new Error("A wrong Delivery payment request UUID was accepted as an acknowledgement: "+JSON.stringify(mismatch));
     }
 
