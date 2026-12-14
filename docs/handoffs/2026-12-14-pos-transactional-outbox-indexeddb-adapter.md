@@ -1,6 +1,6 @@
 # Flame Chick POS — Phase 3 Step 3.2 transactional outbox adapter handoff
 **Date:** December 14, 2026  
-**Status:** Adapter and regression suite added to the existing isolated PR branch. Runtime integration has not started.  
+**Status:** Adapter and regression suite added; response-correlation SQL/API/client fixes implemented and validated. Runtime integration has not started.  
 **Read this after the current continuation handoff when resuming this work.**
 
 ## Repository / branch / PR
@@ -9,7 +9,7 @@
 - PR: [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61) — open, Draft, unmerged.
 - Base: release/pos-rider-delivery-optimization-2026-11-28
 - Implementation/test head for this adapter: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda.
-- The branch head can advance when documentation is refreshed. Re-check PR head and file SHAs before editing.
+- Latest source/test head for response correlation: aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2. Re-check PR head and file SHAs before editing.
 - No new branch, project, Supabase project, or application was created.
 
 ## User direction / scope
@@ -90,6 +90,18 @@ PR workflow checks:
 
 All four PR workflows completed successfully on implementation/test head c8ed7a9.
 
+## December 14 response-correlation fixes — implemented and validated
+
+Forward-only migration: `supabase/migrations/20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`.
+
+- Dine-in append same-revision replay now verifies that the submitted `amendment_request_id` matches the `pos_dine_in_items_added` history row for the same order, target revision and base revision. Wrong request UUID returns `POS_DINE_IN_APPEND_REQUEST_MISMATCH`; the Order API maps it as a conflict.
+- Successful `sync_pos_order` responses now include `amendment_request_id` for append and the payment `request_id`, `amount`, `payment_method` and `payment_id` when an attached payment was processed. The Order API validates each returned value against the prepared request before acknowledging it to the client.
+- Delivery collection SQL now includes canonical `order_id` and `request_id` on first success and idempotent replay. The Order API validates exact request identity, amount, method, payment UUID and the resulting full/partial financial state. The POS full-balance modal verifies exact order/request/amount/method/payment identity plus completed/paid/zero-balance status.
+- SQL integration coverage now asserts append and attached-payment correlation, rejects a different append UUID at a used revision without duplicate lines/payments, and asserts Delivery first-success/replay fields. Deno route tests cover exact success/replay and response mismatches; a POS UI source regression asserts the full-balance acknowledgement checks.
+- **Current-head validation:** push local-Supabase workflow `49306753357` passed: full migration history applied, Dine-in revision/payment/idempotent-replay/table-release tests passed, temporary stack stopped. Three PR checks on the same head passed: `49306766219` Offline History/Order API, `49306766279` POS Session/Dine-in Promotion, and `49306766438` Arrival/Inbox Layout.
+- The matching PR local-Supabase workflow `49306766284` initially failed before migration because a parallel workflow already occupied local port `54322`; it is an infrastructure port collision, not a SQL assertion failure. Its failed job has been re-run after the overlapping push run ended; verify the rerun result before marking the PR check green.
+- No hosted Supabase changes, Production writes, Worker deployment or traffic change occurred. Local validation ran with Supabase log services excluded.
+
 ## Critical current state — runtime unchanged
 - order-outbox.js and order-outbox-store.js are not loaded by index.html.
 - The shared dispatcher does not yet consume operations[].
@@ -133,13 +145,12 @@ Additional blockers:
 - Remote terminal/paid checks and History reconciliation do not prove a specific queued request ID; they must not acknowledge or delete a pending operation.
 
 ## Next exact steps
-1. Re-check the current PR #61 head before editing; the four PR workflows on implementation/test head c8ed7a9 completed successfully.
-2. Preserve the passing 21-test pure outbox suite and 17-test adapter suite in the normal POS Cloudflare regression. The full POS Cloudflare and UX workflow passed on c8ed7a9.
-3. Add a native IndexedDB browser regression in an environment where Chromium can start, covering transaction completion/abort, legacy conversion, exact acknowledgements and refresh persistence. Do not claim it has passed before execution.
-4. The operation-to-acknowledgement map is now recorded in docs/handoffs/2026-12-14-pos-operation-acknowledgement-map.md. Close the append/append+payment/Delivery response-correlation gaps using new forward-only migrations and API/client tests; do not rewrite earlier migrations that may already be applied elsewhere.
-5. Do not wire the storage adapter alone. First define immutable, replay-ready operation payloads from the exact V3 request shapes and create one adapter-backed dispatcher/acknowledgement transaction; preserve legacy dual-read during the transition.
-6. Make queue readers/UI counts exclude empty watermark envelopes, and prove transaction completion/abort plus reload behavior with native-browser IndexedDB tests in an environment where Chromium is available.
-7. After these gates pass, migrate one operation kind at a time. Keep Phase 4 historical catalog/Delivery configuration trust separate.
+1. Re-check PR #61 and the rerun of the infrastructure-blocked PR local-Supabase job; current-head push local-Supabase, POS History/Order API, POS Promotion and Arrival/Layout checks passed.
+2. Keep the native-browser IndexedDB transaction/reload regression as an open acceptance gate; headless Chromium previously could not start even on `about:blank`.
+3. Freeze the exact V3 route and canonical request payload for initial create, append, and append-with-payment; do not persist a mutable order projection as the immutable network request.
+4. Do not wire the adapter alone. Migrate the persistence helper, dispatcher, atomic acknowledgement/order projection transaction, queue readers and pending UI counts together for one operation kind; preserve legacy dual-read.
+5. Resolve the separate scheduled-cancellation and server-linked table-transfer semantics before adding commands. Keep Delivery collection outside the local-order dispatcher until server-origin Online Order durability is designed.
+6. After these gates pass, migrate one operation kind at a time. Keep Phase 4 historical catalog/Delivery configuration trust separate.
 ## Business rules and safety boundaries
 - Dine-in add-on Save Table is append-only database sync; never print/re-send KOT or send added items to kitchen again.
 - Dine-in payment-only close is its own idempotent settlement; do not resend the entire order at an already-used revision.
