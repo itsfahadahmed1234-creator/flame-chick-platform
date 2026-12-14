@@ -848,3 +848,123 @@ Deno.test("authenticated Dine-in payment-only settlement derives trusted staff s
     globalThis.fetch=originalFetch;
   }
 });
+
+
+Deno.test("authenticated Delivery payment collection requires exact order and payment request acknowledgements", async () => {
+  const cashierId="aa300000-0000-4000-8000-000000000001";
+  const orderId="bb300000-0000-4000-8000-000000000001";
+  const requestId="cc300000-0000-4000-8000-000000000001";
+  const paymentId="dd300000-0000-4000-8000-000000000001";
+  const rpcPayloads:Record<string,any>[]=[];
+  let responseMode="exact";
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathName=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathName.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      return authorization==="Bearer delivery-payment-cashier-token"
+        ?json({id:cashierId})
+        :json({message:"Unauthorized"},401);
+    }
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathName.endsWith("/rpc/flame_chick_collect_order_payment")&&method==="POST"){
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      rpcPayloads.push(payload);
+      return json({
+        ok:true,already_processed:rpcPayloads.length>1,
+        order_id:responseMode==="wrong-order"?"bb300000-0000-4000-8000-000000000099":orderId,
+        request_id:responseMode==="wrong-request"?"cc300000-0000-4000-8000-000000000099":requestId,
+        payment_id:responseMode==="missing-payment-id"?null:paymentId,
+        amount:responseMode==="wrong-amount"?49:50,
+        payment_method:responseMode==="wrong-method"?"cash":"bank",
+        order_status:"completed",payment_status:"paid",
+        paid_amount:150,balance_due:0,payment_method_summary:"mixed",
+        completed:true
+      });
+    }
+    return json({message:"Unexpected Delivery payment test request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+
+  async function invoke(body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",
+      headers:{...headers,authorization:"Bearer delivery-payment-cashier-token"},
+      body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const body={
+      action:"collect_payment",order_id:orderId,request_id:requestId,
+      amount:50,payment_method:"bank",actor_user_id:"aa300000-0000-4000-8000-000000000099"
+    };
+    const settled=await invoke(body);
+    if(settled.status!==200||settled.body.ok!==true||
+       settled.body.order_id!==orderId||settled.body.request_id!==requestId||
+       settled.body.payment_id!==paymentId||Number(settled.body.amount)!==50||
+       settled.body.payment_method!=="bank"||settled.body.completed!==true||
+       settled.body.order_status!=="completed"||settled.body.payment_status!=="paid"||
+       Number(settled.body.balance_due)!==0||rpcPayloads.length!==1){
+      throw new Error("Delivery payment did not return its exact database acknowledgement: "+JSON.stringify(settled));
+    }
+    const trusted=rpcPayloads[0];
+    if(trusted.order_id!==orderId||trusted.request_id!==requestId||
+       trusted.actor_user_id!==cashierId||trusted.amount!==50||trusted.payment_method!=="bank"){
+      throw new Error("Delivery payment API trusted client identity or changed payment request data.");
+    }
+
+    const replay=await invoke(body);
+    if(replay.status!==200||replay.body.already_processed!==true||
+       replay.body.order_id!==orderId||replay.body.request_id!==requestId||
+       replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+      throw new Error("Delivery payment exact retry did not preserve the original request identity: "+JSON.stringify(replay));
+    }
+
+    const invalid=await invoke({...body,order_id:"not-a-uuid"});
+    if(invalid.status!==400||invalid.body.error?.code!=="PAYMENT_ORDER_ID_REQUIRED"||rpcPayloads.length!==2){
+      throw new Error("An invalid Delivery server order ID reached the payment RPC.");
+    }
+
+    responseMode="wrong-request";
+    const mismatch=await invoke(body);
+    if(mismatch.status!==503||mismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"||rpcPayloads.length!==3){
+      throw new Error("A wrong Delivery payment request UUID was accepted as an acknowledgement: "+JSON.stringify(mismatch));
+    }
+
+    responseMode="wrong-order";
+    const orderMismatch=await invoke(body);
+    if(orderMismatch.status!==503||orderMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A payment for another server order was accepted as an acknowledgement.");
+    }
+
+    responseMode="wrong-amount";
+    const amountMismatch=await invoke(body);
+    if(amountMismatch.status!==503||amountMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A changed Delivery payment amount was accepted as an acknowledgement.");
+    }
+
+    responseMode="wrong-method";
+    const methodMismatch=await invoke(body);
+    if(methodMismatch.status!==503||methodMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A changed Delivery payment method was accepted as an acknowledgement.");
+    }
+
+    responseMode="missing-payment-id";
+    const missingPaymentId=await invoke(body);
+    if(missingPaymentId.status!==503||missingPaymentId.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A Delivery collection without a payment ledger ID was acknowledged.");
+    }
+    console.log("Authenticated Delivery collection: exact order/request/amount/method/payment ID, idempotent replay and mismatch rejection passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
