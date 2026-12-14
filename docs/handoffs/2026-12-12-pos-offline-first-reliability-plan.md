@@ -3,6 +3,20 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
+## Latest progress update — December 14, 2026 (Phase 3 Step 3.2 adapter added)
+
+**Implementation/test head:** c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda on the existing Draft PR #61 branch.
+
+- Phase 1 and Phase 2 remain implemented as described in the dated progress notes below.
+- Phase 3 Step 3.1 pure operation-envelope helper remains in place (21 focused tests).
+- Step 3.2 adds apps/flame-chick-pos/order-outbox-store.js, a storage-only adapter for the existing orders and queue IndexedDB stores. It preserves legacy fields/IDs, validates order and queue identity, writes projection + outbox in one transaction, protects Needs Review rows and pending operations, and retains an empty acknowledgement watermark.
+- Added apps/flame-chick-pos/tests/order-outbox-store.test.cjs with 17 focused transaction-model tests and included it in apps/flame-chick-pos/package.json test:cloudflare. The pure outbox normalizer was also hardened against malformed versioned envelopes and inconsistent acknowledgement watermarks.
+- The adapter is not loaded by index.html and is not connected to the sync dispatcher. No runtime flow changed; DB version remains 6; no SQL/API/hosted database changes were made.
+- On this head, PR checks 49273239023, 49273238965 and 49273239006 passed. Disposable local-Supabase run 49273239091 was still running at last check; confirm it before claiming all gates green.
+- Node transaction-model adapter tests passed 17/17. Native Chromium IndexedDB verification is still unverified because headless Chromium could not start even on about:blank in this environment.
+- Full detail and exact continuation steps: docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md.
+- No merge, deploy, live traffic change, Production order/payment/table writes or hosted Supabase mutation. Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion use.
+
 ## Progress update — 2026-12-13 (Phase 1 + Phase 2 implemented and validated)
 **Latest tested source/test head:** `74c2e41948aca3366187627397a69c2f6313ea8d` (the PR head may move again as these handoffs are refreshed).  
 **PR #61:** Open, Draft, unmerged; base remains `release/pos-rider-delivery-optimization-2026-11-28`.  
