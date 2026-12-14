@@ -29,16 +29,16 @@
 - Full detail and exact continuation steps: docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md.
 - No merge, deploy, live traffic change, Production order/payment/table writes or hosted Supabase mutation. Absolute zero Supabase Logs / Logs Explorer / Log Query / Log Ingestion use.
 
-## Latest progress update — December 14, 2026 (operation mapping completed)
+## Earlier progress update — December 14, 2026 (operation map completed; response gaps subsequently closed)
 
 The complete source-backed operation and acknowledgement matrix is in [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md).
 
 - Mapped create, Dine-in append, Dine-in payment-only settlement, append-with-payment, and Delivery collection identities/revisions and acknowledgement evidence.
-- Confirmed three response-contract gaps before a durable dispatcher can consume operations: append does not echo `amendment_request_id`; generic append-with-payment sync omits payment request/payment IDs in its Order API response; Delivery collection's SQL response omits `order_id` and `request_id`, including idempotent replays.
-- Confirmed that the current adapter must not be wired alone: the legacy dispatcher still deletes queue rows rather than acknowledging sequence operations, and legacy conversion does not freeze a fully built V3 request.
+- The source audit initially found three response-correlation gaps: append request UUID not echoed; append-plus-payment identifiers omitted by the Order API; Delivery collection order/request IDs omitted on first success and replay. **These gaps are now closed** by the forward-only migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`, the authenticated Order API validators and the POS full-balance acknowledgement checks. See the newer response-correlation progress section above.
+- The adapter must still not be wired alone: the legacy dispatcher deletes queue rows rather than acknowledging sequence operations, and legacy conversion does not freeze a fully built V3 request.
 - Scheduled cancellation and server-linked table-transfer command semantics remain unresolved; `statusQueue` remains a separate workflow.
-- This was a documentation/source-audit step only. No POS runtime, SQL, API, hosted database, Production data or deployment was changed.
-- Next safe work: forward-only response-correlation changes and tests; freeze replay-ready payloads; native-browser IndexedDB validation; then migrate one command at a time with a compatible adapter-backed dispatcher.
+- The acknowledgement fix was validated using GitHub Actions and disposable local Supabase; no hosted database or Production order/payment/table data was changed.
+- Next safe work: freeze replay-ready operation payloads; native-browser IndexedDB validation; then migrate persistence and dispatcher together one command at a time.
 - No Supabase log services were accessed. All previously stated scope boundaries remain in force.
 
 ## Progress update — 2026-12-13 (Phase 1 + Phase 2 implemented and validated)
