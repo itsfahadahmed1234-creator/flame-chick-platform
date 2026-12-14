@@ -12,7 +12,7 @@ Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbd
 - Adapter exposes atomic order+queue persistence, lazy legacy envelope conversion, append/update, exact acknowledgement and read operations. It retains the acknowledgement sequence watermark when the pending operation list becomes empty.
 - Hardened order-outbox.js to reject malformed versioned envelopes and inconsistent acknowledgement watermarks.
 - Node transaction-model adapter suite passed 17/17. Native-browser Chromium IndexedDB verification is not complete because headless Chromium could not start in this environment.
-- Three PR workflows passed on c8ed7a9: 49273239023, 49273238965 and 49273239006. Disposable local-Supabase workflow 49273239091 was in progress at last check; check its final status.
+- Three PR workflows passed on c8ed7a9: 49273239023, 49273238965 and 49273239006. Disposable local-Supabase workflow 49273239091 completed successfully. All four PR workflows passed on implementation/test head c8ed7a9.
 - Critical: the adapter is not loaded by index.html and not connected to the sync dispatcher. Existing runtime and server contract remain unchanged. No SQL, API, hosted database, Production data or Worker traffic changes.
 - Next: complete the native IndexedDB/restart/refresh evidence and audit all existing order/queue writes before beginning Step 3.3 migration one fulfillment at a time. Do not dispatch operations[] yet.
 
@@ -125,7 +125,14 @@ Use the existing transaction helper to update the local order and its queue-row 
 4. Delivery collection → Delivery-only operation after Rider Delivered.
 At each step, continue dual-reading old shapes and retain legacy fields until the adapter and test suite prove compatibility.
 
-### Step 3.4 — dispatcher + recovery
+#### Runtime migration blocker — write-path inventory (December 14)
+- Audited all queue mutations in index.html at c8ed7a9: 11 direct queue put/delete statements across scheduled-order transitions, table transfer, local retry, draft cleanup, completed/paid reconciliation, direct Delivery create acknowledgement, and history reconciliation, plus bulk backup restore.
+- The atomic persistPosOrderAndQueue helper currently writes a raw order snapshot into queue and would overwrite a versioned envelope if used unchanged.
+- Queue UI/count/dispatcher reads need to interpret versioned envelopes and ignore empty sequence-watermark rows.
+- Each transition must have its own immutable command/ack semantics. In particular, a successful server response may consume only its exact operation; broad history reconciliation or merely seeing a related server order is not enough to discard a queued operation.
+- Do not mechanically wire the adapter into these paths yet. Map commands and exact acknowledgements first, then migrate one flow at a time with tests. Details are in the December 14 adapter handoff.
+
+## Step 3.4 — dispatcher + recovery
 - Dispatcher selects the first unacknowledged operation for each order and processes the order sequence in strict order.
 - Reuse `sync-coordinator.js` single-pass serialization and backoff; do not create a second concurrent worker.
 - One failed order does not block independent order IDs.
