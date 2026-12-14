@@ -10,6 +10,15 @@
 
 **Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Implementation/test head for the December 14 adapter work is `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery receipt commit plus strict legacy receipt recovery are implemented. Phase 3 Step 3.1 pure helper is implemented (21 tests); Step 3.2 storage adapter and 17 tests are added and included in `test:cloudflare`, but are not loaded in `index.html` or connected to the dispatcher. All four PR checks passed (`49273239023`, `49273238965`, `49273239006`, `49273239091`); the disposable local-Supabase workflow excluded log services. A read-only inventory found 11 direct queue mutation statements plus bulk backup restore that must be mapped before runtime integration. Native-browser IndexedDB verification remains unverified because Chromium could not start in this environment. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
 
+
+### December 14, 2026 — operation/acknowledgement map completed
+- Added [POS operation-to-acknowledgement map](docs/handoffs/2026-12-14-pos-operation-acknowledgement-map.md) on the existing POS branch / Draft PR #61.
+- Source audit maps initial create, append, Dine-in payment-only settlement, append-plus-payment and Delivery collection request identities, revisions and response proof requirements.
+- Identified that append response does not echo `amendment_request_id`; append-plus-payment API output strips payment correlation fields; Delivery collection SQL response omits both `request_id` and `order_id` even on idempotent replay.
+- Adapter remains storage-only and not wired. The existing dispatcher still removes queue rows without advancing outbox acknowledgement watermarks, and legacy conversion does not yet freeze the full V3 request. Adapter-only runtime wiring would be unsafe.
+- Identified server-linked table transfer and scheduled cancellation as unresolved command semantics; statusQueue is separate and remains outside this outbox migration.
+- No runtime source, SQL migration, API, browser data, Production order/payment/table, hosted Supabase or deployment was changed in this mapping step.
+
 **User explicitly deferred staff offline access.** Do not add offline staff grants/authentication, cold-offline restart, cached role/token work, or service-worker app-shell caching.
 
 **Hard constraints:** NEVER access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion (zero usage). No Production test data/writes. No hosted Supabase migration application. Do not touch `main` or release branch, merge PR #61, deploy/promote Cloudflare, or change live traffic without explicit separate approval. No Vercel, paid upgrades, staging Supabase, rebuilds, or multi-device leases. Preserve Delivery payment lifecycle (Rider Delivered; Cashier collects), append-only Dine-in add-ons, server-side pricing/roles, and single-terminal model.
