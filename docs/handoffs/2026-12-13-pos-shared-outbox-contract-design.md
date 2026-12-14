@@ -16,6 +16,21 @@ Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbd
 - Critical: the adapter is not loaded by index.html and not connected to the sync dispatcher. Existing runtime and server contract remain unchanged. No SQL, API, hosted database, Production data or Worker traffic changes.
 - Next: complete the native IndexedDB/restart/refresh evidence and audit all existing order/queue writes before beginning Step 3.3 migration one fulfillment at a time. Do not dispatch operations[] yet.
 
+## December 14, 2026 — operation acknowledgement map and integration gate
+
+See the [operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md) for the source-backed endpoint/request/response matrix.
+
+The current sources confirm:
+- `create_order` is based on the immutable V3 `sync_pos_order` request; `syncOrderId` is sent as `local_order_id`, and the server builds `flame-chick-pos-${local_order_id}` as its idempotency key.
+- `dinein_append` uses the saved append request UUID and exact base/target revision, but the success response does not echo the append request UUID.
+- `dinein_settle` has a dedicated API/RPC and a strong exact response contract already checked by the POS client.
+- Append-with-payment needs separate proof for the append and payment, but the generic sync API currently strips the payment request/payment identifiers from the RPC response.
+- Delivery collection currently runs from the Online Orders modal, outside the local order queue. Its SQL success/replay payload omits order and request IDs, so it cannot yet provide an operation-correlated outbox acknowledgement.
+- The existing direct Delivery-create helper has no in-file call site. Do not treat it as the active shared-outbox route without re-audit.
+- Remote order/history reconciliation cannot consume a pending command without operation-specific identity evidence. Scheduled cancellation and server-linked table-transfer semantics remain unresolved.
+
+**Runtime gate:** do not connect the storage adapter to the old dispatcher. The old dispatcher still consumes queue snapshots and deletes rows without updating the operation sequence watermark. In addition, the legacy-to-envelope converter retains an order projection rather than a frozen, replay-ready V3 request. Response correlation, immutable payload design, and adapter/dispatcher migration must be implemented and tested together before any versioned operation is dispatched.
+
 ## Objective
 Unify the POS's local durability and operation ordering for Dine-in, Takeaway and Delivery without flattening their distinct business rules or replacing currently working endpoints. Preserve the one-terminal model and all stable identities. This is an incremental adapter/format migration, not a new checkout flow.
 
