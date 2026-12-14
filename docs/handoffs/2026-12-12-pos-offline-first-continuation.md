@@ -35,11 +35,18 @@ Read the dedicated [December 14 adapter handoff](2026-12-14-pos-transactional-ou
 
 - Existing branch/PR #61 remains open, Draft and unmerged.
 - Implementation/test head at this update: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda.
-- Three PR checks passed: 49273239023, 49273238965, 49273239006. The disposable local-Supabase workflow 49273239091 was still in progress at last check; confirm final status.
+- Three PR checks passed: 49273239023, 49273238965, 49273239006. The disposable local-Supabase workflow 49273239091 also completed successfully. All four checks on implementation/test head c8ed7a9 passed.
 - Added order-outbox-store.js and its 17-test suite; hardened envelope validation and added that suite to test:cloudflare.
 - Adapter is storage-only and not loaded by POS runtime. DB version 6 and existing object stores are unchanged.
 - No merge/deploy/live traffic change/Production write/hosted Supabase mutation was performed.
 - Native-browser IndexedDB smoke was attempted but Chromium failed even for about:blank; do not claim browser-native verification.
+### Direct queue write audit — completed read-only
+- Source head audited: c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda.
+- Found 11 direct queue mutation statements plus the bulk backup-restore path. Writers include scheduled-order check/cancel/table assignment/send-now, Dine-in table transfer, openOrStartTable terminal/paid cleanup, saveLocalOrder draft cleanup, paid-order reconciliation, direct Delivery create completion, retryLocalOrderSync, history reconciliation, and importBackup.
+- The shared persistPosOrderAndQueue helper still writes raw order objects into queue atomically; it must become envelope-aware before migrated runtime paths use it.
+- Queue readers/UI counts also need to ignore empty sequence-watermark envelopes.
+- Do not replace queue deletes mechanically. Some paths represent exact server acknowledgements, some are draft-only cleanup, and some are broad reconciliation. Each must map to an immutable operation result or a safe non-committed draft path. No runtime write-path changes were made in this audit.
+
 ## Non-negotiable boundaries
 1. **Absolutely never access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.** Zero usage. Do not open or query any of these services.
 2. Work only on this branch / PR #61. Never alter `main` or the release branch.
