@@ -4,6 +4,7 @@
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
 **Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)
 **Latest Step 3.2 adapter handoff:** [Transactional IndexedDB outbox adapter — December 14](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)
+**Latest operation map:** [POS operation-to-acknowledgement map — December 14](2026-12-14-pos-operation-acknowledgement-map.md)
 
 ## Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
@@ -23,7 +24,7 @@ Current active work:
 2. Phase 3 Step 3.1 pure operation envelope is implemented with 21 tests.
 3. Phase 3 Step 3.2 transactional IndexedDB adapter is now added with 17 focused tests and included in the normal POS Cloudflare test command. It is not yet loaded by index.html or connected to the dispatcher.
 4. Confirm the current PR CI run 49273239091 (the disposable local-Supabase migration/payment regression) and retain the native-browser IndexedDB test as an unverified acceptance gap; headless Chromium could not start in this environment.
-5. Continue the direct queue-write inventory, then plan Step 3.3 one fulfillment at a time. Do not switch the full dispatcher yet.
+5. The direct write inventory and operation/acknowledgement map are complete. Do not wire the adapter alone or switch the dispatcher until the response-correlation gaps and exact replay payload contract are fixed.
 
 Later phases:
 - Recovery of historical confirmed receipts that lack queue rows, only when persisted evidence proves receipt confirmation and valid identity/payload.
