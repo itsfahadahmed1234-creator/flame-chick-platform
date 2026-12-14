@@ -85,7 +85,10 @@ BEGIN
 
   -- Return the immutable append identity and, when included, all payment
   -- acknowledgement fields from the RPC's verified payment ledger result.
-  v_old:=$old
+  v_old:=$ack_old$'currency_code',v_order.currency_code,'created_at',v_order.created_at,'payment_id',v_payment_id);$ack_old$;
+  v_new:=$ack_new$'currency_code',v_order.currency_code,'created_at',v_order.created_at,'payment_id',v_payment_id,
+    'amendment_request_id',CASE WHEN v_amendment_mode='append' THEN v_amendment_request_id ELSE NULL END,
+    'request_id',v_payment_request,'amount',v_payment_amount,'payment_method',v_queued_payment_method);$ack_new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_SYNC_ACK_RESPONSE_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
