@@ -35,7 +35,7 @@ The current sources and validated response-correlation migration establish:
 
 - Forward-only migration: `supabase/migrations/20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`.
 - Current tested head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`. Push local-Supabase run `49306753357` passed migrations and Dine-in revision/payment/replay/table-release SQL tests with log services excluded. PR checks `49306766219`, `49306766279`, and `49306766438` passed.
-- Matching PR local-Supabase check `49306766284` hit a parallel-run port collision on 54322 before migrations; the failed job has been re-run separately.
+- Matching PR local-Supabase check `49306766284` initially hit a parallel-run port collision on 54322 before migrations; rerun attempt 2 passed. All four required PR workflows passed on tested source/test head `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`.
 - This closes the response-correlation gaps only. The adapter remains disconnected from the legacy dispatcher; legacy conversion still needs to freeze a full replay-ready V3 request, native-browser IndexedDB tests remain outstanding, and dispatcher/acknowledgement must be migrated as one transactional unit.
 
 ## Objective
