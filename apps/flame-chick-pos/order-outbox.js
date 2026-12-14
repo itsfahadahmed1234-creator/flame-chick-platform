@@ -256,11 +256,23 @@
     if (!localOrderId || !UUID_RE.test(syncOrderId) || String(row.orderSource || '').trim().toUpperCase() !== 'POS') {
       throw fail('The POS outbox row identity is invalid.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
     }
-    const lastAcknowledgedSequence = Number(row.lastAcknowledgedSequence || 0);
+    if (!Array.isArray(row.operations)) {
+      throw fail('A versioned POS outbox must contain its operations array.', 'POS_OUTBOX_ENVELOPE_INVALID');
+    }
+    if (row.lastAcknowledgedSequence === undefined || row.lastAcknowledgedSequence === null) {
+      throw fail('The POS outbox acknowledged sequence is required.', 'POS_OUTBOX_SEQUENCE_INVALID');
+    }
+    const lastAcknowledgedSequence = Number(row.lastAcknowledgedSequence);
     if (!Number.isSafeInteger(lastAcknowledgedSequence) || lastAcknowledgedSequence < 0) {
       throw fail('The POS outbox acknowledged sequence is invalid.', 'POS_OUTBOX_SEQUENCE_INVALID');
     }
-    const operations = Array.isArray(row.operations) ? row.operations.map(createOperation) : [];
+    const lastAcknowledgedOperationId = row.lastAcknowledgedOperationId == null
+      ? null : String(row.lastAcknowledgedOperationId);
+    if ((lastAcknowledgedSequence === 0 && lastAcknowledgedOperationId !== null) ||
+        (lastAcknowledgedSequence > 0 && !UUID_RE.test(lastAcknowledgedOperationId || ''))) {
+      throw fail('The POS outbox acknowledgement watermark is inconsistent.', 'POS_OUTBOX_SEQUENCE_INVALID');
+    }
+    const operations = row.operations.map(createOperation);
     let expectedSequence = lastAcknowledgedSequence + 1;
     const seenIds = new Set();
     for (const operation of operations) {
@@ -270,8 +282,8 @@
       if (operation.sequence !== expectedSequence++) {
         throw fail('The POS outbox operation sequence contains a gap or reordering.', 'POS_OUTBOX_SEQUENCE_INVALID');
       }
-      if (seenIds.has(operation.operationId)) {
-        throw fail('A POS operation ID appears more than once in the outbox.', 'POS_OUTBOX_DUPLICATE_OPERATION');
+      if (seenIds.has(operation.operationId) || operation.operationId === lastAcknowledgedOperationId) {
+        throw fail('A POS operation ID appears more than once in the outbox history.', 'POS_OUTBOX_DUPLICATE_OPERATION');
       }
       seenIds.add(operation.operationId);
     }
@@ -280,7 +292,7 @@
       outboxSchemaVersion: VERSION,
       operations,
       lastAcknowledgedSequence,
-      lastAcknowledgedOperationId: row.lastAcknowledgedOperationId ? String(row.lastAcknowledgedOperationId) : null
+      lastAcknowledgedOperationId
     };
   }
   function appendOperation(row, input) {
