@@ -1,12 +1,13 @@
-# CURRENT ACTIVE WORK — POS OFFLINE-FIRST RELIABILITY (2026-12-13)
+# CURRENT ACTIVE WORK — POS OFFLINE-FIRST RELIABILITY (2026-12-14)
 
 **Start every new Flame Chick POS chat by reading these two files:**
 - **Current continuation handoff:** [docs/handoffs/2026-12-12-pos-offline-first-continuation.md](docs/handoffs/2026-12-12-pos-offline-first-continuation.md)
 - **Approved implementation plan:** [docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md](docs/handoffs/2026-12-12-pos-offline-first-reliability-plan.md)
 - **Phase 3 architecture design:** [docs/handoffs/2026-12-13-pos-shared-outbox-contract-design.md](docs/handoffs/2026-12-13-pos-shared-outbox-contract-design.md)
-- **Phase 3 implementation:** `apps/flame-chick-pos/order-outbox.js` (pure helper; test file `apps/flame-chick-pos/tests/order-outbox.test.cjs`; not wired into runtime yet).
+- **Phase 3 implementation:** `apps/flame-chick-pos/order-outbox.js` (pure helper, 21 tests) and `apps/flame-chick-pos/order-outbox-store.js` (transactional IndexedDB adapter, 17 tests; storage-only and not wired into runtime yet).
+- **Latest implementation handoff:** [December 14 transactional outbox adapter](docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md).
 
-**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Latest tested source/test head `74c2e41948aca3366187627397a69c2f6313ea8d`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery order+outbox persistence plus safe legacy orphan recovery are implemented. Phase 3 Step 3.1 pure helper is implemented but not loaded in runtime; Step 3.2 transactional adapter is next. All four latest CI gates passed: `49082466175`, `49082466194`, `49082466181`, and disposable local-Supabase migration/integration `49082466168`. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
+**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Implementation/test head for the December 14 adapter work is `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery receipt commit plus strict legacy receipt recovery are implemented. Phase 3 Step 3.1 pure helper is implemented (21 tests); Step 3.2 storage adapter and 17 tests are added and included in `test:cloudflare`, but are not loaded in `index.html` or connected to the dispatcher. Three PR checks passed (`49273239023`, `49273238965`, `49273239006`); disposable local-Supabase run `49273239091` was in progress at last check. Native browser IndexedDB verification remains unverified because Chromium could not start in this environment. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
 
 **User explicitly deferred staff offline access.** Do not add offline staff grants/authentication, cold-offline restart, cached role/token work, or service-worker app-shell caching.
 
