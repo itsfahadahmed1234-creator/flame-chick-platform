@@ -1565,16 +1565,18 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
         ["PAYMENT_REQUEST_INVALID","PAYMENT_IDENTIFIERS_INVALID","PAYMENT_AMOUNT_INVALID","PAYMENT_METHOD_INVALID"].includes(code) ? 400 : 500;
       return response({ ok:false, error:{ code, message:String(err.message ?? "Payment collection could not be completed.") } },status);
     }
-    const completed=result.data?.completed===true;
-    const orderStatus=String(result.data?.order_status||"").toLowerCase();
-    const paymentStatus=String(result.data?.payment_status||"").toLowerCase();
-    const balanceDue=Number(result.data?.balance_due);
+    if(!isObject(result.data)||result.data.ok!==true){
+      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not return a verifiable Delivery payment result. Keep the same request ID and do not collect again."}},503);
+    }
+    const completed=result.data.completed===true;
+    const orderStatus=String(result.data.order_status||"").toLowerCase();
+    const paymentStatus=String(result.data.payment_status||"").toLowerCase();
+    const balanceDue=Number(result.data.balance_due);
     const exactState=completed
       ?orderStatus==="completed"&&paymentStatus==="paid"&&balanceDue===0
       :orderStatus==="delivered"&&paymentStatus==="partially_paid"&&Number.isFinite(balanceDue)&&balanceDue>0;
-    const exactAcknowledgement=isObject(result.data)&&result.data.ok===true&&
-      result.data.order_id===orderId&&result.data.request_id===requestId&&
-      Number(result.data.amount)===body.amount&&
+    const exactAcknowledgement=result.data.order_id===orderId&&result.data.request_id===requestId&&
+      Number(result.data.amount)===Number(body.amount)&&
       String(result.data.payment_method||"").toLowerCase()===paymentMethod&&
       POS_ID_RE.test(String(result.data.payment_id||""))&&
       Number.isFinite(Number(result.data.paid_amount))&&
