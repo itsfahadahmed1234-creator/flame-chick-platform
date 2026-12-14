@@ -8,7 +8,7 @@
 - **Latest implementation handoff:** [December 14 transactional outbox adapter](docs/handoffs/2026-12-14-pos-transactional-outbox-indexeddb-adapter.md).
 - **Runtime migration blocker:** the December 14 source audit found direct queue writes and deletes across scheduled orders, table management, retries, receipts and reconciliation; see the current continuation and adapter handoff before changing runtime.
 
-**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, draft PR #61. Implementation/test head for the December 14 adapter work is `c8ed7a9c5bb105ba3f44f72f2c7baaecc9cedbda`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery receipt commit plus strict legacy receipt recovery are implemented. Phase 3 Step 3.1 pure helper is implemented (21 tests); Step 3.2 storage adapter and 17 tests are added and included in `test:cloudflare`, but are not loaded in `index.html` or connected to the dispatcher. All four PR checks passed (`49273239023`, `49273238965`, `49273239006`, `49273239091`); the disposable local-Supabase workflow excluded log services. A read-only inventory found 11 direct queue mutation statements plus bulk backup restore that must be mapped before runtime integration. Native-browser IndexedDB verification remains unverified because Chromium could not start in this environment. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
+**Current work:** repository `itsfahadahmed1234-creator/flame-chick-platform`, branch `fix/pos-dinein-table-amendments-2026-12-09`, Draft PR #61. Latest tested source/test head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`. Phase 1 Dine-in payment-only settlement and Phase 2 atomic Takeaway/Delivery receipt commit plus strict legacy recovery are implemented. Phase 3.1 pure helper (21 tests) and Step 3.2 transactional IndexedDB adapter (17 tests) are present; the adapter remains storage-only, not loaded by `index.html`, and not connected to the legacy dispatcher. The new forward migration `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql` closes append UUID, append-plus-payment and Delivery collection response-correlation gaps. Current-head push local-Supabase run `49306753357` passed migration history and Dine-in revision/payment/idempotent replay/table-release SQL tests (log services excluded); PR checks `49306766219`, `49306766279`, and `49306766438` passed. The matching PR local-Supabase check `49306766284` hit a parallel-run port-54322 collision before migrations; its failed job is being re-run. Native-browser IndexedDB verification remains outstanding. PR #61 remains open/Draft/unmerged. No Production deploy or writes.
 
 
 ### December 14, 2026 — operation/acknowledgement map completed
@@ -18,6 +18,17 @@
 - Adapter remains storage-only and not wired. The existing dispatcher still removes queue rows without advancing outbox acknowledgement watermarks, and legacy conversion does not yet freeze the full V3 request. Adapter-only runtime wiring would be unsafe.
 - Identified server-linked table transfer and scheduled cancellation as unresolved command semantics; statusQueue is separate and remains outside this outbox migration.
 - No runtime source, SQL migration, API, browser data, Production order/payment/table, hosted Supabase or deployment was changed in this mapping step.
+
+### December 14, 2026 — response-correlation migration implemented and push-validated
+- Added forward migration `supabase/migrations/20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`.
+- Same-revision Dine-in append retry now proves the exact append UUID from the order history audit row; wrong UUID reuse is rejected. Append and attached-payment responses expose their exact request/payment identifiers and are validated by the Order API.
+- Delivery payment collection returns server order/request identity on first success and idempotent replay. API and POS UI validate exact order/request/amount/method/payment ID and resulting financial state.
+- SQL, Deno route and POS UI regression tests were extended for exact first-success/replay and mismatch behavior.
+- **PASS** push local-Supabase workflow `49306753357`: full migration history plus Dine-in revision/payment/replay/table-release SQL tests; log services excluded; temporary local stack stopped.
+- **PASS** current-head PR checks `49306766219` (Offline History/Order API), `49306766279` (Session/Dine-in Promotion), `49306766438` (Arrival/Inbox Layout).
+- PR local-Supabase run `49306766284` failed before migration because the parallel push workflow already occupied port 54322; the failed job was re-run separately.
+- No runtime outbox integration, production writes, hosted Supabase changes, merge, deploy or live traffic update. Native-browser IndexedDB acceptance remains outstanding.
+- **Never access Supabase Logs, Logs Explorer, Log Query or Log Ingestion. Zero usage.**
 
 **User explicitly deferred staff offline access.** Do not add offline staff grants/authentication, cold-offline restart, cached role/token work, or service-worker app-shell caching.
 
