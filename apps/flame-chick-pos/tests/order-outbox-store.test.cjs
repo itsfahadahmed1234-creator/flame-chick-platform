@@ -344,6 +344,22 @@ test('lost local acknowledgement commit leaves the same operation queued for exa
   }, appendOperation(APPEND_1, 5, 6));
   const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
   const store = createStore(db);
+  await store.attachRequest(order.localOrderId, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_1,
+      full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
   const ack = {
     operationId: APPEND_1,
     sequence: 2,
@@ -484,7 +500,18 @@ test('pending operations cannot be deleted, while empty envelopes remain as sequ
   });
   assert.equal(db.get('queue', order.localOrderId).operations.length, 1);
 
-  const acked = Outbox.acknowledgeOperation(envelope, {
+  const prepared = Outbox.attachRequest(envelope, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 6,
+      fulfillment_type: 'dine_in', items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append', base_server_revision: 5,
+      amendment_request_id: APPEND_1, full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
+  const acked = Outbox.acknowledgeOperation(prepared, {
     operationId: APPEND_1, sequence: 2, localOrderId: order.localOrderId,
     syncOrderId: SYNC_ID, localRevision: 6
   });
