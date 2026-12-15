@@ -1,5 +1,5 @@
-/* Incremental POS outbox dispatchers for initial Takeaway creates and
- * server-linked Dine-in append operations. Other commands remain separate.
+/* Incremental POS outbox dispatchers for Takeaway creates, linked Dine-in
+ * appends and payment-only settlements. Other commands remain separate.
  */
 (function(root, factory) {
   'use strict';
@@ -532,5 +532,256 @@
     return Object.freeze({ dispatch });
   }
 
-  return Object.freeze({ createTakeawayCreateDispatcher, createDineInAppendDispatcher });
+  function createDineInSettleDispatcher(options) {
+    const config = options || {};
+    const outbox = config.outbox;
+    const store = config.store;
+    const sendRequest = config.sendRequest;
+    const acknowledgementMatches = config.acknowledgementMatches;
+    const acknowledgeLocalPayment = config.acknowledgeLocalPayment;
+    const now = typeof config.now === 'function' ? config.now : () => new Date();
+
+    if (!outbox || typeof outbox.normalizeEnvelope !== 'function' ||
+        typeof outbox.selectNextOperation !== 'function' ||
+        typeof outbox.sameOperationPayload !== 'function' ||
+        typeof outbox.stableStringify !== 'function' ||
+        !store || typeof store.ensureEnvelope !== 'function' ||
+        typeof store.read !== 'function' ||
+        typeof store.attachRequest !== 'function' ||
+        typeof store.updateOperation !== 'function' ||
+        typeof store.acknowledgeOperation !== 'function' ||
+        typeof sendRequest !== 'function' ||
+        typeof acknowledgementMatches !== 'function' ||
+        typeof acknowledgeLocalPayment !== 'function') {
+      throw fail('The Dine-in settlement outbox dispatcher dependencies are incomplete.', 'POS_OUTBOX_DISPATCH_CONFIG_INVALID');
+    }
+
+    function paymentFor(order) {
+      const pending = order?.pendingPayment || {};
+      return {
+        request_id: String(pending.requestId || pending.request_id || ''),
+        amount: Number(pending.amount),
+        payment_method: String(pending.method || pending.payment_method || '').trim().toLowerCase()
+      };
+    }
+
+    function validateLocalOrder(order, operation) {
+      const payment = paymentFor(order);
+      const expected = operation?.payload?.payment;
+      const revision = Number(operation?.targetRevision);
+      if (!isRecord(order) ||
+          String(order.orderSource || '').toUpperCase() !== 'POS' ||
+          String(order.fulfillmentType || '').trim().toLowerCase() !== 'dine-in' ||
+          !order.serverOrderId || !outbox.UUID_RE.test(String(order.serverOrderId)) ||
+          !outbox.UUID_RE.test(String(order.syncOrderId || '')) ||
+          String(order.serverLocalOrderId || '') !== String(order.syncOrderId || '') ||
+          order.localDineInClosedPendingSync !== true ||
+          String(order.localDineInPaymentSyncState || '').toLowerCase() !== 'pending' ||
+          Number(order.serverLocalRevision) !== revision ||
+          Number(order.localRevision) !== revision ||
+          !outbox.UUID_RE.test(payment.request_id) ||
+          !Number.isFinite(payment.amount) || payment.amount <= 0 ||
+          Math.round(payment.amount * 100) !== payment.amount * 100 ||
+          payment.amount !== Number(order.total) ||
+          payment.amount !== Number(order.localDineInPaidAmount ?? order.paidAmount) ||
+          payment.amount !== Number(order.paidAmount) ||
+          Number(order.balanceDue) !== 0 ||
+          String(order.status || '').trim().toLowerCase() !== 'completed' ||
+          String(order.paymentStatus || '').trim().toLowerCase() !== 'paid' ||
+          !['cash','card','bank','wallet','other'].includes(payment.payment_method) ||
+          !isRecord(expected) ||
+          payment.request_id !== String(expected.request_id || '') ||
+          payment.amount !== Number(expected.amount) ||
+          payment.payment_method !== String(expected.payment_method || '').toLowerCase() ||
+          String(operation.payload.orderId || '') !== String(order.serverOrderId || '') ||
+          String(operation.payload.localOrderId || '') !== String(order.localOrderId || '') ||
+          String(operation.payload.syncOrderId || '') !== String(order.syncOrderId || '') ||
+          Number(operation.payload.localRevision) !== revision ||
+          operation.kind !== 'dinein_settle' ||
+          operation.operationId !== payment.request_id ||
+          Number(operation.baseRevision) !== revision) {
+        throw fail('The local Dine-in payment no longer matches its exact Production order, unchanged revision or full-balance payment request. Keep the same request for Manager review.', 'POS_OUTBOX_DINEIN_SETTLE_LOCAL_MISMATCH', 409);
+      }
+      return payment;
+    }
+
+    function buildRequest(operation) {
+      const source = operation.payload;
+      const body = {
+        action: 'settle_dinein_payment',
+        order_id: String(source.orderId || ''),
+        local_order_id: String(operation.syncOrderId || ''),
+        local_revision: Number(operation.targetRevision),
+        request_id: String(source.payment?.request_id || ''),
+        amount: Number(source.payment?.amount),
+        payment_method: String(source.payment?.payment_method || '').toLowerCase()
+      };
+      return {
+        endpoint: 'flame-chick-order-api',
+        method: 'POST',
+        query: null,
+        body
+      };
+    }
+
+    function exactPaymentResponse(request, response) {
+      const body = request?.body || {};
+      return isRecord(response) &&
+        response.ok === true &&
+        acknowledgementMatches(body, response) &&
+        String(response.order_id || '') === String(body.order_id || '') &&
+        String(response.local_order_id || '') === String(body.local_order_id || '') &&
+        Number(response.local_revision) === Number(body.local_revision) &&
+        String(response.fulfillment_type || '').toLowerCase() === 'dine_in' &&
+        String(response.status || '').toLowerCase() === 'completed' &&
+        String(response.payment_status || '').toLowerCase() === 'paid' &&
+        Number(response.total) === Number(body.amount) &&
+        Number(response.paid_amount) === Number(body.amount) &&
+        Number(response.balance_due) === 0 &&
+        String(response.request_id || '') === String(body.request_id || '') &&
+        Number(response.amount) === Number(body.amount) &&
+        String(response.payment_method || '').toLowerCase() === String(body.payment_method || '').toLowerCase() &&
+        outbox.UUID_RE.test(String(response.payment_id || ''));
+    }
+
+    async function dispatch(localOrderId, onAttemptCounted) {
+      const id = String(localOrderId || '').trim();
+      if (!id) throw fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED', 400);
+      let state = await store.read(id);
+      const initial = state?.order;
+      if (!isRecord(initial) ||
+          String(initial.orderSource || '').toUpperCase() !== 'POS' ||
+          String(initial.fulfillmentType || '').trim().toLowerCase() !== 'dine-in' ||
+          !initial.serverOrderId ||
+          initial.localDineInClosedPendingSync !== true ||
+          !initial.pendingPayment) {
+        return { handled: false, notEligible: true, sent: 0 };
+      }
+      const pendingAppends = Array.isArray(initial.pendingDineInAppends) ? initial.pendingDineInAppends : [];
+      if (pendingAppends.length || initial.pendingDineInAppend) {
+        return { handled: false, notEligible: true, sent: 0 };
+      }
+      if (String(initial.syncStatus || '').toLowerCase() === 'needs_review') {
+        return { handled: false, needsReview: true, sent: 0 };
+      }
+
+      await store.ensureEnvelope(id);
+      state = await store.read(id);
+      const order = state?.order;
+      const envelope = outbox.normalizeEnvelope(state?.queue);
+      const operation = envelope.operations[0] || null;
+      if (!operation) {
+        throw fail('The locally paid Dine-in check has no immutable settlement operation in its outbox.', 'POS_OUTBOX_DINEIN_SETTLE_OPERATION_MISSING', 409);
+      }
+      if (operation.state === 'needs_review') {
+        return { handled: false, needsReview: true, sent: 0 };
+      }
+      if (operation.kind !== 'dinein_settle') {
+        throw fail('A different POS operation is ahead of the Dine-in settlement. It must be acknowledged first.', 'POS_OUTBOX_DINEIN_SETTLE_SEQUENCE_CONFLICT', 409);
+      }
+      const payment = validateLocalOrder(order, operation);
+      const prepared = buildRequest(operation);
+      let request = operation.request;
+      if (request) {
+        if (!outbox.sameOperationPayload(request, prepared)) {
+          throw fail('The frozen Dine-in settlement request differs from its original payment/order identity. Keep it for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+        }
+      } else {
+        const attached = await store.attachRequest(id, operation.operationId, prepared);
+        request = attached.operation?.request;
+      }
+      if (!isRecord(request) || !request.body ||
+          outbox.stableStringify(request) !== outbox.stableStringify(operation.request || request)) {
+        throw fail('The exact Dine-in settlement request was not durably prepared before dispatch.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
+      }
+
+      state = await store.read(id);
+      const currentOrder = state?.order;
+      const currentEnvelope = outbox.normalizeEnvelope(state?.queue);
+      const currentOperation = outbox.selectNextOperation(currentEnvelope);
+      if (!isRecord(currentOrder) || !currentOperation ||
+          currentOperation.operationId !== operation.operationId ||
+          !outbox.sameOperationPayload(currentOperation.request, request)) {
+        throw fail('The first Dine-in settlement changed after its exact request was prepared.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+      }
+      validateLocalOrder(currentOrder, currentOperation);
+
+      const attemptedAt = now();
+      const attemptedAtIso = attemptedAt instanceof Date ? attemptedAt.toISOString() : new Date(attemptedAt).toISOString();
+      const updated = await store.updateOperation(id, operation.operationId, {
+        state: 'syncing',
+        attempts: (Number(operation.attempts) || 0) + 1,
+        nextAttemptAt: 0,
+        lastAttemptAt: attemptedAtIso,
+        lastError: ''
+      }, {
+        syncStatus: 'syncing',
+        syncAttempts: (Number(currentOrder.syncAttempts) || 0) + 1,
+        lastSyncAttemptAt: attemptedAtIso,
+        lastSyncError: '',
+        nextSyncAt: 0
+      });
+      if (typeof onAttemptCounted === 'function') onAttemptCounted();
+      const dispatchable = outbox.selectNextOperation(updated.queue);
+      if (!dispatchable?.request || dispatchable.operationId !== operation.operationId) {
+        throw fail('The first Dine-in settlement was not dispatchable after request preparation.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
+      }
+
+      const response = await sendRequest(dispatchable.request);
+      if (!exactPaymentResponse(dispatchable.request, response)) {
+        throw fail('Production did not confirm this exact Dine-in order, unchanged revision and payment ledger entry. The same payment request remains queued; do not collect again.', 'POS_DINE_IN_PAYMENT_ACK_MISMATCH', 503);
+      }
+
+      const acknowledgement = {
+        operationId: operation.operationId,
+        sequence: operation.sequence,
+        localOrderId: operation.localOrderId,
+        syncOrderId: operation.syncOrderId,
+        localRevision: operation.targetRevision
+      };
+      const committed = await store.acknowledgeOperation(id, acknowledgement, (latestOrder, acknowledged) => {
+        if (!isRecord(latestOrder) ||
+            acknowledged.kind !== 'dinein_settle' ||
+            acknowledged.operationId !== operation.operationId ||
+            !outbox.sameOperationPayload(acknowledged.request, dispatchable.request)) {
+          throw fail('The Dine-in settlement acknowledgement does not match the same frozen request.', 'POS_DINE_IN_PAYMENT_ACK_MISMATCH', 503);
+        }
+        validateLocalOrder(latestOrder, acknowledged);
+        const paid = acknowledgeLocalPayment(latestOrder, {
+          ...response,
+          payment_method_summary: response.payment_method_summary || response.payment_method
+        }, dispatchable.request.body);
+        if (!paid) {
+          throw fail('Production confirmed the payment but the saved local payment could not be matched. Preserve the same request for Manager review.', 'POS_DINE_IN_PAYMENT_ACK_MISMATCH', 503);
+        }
+        paid.serverOrderId = response.order_id;
+        paid.serverLocalOrderId = response.local_order_id;
+        paid.serverLocalRevision = Number(response.local_revision);
+        paid.serverStatus = 'completed';
+        paid.serverPaymentStatus = 'paid';
+        paid.serverPaidAmount = Number(response.paid_amount);
+        paid.serverBalanceDue = 0;
+        paid.syncStatus = 'synced';
+        paid.syncAttempts = 0;
+        paid.lastSyncError = '';
+        paid.nextSyncAt = 0;
+        paid.lastSyncAttemptAt = attemptedAtIso;
+        const completedAt = now();
+        paid.syncedAt = completedAt instanceof Date ? completedAt.toISOString() : new Date(completedAt).toISOString();
+        return paid;
+      });
+      return {
+        handled: true,
+        sent: 1,
+        response,
+        order: committed.order,
+        queue: committed.queue,
+        acknowledgedOperation: committed.acknowledgedOperation
+      };
+    }
+
+    return Object.freeze({ dispatch });
+  }
+
+  return Object.freeze({ createTakeawayCreateDispatcher, createDineInAppendDispatcher, createDineInSettleDispatcher });
 });
