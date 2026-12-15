@@ -251,7 +251,7 @@ test('Takeaway create with payment requires exact payment request, amount, metho
 
   assert.equal(result.handled, true);
   assert.equal(harness.sendCalls[0].body.payment.request_id, PAYMENT_ID);
-  assert.equal(harness.order.pendingPayment, undefined);
+  assert.equal(harness.order.pendingPayment, null);
   assert.equal(harness.order.paymentStatus, 'Paid');
   assert.equal(harness.envelope.operations.length, 0);
 });
@@ -312,7 +312,7 @@ test('a non-Takeaway create is not dispatched by the Takeaway-only migration', a
   const harness = createHarness(legacyTakeaway({ fulfillmentType: 'Dine-in' }));
   const result = await harness.dispatcher.dispatch(LOCAL_ID);
   assert.equal(result.handled, false);
-  assert.equal(result.notTakeawayCreate, true);
+  assert.equal(result.notEligible, true);
   assert.equal(harness.sendCalls.length, 0);
   assert.equal(harness.ackCalls, 0);
 });
