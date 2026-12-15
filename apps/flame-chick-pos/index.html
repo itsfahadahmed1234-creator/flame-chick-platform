@@ -6155,7 +6155,9 @@ async function syncPendingUnifiedPosOrderPass(){
       sent++;
     }catch(error){
       const latest=await get(STORES.orders,candidate.id)||order;
-      if(error?.code==='POS_ORDER_NO_LONGER_EDITABLE'){
+      const catchQueueRow=await get(STORES.queue,candidate.id);
+      const versionedOutboxRow=!!(catchQueueRow&&Number(catchQueueRow.outboxSchemaVersion)>0&&Array.isArray(catchQueueRow.operations));
+      if(error?.code==='POS_ORDER_NO_LONGER_EDITABLE'&&!versionedOutboxRow){
         try{if(await reconcileAlreadyPaidPosOrder(latest,error)){sent++;continue;}}
         catch(reconcileError){console.warn('Could not verify completed payment; preserving local order.',reconcileError);}
       }
@@ -6181,7 +6183,7 @@ async function syncPendingUnifiedPosOrderPass(){
       latest.lastSyncError=String(syncError?.message||'POS synchronization failed').slice(0,500);
       const delay=Math.min(SYNC_RETRY_MAX_MS,SYNC_RETRY_BASE_MS*Math.pow(2,Math.min(4,Math.max(0,latest.syncAttempts-1))));
       latest.nextSyncAt=permanent?0:new Date(Date.now()+delay).toISOString();
-      const queueRow=await get(STORES.queue,candidate.id);
+      const queueRow=catchQueueRow;
       if(posOrderOutboxStore&&queueRow&&Number(queueRow.outboxSchemaVersion)>0&&Array.isArray(queueRow.operations)){
         const envelope=window.FlameChickPosOrderOutbox.normalizeEnvelope(queueRow);
         const pendingOperation=envelope.operations[0];
