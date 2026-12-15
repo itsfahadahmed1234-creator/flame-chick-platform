@@ -304,6 +304,22 @@ test('retry metadata may change but retry identity, payload and fingerprint stay
   const db = new FakeDatabase({ orders: { [order.localOrderId]: order }, queue: { [order.localOrderId]: envelope } });
   const store = createStore(db);
   await store.appendOperation(order.localOrderId, { ...order, localRevision: 6 }, appendOperation(APPEND_1, 5, 6));
+  await store.attachRequest(order.localOrderId, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_1,
+      full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
   const before = db.get('queue', order.localOrderId).operations[0];
   await store.updateOperation(order.localOrderId, APPEND_1, {
     state: 'failed', attempts: 2, nextAttemptAt: 123456789,
