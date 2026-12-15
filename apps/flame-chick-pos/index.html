@@ -5668,6 +5668,22 @@ async function syncPendingUnifiedPosOrderPass(){
     buildOptions
   });
 
+  const dineInAppendDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInAppendDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
+    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
+    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
+    normalizeAppendQueue:offlineQueue.normalizeAppendQueue,
+    acknowledgeAppend:offlineQueue.acknowledgeAppend,
+    acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment,
+    applyServerState,
+    snapshot:catalogSnapshot,
+    branchId:flameChickStaffProfile.branch_id,
+    buildOptions
+  });
+
   for(let index=0;index<candidates.length;index++){
     const candidate=candidates[index];
     let attemptCounted=false;
@@ -5823,9 +5839,25 @@ async function syncPendingUnifiedPosOrderPass(){
       }
 
       let appendRows=isDineIn?offlineQueue.normalizeAppendQueue(order):[];
-      if(appendRows.length){
-        // Migrate the previous single-operation field to an immutable,
-        // revision-chained queue before making any network request.
+      if(appendRows.length&&order.serverOrderId){
+        // Persist the exact legacy append mirror before lazy conversion. Once
+        // versioned, the adapter adds every newly saved tail revision in this
+        // same orders+queue transaction.
+        order.pendingDineInAppends=appendRows;
+        delete order.pendingDineInAppend;
+        await persistPosOrderAndQueue(order,true);
+        const dispatched=await dineInAppendDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
+        if(dispatched.needsReview){review++;continue;}
+        if(dispatched.handled){
+          sent+=Number(dispatched.sent)||0;
+          order=await get(STORES.orders,candidate.id)||order;
+          appendRows=offlineQueue.normalizeAppendQueue(order);
+          const paymentOnlyPending=order.localDineInClosedPendingSync===true&&!!order.pendingPayment;
+          if(!appendRows.length&&!paymentOnlyPending)continue;
+        }
+      }else if(appendRows.length){
+        // An unlinked first Dine-in save still uses the initial-create recovery
+        // path. Do not turn its pre-create additions into append requests.
         order.pendingDineInAppends=appendRows;
         delete order.pendingDineInAppend;
         await persistPosOrderAndQueue(order,true);
@@ -5833,7 +5865,8 @@ async function syncPendingUnifiedPosOrderPass(){
 
       const hasCommittedAppendReplay=isDineIn&&appendRows.length===0&&
         order.localDineInClosedPendingSync===true&&
-        order.pendingPayment&&order.lastCommittedDineInAppend;
+        order.pendingPayment&&order.lastCommittedDineInAppend&&
+        !order.lastCommittedDineInAppend.outboxRequest;
       if(appendRows.length||hasCommittedAppendReplay){
         if(!order.serverOrderId){
           const error=new Error('The Dine-in add-on queue is missing its exact Production order identity. Keep the local order and ask a Manager to review it.');
@@ -5849,7 +5882,8 @@ async function syncPendingUnifiedPosOrderPass(){
           order=await get(STORES.orders,candidate.id)||order;
           appendRows=offlineQueue.normalizeAppendQueue(order);
           const replayCommitted=appendRows.length===0&&order.localDineInClosedPendingSync===true&&
-            order.pendingPayment&&order.lastCommittedDineInAppend;
+            order.pendingPayment&&order.lastCommittedDineInAppend&&
+            !order.lastCommittedDineInAppend.outboxRequest;
           const operation=appendRows.length?appendRows[0]:(replayCommitted?order.lastCommittedDineInAppend:null);
           if(!operation)break;
           if(!Number.isSafeInteger(Number(operation.baseServerRevision))||
