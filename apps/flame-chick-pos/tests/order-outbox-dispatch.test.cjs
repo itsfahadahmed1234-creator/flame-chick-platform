@@ -692,8 +692,21 @@ test('Dine-in append dispatcher preserves a new offline tail while earlier appen
   assert.equal(harness.queue.lastAcknowledgedSequence, 2);
 });
 
-test('Dine-in append dispatcher rejects non-Dine-in and unlinked orders without a send', async () => {
-  const order = dineInOrder({ fulfillmentType: 'Takeaway' });
+test('Dine-in append dispatcher rejects non-Dine-in orders without a send', async () => {
+  const order = dineInOrder({ fulfillmentType: 'Takeaway', pendingDineInAppends: [] });
+  const harness = createDineInHarness(order);
+  const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
+  assert.equal(result.handled, false);
+  assert.equal(result.notEligible, true);
+  assert.equal(harness.sends.length, 0);
+});
+
+test('Dine-in append dispatcher rejects unlinked Dine-in orders without a send', async () => {
+  const order = dineInOrder({
+    serverOrderId: '',
+    serverLocalOrderId: '',
+    pendingDineInAppends: []
+  });
   const harness = createDineInHarness(order);
   const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
   assert.equal(result.handled, false);
