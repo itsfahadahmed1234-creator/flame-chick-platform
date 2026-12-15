@@ -1662,6 +1662,9 @@ html,body{background:var(--bg);overflow:hidden}
 <script src="./payment-collection.js"></script>
 <script src="./sync-coordinator.js"></script>
 <script src="./dinein-offline-queue.js"></script>
+<script src="./order-outbox.js"></script>
+<script src="./order-outbox-store.js"></script>
+<script src="./order-outbox-dispatch.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0"></script>
 <script>
 'use strict';
@@ -1676,6 +1679,7 @@ const STAFF_API_KEY='';
 const DB_NAME='FLAME_CHICK_POS'; const DB_VERSION=6;
 const STORES={settings:'settings',menu:'menu',categories:'categories',deliveryAreas:'deliveryAreas',orders:'orders',queue:'queue',statusQueue:'statusQueue',tables:'tables',catalog:'catalog'};
 let db=null,menu=[],categories=[],deliveryAreas=[],cart=[],menuVersion='',choicePending=null,posDeliveryConfig=null;
+let posOrderOutboxStore=null;
 let selectedCategoryId='all',selectedSubcategoryId='';
 let lastAddedCartKey='';
 const FLAME_CHICK_CATALOG_API='https://adkrxfnawdiljhjaavnj.supabase.co/functions/v1/flame-chick-catalog';
@@ -2623,8 +2627,20 @@ function get(store,key){return new Promise((res,rej)=>{const r=tx(store).get(key
 function all(store){return new Promise((res,rej)=>{const r=tx(store).getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error)})}
 function clearStore(store){return new Promise((res,rej)=>{const r=tx(store,'readwrite').clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
 function del(store,key){return new Promise((res,rej)=>{const r=tx(store,'readwrite').delete(key);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
-function persistPosOrderAndQueue(order,queued=true){
-  if(!db||!order?.localOrderId)return Promise.reject(new Error('The local POS database or order identity is unavailable.'));
+function isActivePosQueueRow(row){
+  if(row&&Number(row.outboxSchemaVersion)>0&&Array.isArray(row.operations)){
+    const state=String(row.syncStatus||'').trim().toLowerCase();
+    return row.operations.length>0||['needs_review','pending','failed','syncing'].includes(state);
+  }
+  return !!row;
+}
+async function persistPosOrderAndQueue(order,queued=true){
+  if(!db||!order?.localOrderId)throw new Error('The local POS database or order identity is unavailable.');
+  const existing=await get(STORES.queue,order.localOrderId);
+  if(existing&&Number(existing.outboxSchemaVersion)>0){
+    if(!posOrderOutboxStore)throw new Error('The versioned POS outbox adapter is unavailable; the queued operation was preserved.');
+    return posOrderOutboxStore.persistOrderAndQueue(order,queued);
+  }
   return new Promise((resolve,reject)=>{
     let transaction;
     try{
@@ -3651,6 +3667,9 @@ async function init(){
   updateNetworkStatus();
   try{
     db=await openDB();
+    posOrderOutboxStore=window.FlameChickPosOrderOutboxStore.createOrderOutboxStore({
+      db,stores:{orders:STORES.orders,queue:STORES.queue},outbox:window.FlameChickPosOrderOutbox
+    });
     try{ await compactStatusQueue(); }catch(e){ console.debug('status queue cleanup skipped',e.message); }
     $('dbStatus').textContent='Ready';
     try{await loadLocal(); await loadTables(); await ensureDeliveryAreas();}catch(e){console.debug('local load skipped',e.message);}
@@ -5632,6 +5651,20 @@ async function syncPendingUnifiedPosOrderPass(){
     await persistPosOrderAndQueue(latest,!complete);
     return {latest,complete};
   };
+  const takeawayCreateDispatcher=window.FlameChickPosOrderOutboxDispatch.createTakeawayCreateDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    readOrder:localOrderId=>get(STORES.orders,localOrderId),
+    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
+    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
+    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
+    paymentIntentAcknowledged:window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged,
+    applyServerState,
+    snapshot:catalogSnapshot,
+    branchId:flameChickStaffProfile.branch_id,
+    buildOptions
+  });
 
   for(let index=0;index<candidates.length;index++){
     const candidate=candidates[index];
@@ -5662,6 +5695,12 @@ async function syncPendingUnifiedPosOrderPass(){
          Number(order.catalogVersion)!==Number(catalogSnapshot.publicationNumber)){
         const error=new Error('This order was saved against a different catalog publication. Refresh and review the items before syncing.');
         error.code='POS_CATALOG_STALE';error.status=409;throw error;
+      }
+
+      if(!isDineIn&&String(order.fulfillmentType||'').trim().toLowerCase()==='takeaway'&&!order.serverOrderId){
+        const dispatched=await takeawayCreateDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
+        if(dispatched.handled){sent++;continue;}
+        if(dispatched.needsReview){review++;continue;}
       }
 
       // Recover a first save whose server response was lost. This lookup is
@@ -6141,7 +6180,25 @@ async function syncPendingUnifiedPosOrderPass(){
       latest.lastSyncError=String(syncError?.message||'POS synchronization failed').slice(0,500);
       const delay=Math.min(SYNC_RETRY_MAX_MS,SYNC_RETRY_BASE_MS*Math.pow(2,Math.min(4,Math.max(0,latest.syncAttempts-1))));
       latest.nextSyncAt=permanent?0:new Date(Date.now()+delay).toISOString();
-      await persistPosOrderAndQueue(latest,true);
+      const queueRow=await get(STORES.queue,candidate.id);
+      if(posOrderOutboxStore&&queueRow&&Number(queueRow.outboxSchemaVersion)>0&&Array.isArray(queueRow.operations)){
+        const envelope=window.FlameChickPosOrderOutbox.normalizeEnvelope(queueRow);
+        const pendingOperation=envelope.operations[0];
+        if(pendingOperation){
+          const retryAt=permanent?0:(new Date(latest.nextSyncAt||0).getTime()||0);
+          await posOrderOutboxStore.updateOperation(candidate.id,pendingOperation.operationId,{
+            state:permanent?'needs_review':'failed',
+            attempts:Math.max(Number(pendingOperation.attempts)||0,Number(latest.syncAttempts)||0),
+            nextAttemptAt:retryAt,
+            lastAttemptAt:latest.lastSyncAttemptAt||null,
+            lastError:latest.lastSyncError
+          },latest);
+        }else{
+          await posOrderOutboxStore.persistOrderAndQueue(latest,true);
+        }
+      }else{
+        await persistPosOrderAndQueue(latest,true);
+      }
       if(permanent)review++;else failed++;
     }
   }
@@ -6166,7 +6223,8 @@ function formatTime(iso){if(!iso)return'Never';try{return new Date(iso).toLocale
 async function updateSystemPanel(){
   if(!db)return;
   try{
-    const [q,ord,s]=await Promise.all([all(STORES.queue),all(STORES.orders),get(STORES.settings,'lastSync')]);
+    const [queueRows,ord,s]=await Promise.all([all(STORES.queue),all(STORES.orders),get(STORES.settings,'lastSync')]);
+    const q=queueRows.filter(isActivePosQueueRow);
     $('dbStatus').textContent='Ready'; $('localOrdersCount').textContent=ord.length; $('pendingOrdersCount').textContent=q.length;
     $('localMenuCount').textContent=menu.length; $('menuVersionText').textContent='Local version '+(menuVersion||0);
     $('pendingMenuChanges').textContent=0; $('queueCountText').textContent=q.length;
@@ -6186,9 +6244,10 @@ async function updateSystemPanel(){
     }
   }catch(e){$('workerStatusText').textContent='Unknown';$('workerDetailText').textContent='Could not reach API';}
 }
-async function updateSyncBox(){if(!db)return;try{const q=await all(STORES.queue);const ord=await all(STORES.orders);const box=$('syncBox');if(box)box.innerHTML='<strong>Local DB ready</strong><br>'+ord.length+' local orders · '+q.length+' waiting to sync';await updateSystemPanel()}catch(e){console.debug('sync box update',e.message)}}
+async function updateSyncBox(){if(!db)return;try{const queueRows=await all(STORES.queue);const q=queueRows.filter(isActivePosQueueRow);const ord=await all(STORES.orders);const box=$('syncBox');if(box)box.innerHTML='<strong>Local DB ready</strong><br>'+ord.length+' local orders · '+q.length+' waiting to sync';await updateSystemPanel()}catch(e){console.debug('sync box update',e.message)}}
 async function showQueue(){
-  const q=await all(STORES.queue);
+  const queueRows=await all(STORES.queue);
+  const q=queueRows.filter(isActivePosQueueRow);
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   const canReviewDineIn= ['manager','admin','owner'].includes(String(flameChickStaffProfile?.role||'').toLowerCase());
   $('queueBody').innerHTML=q.length
