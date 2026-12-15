@@ -105,6 +105,59 @@
       if (appendOperations.length) {
         throw fail('A versioned Dine-in append has no matching pending local revision. The operation was preserved for Manager review.', 'POS_OUTBOX_DINEIN_APPEND_ROW_MISSING');
       }
+      if (order.localDineInClosedPendingSync === true && isRecord(order.pendingPayment)) {
+        if (!outbox.UUID_RE.test(String(order.serverOrderId || '')) ||
+            !outbox.UUID_RE.test(String(order.syncOrderId || '')) ||
+            String(order.serverLocalOrderId || '') !== String(order.syncOrderId || '')) {
+          throw fail('A Dine-in settlement has no exact linked Production order identity.', 'POS_OUTBOX_DINEIN_SETTLE_IDENTITY_INVALID');
+        }
+        const revision = Number(order.serverLocalRevision);
+        if (!Number.isSafeInteger(revision) || revision < 1 ||
+            Number(order.localRevision) !== revision) {
+          throw fail('A Dine-in payment-only settlement must use the exact unchanged Production content revision.', 'POS_OUTBOX_DINEIN_SETTLE_REVISION_INVALID');
+        }
+        const requestId = String(order.pendingPayment.requestId || order.pendingPayment.request_id || '');
+        const amount = Number(order.pendingPayment.amount);
+        const method = String(order.pendingPayment.method || order.pendingPayment.payment_method || '').trim().toLowerCase();
+        const localPaidAmount = Number(order.localDineInPaidAmount ?? order.paidAmount);
+        if (!outbox.UUID_RE.test(requestId) || !Number.isFinite(amount) || amount <= 0 ||
+            Math.round(amount * 100) !== amount * 100 ||
+            amount !== Number(order.total) || localPaidAmount !== amount ||
+            Number(order.paidAmount) !== amount || Number(order.balanceDue) !== 0 ||
+            String(order.paymentStatus || '').trim().toLowerCase() !== 'paid' ||
+            String(order.status || '').trim().toLowerCase() !== 'completed' ||
+            !['cash','card','bank','wallet','other'].includes(method)) {
+          throw fail('The local Dine-in paid state does not match its exact full-balance settlement request.', 'POS_OUTBOX_DINEIN_SETTLE_PAYMENT_INVALID');
+        }
+        const payload = {
+          orderId: String(order.serverOrderId),
+          localOrderId: String(order.localOrderId),
+          syncOrderId: String(order.syncOrderId),
+          localRevision: revision,
+          payment: { request_id: requestId, amount, payment_method: method }
+        };
+        if (existing.length) {
+          if (existing.length !== 1 || existing[0].kind !== 'dinein_settle' ||
+              existing[0].operationId !== requestId ||
+              Number(existing[0].baseRevision) !== revision ||
+              Number(existing[0].targetRevision) !== revision ||
+              !outbox.sameOperationPayload(existing[0].payload, payload)) {
+            throw fail('The saved Dine-in settlement differs from the immutable queued financial operation. Preserve it for Manager review.', 'POS_OUTBOX_DINEIN_SETTLE_MISMATCH');
+          }
+          return envelope;
+        }
+        return outbox.appendOperation(envelope, {
+          operationId: requestId,
+          kind: 'dinein_settle',
+          baseRevision: revision,
+          targetRevision: revision,
+          payload,
+          createdAt: order.localDineInPaidAt || order.updatedAt || order.createdAt
+        });
+      }
+      if (existing.length && existing.some(operation => operation.kind === 'dinein_settle')) {
+        throw fail('A queued Dine-in settlement has no matching saved local payment intent.', 'POS_OUTBOX_DINEIN_SETTLE_PAYMENT_MISSING');
+      }
       return envelope;
     }
     if (existing.length !== appendOperations.length) {
