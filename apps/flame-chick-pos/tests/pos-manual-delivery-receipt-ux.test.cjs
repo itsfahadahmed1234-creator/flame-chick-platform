@@ -18,7 +18,8 @@ function functionSource(name, nextMarker) {
 }
 
 function regularFunctionSource(name, nextMarker) {
-  const start = source.indexOf('function ' + name + '(');
+  const asyncStart = source.indexOf('async function ' + name + '(');
+  const start = asyncStart !== -1 ? asyncStart : source.indexOf('function ' + name + '(');
   assert.notEqual(start, -1, 'function ' + name + ' must exist');
   const end = source.indexOf(nextMarker, start);
   assert.notEqual(end, -1, 'end marker for ' + name + ' must exist');
@@ -356,6 +357,8 @@ test('persistPosOrderAndQueue commits order and outbox together or commits neith
   const sandbox = {
     STORES: { orders: 'orders', queue: 'queue' },
     queueMicrotask,
+    get: async () => null,
+    posOrderOutboxStore: null,
     db: {
       transaction(stores, mode) {
         transactionCount += 1;
