@@ -4867,7 +4867,7 @@ async function transferActiveDineCheckToTable(tableId){
   const hasPendingAppendRows=!!order.pendingDineInAppend||
     (Array.isArray(order.pendingDineInAppends)&&order.pendingDineInAppends.length>0)||
     !!order.pendingPayment||order.localDineInClosedPendingSync===true||
-    Number(order.localRevision||0)>Number(order.serverLocalRevision||0);
+    (!!order.serverOrderId&&Number(order.localRevision||0)>Number(order.serverLocalRevision||0));
   if(hasPendingAppendRows){
     showToast('This Dine-in check has a saved local operation or payment awaiting exact Production acknowledgement. Finish or review synchronization before moving the table.');
     return;
