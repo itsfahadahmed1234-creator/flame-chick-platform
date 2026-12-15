@@ -1,10 +1,43 @@
 # Flame Chick POS — current continuation handoff
-**Last updated:** December 14, 2026  
+**Last updated:** December 15, 2026  
 **Read this document first when starting a new chat on the POS offline-first reliability work.**  
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
 **Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)
-**Latest Step 3.2 adapter handoff:** [Transactional IndexedDB outbox adapter — December 14](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)
-**Latest operation map:** [POS operation-to-acknowledgement map — December 14](2026-12-14-pos-operation-acknowledgement-map.md)
+**Latest Step 3.2 adapter handoff:** [Transactional IndexedDB outbox adapter — December 14, updated December 15](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)
+**Latest operation map:** [POS operation-to-acknowledgement map — December 14, updated December 15](2026-12-14-pos-operation-acknowledgement-map.md)
+
+## December 15, 2026 — current progress and resume point
+
+**Tested implementation head:** `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616`. Draft PR #61 remains open, unmerged, and based on `release/pos-rider-delivery-optimization-2026-11-28`.
+
+### Phase 3 exact request freeze is now implemented
+- Added immutable per-operation request descriptor and fingerprint to `apps/flame-chick-pos/order-outbox.js`.
+- The descriptor holds only the exact Order API route alias, POST method, no query, and exact frozen V3 JSON body. It never stores tokens, Authorization headers or secrets.
+- Create, append and Dine-in settlement request types have route/identity/revision/payment validation. Delivery collection is explicitly forbidden from this local-order queue.
+- `selectNextOperation()` now returns no legacy operation until it has a frozen request descriptor. Only the first pending operation may be prepared. A prepared request cannot be replaced under the same operation ID.
+- The IndexedDB adapter now exposes `attachRequest()`, committing the frozen request into the existing queue store via a readwrite transaction before a future request send. `acknowledgeOperation()` refuses unprepared requests. Append-plus-payment preserves the payment request on the final append only.
+- These files remain **storage/contract-only**: neither `order-outbox.js` nor `order-outbox-store.js` is loaded by POS `index.html`; current dispatcher and direct queue mutations remain unchanged.
+
+### Native-browser acceptance now passes
+- Added `apps/flame-chick-pos/tests/order-outbox-indexeddb-browser.test.cjs` and made it a required step in `.github/workflows/pos-session-dinein-promotion-checks.yml`.
+- Actual headless Chromium loads the real modules via CDP on a local HTTP origin and tests request freeze, real IndexedDB commit, database close/reopen, atomic order+ack watermark persistence, and abort/no-partial-write behavior.
+- POS Promotion run [49525359972](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359972) passed: core POS suite 139/139, catalog contract 44/44, session/Dine-in/payment suite 65/65, native browser suite 1/1, asset build and Wrangler dry-run.
+- Offline History [49525360025](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525360025) passed. Arrival/Layout [49525359918](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359918) passed.
+- PR disposable local-Supabase workflow [49525359904](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359904) was still in progress at the time of handoff refresh. Check the final conclusion before claiming every PR gate passed. This workflow starts disposable local Supabase with log services excluded and stops it afterward; it does not touch hosted Production Supabase.
+
+### Review upload safeguard / deployment incident
+- The branch's previous automatic push-triggered review-version workflow did upload a review-only Worker version: `ee082725-1101-4ca0-9220-9702932f556d`, preview URL `https://ee082725-flamechickpos.itsfahadahmed1234.workers.dev`, alias `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`.
+- The run reported version upload only and no Production traffic percentage change. Outbox modules are not loaded by POS runtime, so the new outbox logic was not activated. This still was a review deployment, and must be disclosed, not described as “no deployment”.
+- The workflow now requires manual `workflow_dispatch` with `approve_review_upload=true`; push trigger executions are skipped. Verified by workflow run [49524415212](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49524415212).
+- The user clarified there are currently no Production orders and POS is serving in Production. Do not use Production or the `dinein-review` alias for test order/payment/table writes; that alias uses live Production Supabase.
+
+### Next work
+1. Confirm final result of local-Supabase PR run `49525359904`; check current head again.
+2. Begin one operation kind at a time only when its request builder can be bound to the exact frozen source snapshot and the operation is persisted, dispatched, response-validated, and acknowledged with one safe atomic IndexedDB commit.
+3. Do not wire adapter by itself. Migrate persistence helper, dispatcher, all queue readers/pending counts and acknowledgement/order projection transaction together for the chosen operation.
+4. Preserve legacy dual-read, Needs Review protection, empty watermark semantics, first-operation-only ordering and existing sync coordinator.
+5. Resolve table transfer and scheduled cancellation contracts separately; Delivery collection remains in Online Orders.
+6. Continue to defer staff offline access.
 
 ## Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
@@ -12,7 +45,7 @@
 - Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
 - Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
 - Verify the current PR head before editing; this file is itself updated in the PR.
-- Latest tested source/test head: `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2` (docs commits may advance the branch tip; verify before editing).
+- Latest tested implementation head as of December 15: `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616` (the branch tip may advance with handoff-only commits; verify before editing).
 - PR #61 remains **open, Draft, and unmerged**.
 - Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
 
