@@ -6978,7 +6978,7 @@ async function retryLocalOrderSync(localOrderId){
   const order=await get(STORES.orders,localOrderId);if(!order)return;
   const queued=await get(STORES.queue,localOrderId);
   if(queued&&Number(queued.outboxSchemaVersion)>0&&Array.isArray(queued.operations)&&
-     queued.operations[0]?.state==='needs_review'){
+     (String(order.syncStatus||'').toLowerCase()==='needs_review'||queued.operations[0]?.state==='needs_review')){
     showToast('This operation is protected for Manager review and cannot be reset by the ordinary retry action.');
     return;
   }
