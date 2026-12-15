@@ -158,8 +158,9 @@
 
       const body = operation.request.body;
       const response = await sendRequest(operation.request);
-      if (!acknowledgementMatches(body, response)) {
-        throw fail('The server did not confirm the exact Takeaway order identity and revision. The saved create request remains queued.', 'POS_SYNC_ACK_MISMATCH', 503);
+      if (!acknowledgementMatches(body, response) ||
+          String(response.fulfillment_type || '').toLowerCase() !== 'pickup') {
+        throw fail('The server did not confirm the exact Takeaway order identity, fulfillment and revision. The saved create request remains queued.', 'POS_SYNC_ACK_MISMATCH', 503);
       }
       if (operation.payload.payment) {
         const expectedPayment = operation.payload.payment;
@@ -192,7 +193,8 @@
       nextOrder.lastSyncError = '';
       nextOrder.nextSyncAt = 0;
       nextOrder.lastSyncAttemptAt = attemptedAtIso;
-      nextOrder.syncedAt = now() instanceof Date ? now().toISOString() : new Date(now()).toISOString();
+      const completedAt = now();
+      nextOrder.syncedAt = completedAt instanceof Date ? completedAt.toISOString() : new Date(completedAt).toISOString();
 
       const acknowledgement = {
         operationId: operation.operationId,
