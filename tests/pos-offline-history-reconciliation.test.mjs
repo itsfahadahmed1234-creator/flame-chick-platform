@@ -98,7 +98,7 @@ test("local Dine-in table transfer refuses commands that have not been acknowled
   assert.match(transfer, /order\.pendingDineInAppend/);
   assert.match(transfer, /order\.pendingDineInAppends\)&&order\.pendingDineInAppends\.length>0/);
   assert.match(transfer, /order\.pendingPayment\|\|order\.localDineInClosedPendingSync===true/);
-  assert.match(transfer, /Number\(order\.localRevision\|\|0\)>Number\(order\.serverLocalRevision\|\|0\)/);
+  assert.match(transfer, /order\.serverOrderId&&Number\(order\.localRevision\|\|0\)>Number\(order\.serverLocalRevision\|\|0\)/);
   assert.match(transfer, /await persistPosOrderAndQueue\(order,true\)/);
 });
 
