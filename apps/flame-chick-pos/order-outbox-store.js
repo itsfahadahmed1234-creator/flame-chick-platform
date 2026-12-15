@@ -117,6 +117,18 @@
     if (!Number.isSafeInteger(expectedBase) || expectedBase < 1) {
       throw fail('The linked Dine-in check has no valid Production revision.', 'POS_OUTBOX_DINEIN_APPEND_REVISION_INVALID');
     }
+    const coreFields = [
+      'tableId','tableNumber','customerName','phone','notes','discount',
+      'catalogPublicationId','catalogVersion'
+    ];
+    const normalizeCoreValue = (field, value) => {
+      if (field === 'discount' || field === 'catalogVersion') {
+        const number = Number(value ?? 0);
+        return Number.isFinite(number) ? number : null;
+      }
+      const text = String(value ?? '').trim();
+      return field === 'catalogPublicationId' ? text.toLowerCase() : text;
+    };
     for (const row of rows) {
       const baseRevision = Number(row?.baseServerRevision);
       const targetRevision = Number(row?.localRevision);
@@ -130,6 +142,15 @@
           !Array.isArray(row.fullOrderSnapshot.items) ||
           outbox.stableStringify(row.fullItems) !== outbox.stableStringify(row.fullOrderSnapshot.items)) {
         throw fail('A saved Dine-in append is incomplete or has a broken revision chain. No operation was sent.', 'POS_OUTBOX_DINEIN_APPEND_REVISION_INVALID');
+      }
+      const changedCoreFields = coreFields.filter(field =>
+        outbox.stableStringify(normalizeCoreValue(field, order[field])) !==
+        outbox.stableStringify(normalizeCoreValue(field, row.fullOrderSnapshot[field]))
+      );
+      if (changedCoreFields.length) {
+        throw fail('A non-additive Dine-in field changed after an immutable append was saved (' +
+          changedCoreFields.join(', ') + '). Table transfer or core edits are not part of the append command; preserve it for Manager review.',
+          'POS_OUTBOX_DINEIN_APPEND_CORE_DRIFT');
       }
       expectedBase = targetRevision;
     }
