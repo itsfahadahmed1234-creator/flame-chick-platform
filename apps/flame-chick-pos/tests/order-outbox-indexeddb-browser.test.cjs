@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
+const http = require('node:http');
 const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -76,6 +77,15 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'flame-chick-pos-idb-'));
   const activePortFile = join(profile, 'DevToolsActivePort');
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><title>Flame Chick IndexedDB acceptance</title>');
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const httpPort = server.address().port;
   const chromeProcess = spawn(chrome, [
     '--headless=new',
     '--no-sandbox',
@@ -107,7 +117,7 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     assert.ok(port > 0 && browserPath, 'Chromium did not expose DevToolsActivePort.');
     cdp = connectCdp('ws://127.0.0.1:' + port + browserPath);
     await cdp.ready;
-    const target = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const target = await cdp.send('Target.createTarget', { url: 'http://127.0.0.1:' + httpPort + '/index.html' });
     const attached = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
     const sessionId = attached.sessionId;
     await cdp.send('Runtime.enable', {}, sessionId);
@@ -264,6 +274,7 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
   } finally {
     try { cdp?.close(); } catch (_) {}
     try { chromeProcess.kill('SIGTERM'); } catch (_) {}
+    try { server.close(); } catch (_) {}
     try { rmSync(profile, { recursive: true, force: true }); } catch (_) {}
   }
 });
