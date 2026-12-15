@@ -5701,6 +5701,7 @@ async function syncPendingUnifiedPosOrderPass(){
         const dispatched=await takeawayCreateDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
         if(dispatched.handled){sent++;continue;}
         if(dispatched.needsReview){review++;continue;}
+        if(dispatched.notEligible){continue;}
       }
 
       // Recover a first save whose server response was lost. This lookup is
