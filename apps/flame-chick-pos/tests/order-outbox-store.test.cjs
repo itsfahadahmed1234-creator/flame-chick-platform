@@ -8,6 +8,7 @@ const SERVER_ID = 'a2000000-0000-4000-8000-000000000001';
 const CREATE_ID = SYNC_ID;
 const APPEND_1 = 'a3000000-0000-4000-8000-000000000001';
 const APPEND_2 = 'a3000000-0000-4000-8000-000000000002';
+const SETTLE_ID = 'a4000000-0000-4000-8000-000000000001';
 
 function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
 
@@ -841,6 +842,91 @@ function dineInAppendRow(requestId, baseRevision, suffix) {
     createdAt: '2026-12-15T08:00:00.000Z'
   };
 }
+
+function locallyPaidDineIn(overrides = {}) {
+  return linkedDineIn({
+    localRevision: 6,
+    serverLocalRevision: 6,
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    paidAmount: 599,
+    balanceDue: 0,
+    total: 599,
+    localDineInPaidAmount: 599,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    localDineInPaidAt: '2026-12-15T10:00:00.000Z',
+    pendingPayment: { requestId: SETTLE_ID, amount: 599, method: 'cash' },
+    ...overrides
+  });
+}
+
+test('versioned Dine-in envelope creates a payment-only settlement after its acknowledged append watermark', async () => {
+  const openOrder = linkedDineIn({ localRevision: 6, serverLocalRevision: 6 });
+  let envelope = Outbox.wrapLegacyQueueRow(openOrder);
+  envelope = Outbox.appendOperation(envelope, {
+    operationId: APPEND_2,
+    kind: 'dinein_append',
+    baseRevision: 5,
+    targetRevision: 6,
+    payload: {
+      requestId: APPEND_2,
+      baseServerRevision: 5,
+      localRevision: 6,
+      items: [{ productId: 'product-new', variantId: 'variant-new', quantity: 1 }],
+      fullItems: [{ productId: 'product-existing' }, { productId: 'product-new' }]
+    }
+  });
+  envelope = Outbox.acknowledgeOperation(envelope, {
+    operationId: APPEND_2,
+    sequence: 1,
+    localOrderId: openOrder.localOrderId,
+    syncOrderId: openOrder.syncOrderId,
+    localRevision: 6
+  });
+  assert.equal(envelope.operations.length, 0);
+  assert.equal(envelope.lastAcknowledgedSequence, 1);
+
+  const paid = locallyPaidDineIn();
+  const db = new FakeDatabase({
+    orders: { [paid.localOrderId]: openOrder },
+    queue: { [paid.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  const result = await store.persistOrderAndQueue(paid, true);
+  assert.equal(result.queue.operations.length, 1);
+  assert.equal(result.queue.operations[0].kind, 'dinein_settle');
+  assert.equal(result.queue.operations[0].operationId, SETTLE_ID);
+  assert.equal(result.queue.operations[0].sequence, 2);
+  assert.equal(result.queue.operations[0].baseRevision, 6);
+  assert.equal(result.queue.operations[0].targetRevision, 6);
+  assert.deepEqual(result.queue.operations[0].payload, {
+    orderId: SERVER_ID,
+    localOrderId: paid.localOrderId,
+    syncOrderId: SYNC_ID,
+    localRevision: 6,
+    payment: { request_id: SETTLE_ID, amount: 599, payment_method: 'cash' }
+  });
+  assert.equal(result.order.localDineInClosedPendingSync, true);
+  assert.equal(db.get('queue', paid.localOrderId).lastAcknowledgedSequence, 1);
+});
+
+test('versioned Dine-in settlement rejects a changed local amount without mutating either store', async () => {
+  const openOrder = linkedDineIn({ localRevision: 6, serverLocalRevision: 6 });
+  const envelope = Outbox.wrapLegacyQueueRow(openOrder);
+  const paid = locallyPaidDineIn({ pendingPayment: { requestId: SETTLE_ID, amount: 500, method: 'cash' } });
+  const db = new FakeDatabase({
+    orders: { [paid.localOrderId]: openOrder },
+    queue: { [paid.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue(paid, true), {
+    code: 'POS_OUTBOX_DINEIN_SETTLE_PAYMENT_INVALID',
+    status: 409
+  });
+  assert.deepEqual(db.get('orders', paid.localOrderId), openOrder);
+  assert.deepEqual(db.get('queue', paid.localOrderId), envelope);
+});
 
 test('versioned Dine-in queue persists a newly saved tail append as the next immutable operation', async () => {
   const first = dineInAppendRow(APPEND_1, 5, 'new-1');
