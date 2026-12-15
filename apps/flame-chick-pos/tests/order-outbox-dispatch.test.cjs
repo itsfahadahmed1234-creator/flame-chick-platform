@@ -340,6 +340,7 @@ test('manual retry preserves versioned outbox rows and does not reset Manager Re
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const retry = html.slice(start, end);
+  assert.match(retry, /String\(order\.syncStatus\|\|''\)\.toLowerCase\(\)==='needs_review'/);
   assert.match(retry, /queued\.operations\[0\]\?\.state==='needs_review'/);
   assert.match(retry, /await persistPosOrderAndQueue\(order,true\)/);
   assert.doesNotMatch(retry, /put\(STORES\.queue/);
@@ -358,5 +359,19 @@ test('legacy already-paid recovery cannot clear a versioned outbox operation', (
   assert.match(catchBlock, /POS_ORDER_NO_LONGER_EDITABLE'&&!versionedOutboxRow/);
   const queueReuse = html.indexOf('const queueRow=catchQueueRow;', syncError);
   assert.ok(queueReuse > syncError, 'the same versioned queue row must be reused by the final adapter-aware error update');
+});
+
+test('shared POS persistence chooses legacy or versioned format inside the adapter transaction', () => {
+  const appRoot = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+  const start = html.indexOf('async function persistPosOrderAndQueue(');
+  const end = html.indexOf('\n\n\nfunction isRecoverableConfirmedLocalReceiptOutboxGap(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const helper = html.slice(start, end);
+  assert.match(helper, /posOrderOutboxStore\\.persistOrderAndQueue\\(order,queued,\\{preserveLegacy:true\\}\\)/);
+  assert.doesNotMatch(helper, /get\\(STORES\\.queue/);
+  assert.match(helper, /transaction\\.objectStore\\(STORES\\.orders\\)\\.put\\(order\\)/,
+    'the compatibility fallback remains available before the adapter is initialized');
 });
 
