@@ -221,7 +221,8 @@ test('a retry reuses the previously frozen request without rebuilding or changin
     query: null,
     body: buildPayload(legacyTakeaway())
   });
-  assert.equal(harness.buildCalls, 1, 'only the current-order drift check runs; the request body is not rebuilt');
+  assert.equal(harness.buildCalls, 2,
+    'pre-send and post-send drift checks rebuild comparison payloads, while the HTTP request itself remains the frozen descriptor');
   assert.equal(harness.ackCalls, 1);
 });
 
