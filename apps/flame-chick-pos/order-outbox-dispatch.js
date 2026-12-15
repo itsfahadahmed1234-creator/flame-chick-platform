@@ -579,6 +579,11 @@
           String(order.localDineInPaymentSyncState || '').toLowerCase() !== 'pending' ||
           Number(order.serverLocalRevision) !== revision ||
           Number(order.localRevision) !== revision ||
+          Number(operation.baseRevision) !== revision ||
+          String(operation.localOrderId || '') !== String(order.localOrderId || '') ||
+          String(operation.syncOrderId || '') !== String(order.syncOrderId || '') ||
+          (Array.isArray(order.pendingDineInAppends) && order.pendingDineInAppends.length > 0) ||
+          !!order.pendingDineInAppend ||
           !outbox.UUID_RE.test(payment.request_id) ||
           !Number.isFinite(payment.amount) || payment.amount <= 0 ||
           Math.round(payment.amount * 100) !== payment.amount * 100 ||
