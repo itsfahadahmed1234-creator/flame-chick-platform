@@ -356,6 +356,7 @@ test('legacy already-paid recovery cannot clear a versioned outbox operation', (
   assert.match(catchBlock, /const catchQueueRow=await get\(STORES\.queue,candidate\.id\)/);
   assert.match(catchBlock, /versionedOutboxRow=!!\(catchQueueRow&&Number\(catchQueueRow\.outboxSchemaVersion\)>0/);
   assert.match(catchBlock, /POS_ORDER_NO_LONGER_EDITABLE'&&!versionedOutboxRow/);
-  assert.match(catchBlock, /const queueRow=catchQueueRow/);
+  const queueReuse = html.indexOf('const queueRow=catchQueueRow;', syncError);
+  assert.ok(queueReuse > syncError, 'the same versioned queue row must be reused by the final adapter-aware error update');
 });
 
