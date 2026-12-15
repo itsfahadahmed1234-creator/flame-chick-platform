@@ -345,3 +345,17 @@ test('manual retry preserves versioned outbox rows and does not reset Manager Re
   assert.doesNotMatch(retry, /put\(STORES\.queue/);
 });
 
+test('legacy already-paid recovery cannot clear a versioned outbox operation', () => {
+  const appRoot = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+  const recovery = html.indexOf("if(error?.code==='POS_ORDER_NO_LONGER_EDITABLE'&&!versionedOutboxRow)");
+  const syncError = html.indexOf('let syncError=error;', recovery);
+  assert.notEqual(recovery, -1, 'the legacy reconciliation must be guarded by the queue format');
+  assert.notEqual(syncError, -1);
+  const catchBlock = html.slice(html.lastIndexOf('}catch(error){', recovery), syncError);
+  assert.match(catchBlock, /const catchQueueRow=await get\(STORES\.queue,candidate\.id\)/);
+  assert.match(catchBlock, /versionedOutboxRow=!!\(catchQueueRow&&Number\(catchQueueRow\.outboxSchemaVersion\)>0/);
+  assert.match(catchBlock, /POS_ORDER_NO_LONGER_EDITABLE'&&!versionedOutboxRow/);
+  assert.match(catchBlock, /const queueRow=catchQueueRow/);
+});
+
