@@ -123,7 +123,7 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     const browserResult = await cdp.send('Runtime.evaluate', {
       awaitPromise: true,
       returnByValue: true,
-      expression: String.raw\`(async () => {
+      expression: String.raw`(async () => {
         const check = (condition, message) => { if (!condition) throw new Error(message); };
         const dbName = 'flame-chick-pos-native-outbox-acceptance';
         const openDatabase = () => new Promise((resolve, reject) => {
@@ -249,7 +249,7 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           acknowledgementWatermarkSurvivedReopen: true,
           invalidRequestTransactionAborted: true
         };
-      })()\`
+      })()`
     }, sessionId);
 
     if (browserResult.exceptionDetails) {
