@@ -877,6 +877,25 @@ test('versioned Dine-in envelope creates a payment-only settlement after its ack
       fullItems: [{ productId: 'product-existing' }, { productId: 'product-new' }]
     }
   });
+  envelope = Outbox.attachRequest(envelope, APPEND_2, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_2,
+      items: [{ kind: 'product', product_id: 'product-new', product_variant_id: 'variant-new', quantity: 1, modifiers: [] }],
+      full_order_items: [
+        { kind: 'product', product_id: 'product-existing' },
+        { kind: 'product', product_id: 'product-new' }
+      ]
+    }
+  });
   envelope = Outbox.acknowledgeOperation(envelope, {
     operationId: APPEND_2,
     sequence: 1,
