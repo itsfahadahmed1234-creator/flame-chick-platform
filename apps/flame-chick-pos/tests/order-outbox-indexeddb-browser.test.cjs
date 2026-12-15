@@ -483,6 +483,77 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           dineInPersisted.order.pendingDineInAppends === undefined,
           'The real Dine-in dispatcher did not atomically commit its append projection and outbox watermark.');
 
+        // A later payment-only table close must append after the preserved
+        // acknowledgement watermark and use only the dedicated settle action.
+        const paymentRequestId = 'a4000000-0000-4000-8000-000000000004';
+        const paymentLedgerId = 'a5000000-0000-4000-8000-000000000004';
+        const paidDineIn = {
+          ...dineInPersisted.order,
+          status: 'Completed',
+          paymentStatus: 'Paid',
+          paidAmount: 700,
+          balanceDue: 0,
+          total: 700,
+          localDineInPaidAmount: 700,
+          localDineInClosedPendingSync: true,
+          localDineInPaymentSyncState: 'pending',
+          localDineInPaidAt: '2026-12-15T10:08:00.000Z',
+          pendingPayment: { requestId: paymentRequestId, amount: 700, method: 'cash' },
+          syncStatus: 'pending'
+        };
+        await store.persistOrderAndQueue(paidDineIn, true);
+        const settleDispatcher = globalThis.FlameChickPosOrderOutboxDispatch.createDineInSettleDispatcher({
+          outbox: Outbox,
+          store,
+          sendRequest: async request => {
+            check(request.body.action === 'settle_dinein_payment' &&
+              request.body.order_id === serverId4 &&
+              request.body.local_order_id === syncId4 &&
+              request.body.local_revision === 6 &&
+              request.body.request_id === paymentRequestId &&
+              request.body.amount === 700 &&
+              request.body.payment_method === 'cash' &&
+              !Object.hasOwn(request.body, 'items') &&
+              !Object.hasOwn(request.body, 'full_order_items'),
+              'The native settlement dispatcher did not send only the exact payment-only request.');
+            return {
+              ok: true,
+              already_processed: false,
+              order_id: serverId4,
+              local_order_id: syncId4,
+              local_revision: 6,
+              fulfillment_type: 'dine_in',
+              status: 'completed',
+              payment_status: 'paid',
+              total: 700,
+              paid_amount: 700,
+              balance_due: 0,
+              request_id: paymentRequestId,
+              amount: 700,
+              payment_method: 'cash',
+              payment_method_summary: 'cash',
+              payment_id: paymentLedgerId
+            };
+          },
+          acknowledgementMatches: (request, response) => response.ok === true &&
+            response.local_order_id === request.local_order_id &&
+            Number(response.local_revision) === Number(request.local_revision) &&
+            Outbox.UUID_RE.test(String(response.order_id || '')),
+          acknowledgeLocalPayment: OfflineQueue.acknowledgeLocalPayment,
+          now: () => new Date('2026-12-15T10:09:00.000Z')
+        });
+        const settleResult = await settleDispatcher.dispatch(localId4);
+        check(settleResult.handled === true && settleResult.sent === 1,
+          'The native Dine-in payment-only dispatcher did not finish its mocked settlement.');
+        const settledPersisted = await store.read(localId4);
+        check(settledPersisted.queue.operations.length === 0 &&
+          settledPersisted.queue.lastAcknowledgedSequence === 2 &&
+          settledPersisted.queue.lastAcknowledgedOperationId === paymentRequestId &&
+          settledPersisted.order.localDineInClosedPendingSync === false &&
+          settledPersisted.order.pendingPayment === undefined &&
+          settledPersisted.order.serverLocalRevision === 6,
+          'The native settlement dispatcher did not atomically preserve and advance the existing sequence watermark.');
+
         db.close();
         await new Promise((resolve, reject) => {
           const deletion = indexedDB.deleteDatabase(dbName);
@@ -494,7 +565,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           requestSurvivedReopen: true,
           acknowledgementWatermarkSurvivedReopen: true,
           invalidRequestTransactionAborted: true,
-          dineInAppendAcknowledgementPersisted: true
+          dineInAppendAcknowledgementPersisted: true,
+          dineInSettlementAcknowledgementPersisted: true
         };
       })()`
     }, sessionId);
@@ -507,7 +579,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
       requestSurvivedReopen: true,
       acknowledgementWatermarkSurvivedReopen: true,
       invalidRequestTransactionAborted: true,
-      dineInAppendAcknowledgementPersisted: true
+      dineInAppendAcknowledgementPersisted: true,
+      dineInSettlementAcknowledgementPersisted: true
     });
   } finally {
     try { cdp?.close(); } catch (_) {}
