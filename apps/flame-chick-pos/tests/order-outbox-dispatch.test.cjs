@@ -166,6 +166,7 @@ function createHarness(initialOrder, options = {}) {
     store,
     get order() { return JSON.parse(JSON.stringify(order)); },
     get envelope() { return envelope; },
+    setEnvelope(value) { envelope = value; },
     get ackCalls() { return ackCalls; },
     get sendCalls() { return sendCalls; },
     get buildCalls() { return buildCalls; },
@@ -209,7 +210,7 @@ test('a retry reuses the previously frozen request without rebuilding or changin
     query: null,
     body: buildPayload(legacyTakeaway())
   });
-  harness.store.ensureEnvelope = async () => ({ order: harness.order, queue: firstEnvelope });
+  harness.setEnvelope(firstEnvelope);
   const result = await harness.dispatcher.dispatch(LOCAL_ID, () => harness.markAttemptCounted());
 
   assert.equal(result.handled, true);
