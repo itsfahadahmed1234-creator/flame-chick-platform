@@ -1,0 +1,269 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    'google-chrome',
+    'google-chrome-stable',
+    'chromium',
+    'chromium-browser',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium'
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8', stdio: 'ignore' });
+    if (probe.status === 0) return candidate;
+  }
+  throw new Error('A native Chromium/Chrome executable is required for the browser IndexedDB acceptance test.');
+}
+
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function connectCdp(url) {
+  if (typeof WebSocket !== 'function') {
+    throw new Error('Node.js WebSocket support is required for the Chromium CDP test.');
+  }
+  const socket = new WebSocket(url);
+  const pending = new Map();
+  let nextId = 0;
+  let closed = false;
+
+  socket.addEventListener('message', event => {
+    let message;
+    try { message = JSON.parse(String(event.data)); }
+    catch (_) { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const waiter = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) waiter.reject(new Error(message.error.message || 'Chromium DevTools command failed.'));
+    else waiter.resolve(message.result || {});
+  });
+  socket.addEventListener('close', () => {
+    closed = true;
+    for (const waiter of pending.values()) waiter.reject(new Error('Chromium DevTools connection closed.'));
+    pending.clear();
+  });
+
+  const ready = new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', () => reject(new Error('Could not connect to Chromium DevTools.')), { once: true });
+  });
+
+  return {
+    ready,
+    close: () => socket.close(),
+    send(method, params = {}, sessionId) {
+      if (closed) return Promise.reject(new Error('Chromium DevTools connection is closed.'));
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        const message = { id, method, params };
+        if (sessionId) message.sessionId = sessionId;
+        socket.send(JSON.stringify(message));
+      });
+    }
+  };
+}
+
+test('native Chromium IndexedDB commits, aborts and survives a database reopen with exact frozen requests', async () => {
+  const chrome = findChrome();
+  const profile = mkdtempSync(join(tmpdir(), 'flame-chick-pos-idb-'));
+  const activePortFile = join(profile, 'DevToolsActivePort');
+  const chromeProcess = spawn(chrome, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--remote-debugging-port=0',
+    '--user-data-dir=' + profile,
+    'about:blank'
+  ], { stdio: 'ignore' });
+
+  let cdp;
+  try {
+    let port = 0;
+    let browserPath = '';
+    const deadline = Date.now() + 25000;
+    while (Date.now() < deadline) {
+      if (chromeProcess.exitCode !== null) throw new Error('Chromium exited before enabling its DevTools endpoint.');
+      try {
+        const lines = readFileSync(activePortFile, 'utf8').trim().split(/\r?\n/);
+        port = Number(lines[0]);
+        browserPath = lines[1] || '';
+        if (Number.isInteger(port) && port > 0 && browserPath.startsWith('/devtools/browser/')) break;
+      } catch (_) {}
+      await delay(100);
+    }
+    assert.ok(port > 0 && browserPath, 'Chromium did not expose DevToolsActivePort.');
+    cdp = connectCdp('ws://127.0.0.1:' + port + browserPath);
+    await cdp.ready;
+    const target = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const attached = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    const sessionId = attached.sessionId;
+    await cdp.send('Runtime.enable', {}, sessionId);
+
+    const outboxSource = readFileSync(join(__dirname, '..', 'order-outbox.js'), 'utf8');
+    const storeSource = readFileSync(join(__dirname, '..', 'order-outbox-store.js'), 'utf8');
+    const loaded = await cdp.send('Runtime.evaluate', {
+      expression: outboxSource + '\n' + storeSource + '\ntrue',
+      returnByValue: true
+    }, sessionId);
+    assert.equal(loaded.result?.value, true, 'The production outbox modules must load in the real browser.');
+
+    const browserResult = await cdp.send('Runtime.evaluate', {
+      awaitPromise: true,
+      returnByValue: true,
+      expression: String.raw\`(async () => {
+        const check = (condition, message) => { if (!condition) throw new Error(message); };
+        const dbName = 'flame-chick-pos-native-outbox-acceptance';
+        const openDatabase = () => new Promise((resolve, reject) => {
+          const request = indexedDB.open(dbName, 1);
+          request.onupgradeneeded = () => {
+            request.result.createObjectStore('orders', { keyPath: 'localOrderId' });
+            request.result.createObjectStore('queue', { keyPath: 'localOrderId' });
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error || new Error('IndexedDB open failed.'));
+        });
+        const transactionDone = transaction => new Promise((resolve, reject) => {
+          transaction.oncomplete = resolve;
+          transaction.onabort = () => reject(transaction.error || new Error('IndexedDB seed transaction aborted.'));
+          transaction.onerror = () => reject(transaction.error || new Error('IndexedDB seed transaction failed.'));
+        });
+        const seed = async (db, order) => {
+          const transaction = db.transaction(['orders', 'queue'], 'readwrite');
+          transaction.objectStore('orders').put(order);
+          transaction.objectStore('queue').put(order);
+          await transactionDone(transaction);
+        };
+        const order = (localOrderId, syncOrderId) => ({
+          localOrderId, syncOrderId, orderSource: 'POS',
+          fulfillmentType: 'Takeaway', localRevision: 1,
+          items: [{ productId: 'product-1', variantId: 'variant-1', quantity: 1 }],
+          customerName: 'Browser acceptance', status: 'Pending',
+          checkoutPending: false, syncStatus: 'pending',
+          receiptConfirmedAt: '2026-12-15T10:00:00.000Z',
+          createdAt: '2026-12-15T10:00:00.000Z'
+        });
+        const requestFor = (syncOrderId, revision) => ({
+          endpoint: 'flame-chick-order-api',
+          method: 'POST',
+          query: null,
+          body: {
+            action: 'sync_pos_order',
+            local_order_id: syncOrderId,
+            local_revision: revision,
+            publication_id: 'publication-browser-test',
+            version_id: 'version-browser-test',
+            fulfillment_type: 'pickup',
+            customer: { name: 'Browser acceptance', phone: null },
+            notes: '',
+            items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+          }
+        });
+
+        const Outbox = globalThis.FlameChickPosOrderOutbox;
+        const StoreModule = globalThis.FlameChickPosOrderOutboxStore;
+        check(Outbox && StoreModule, 'The actual POS outbox modules did not register in Chromium.');
+        const localId1 = 'LOCAL-NATIVE-OUTBOX-1';
+        const syncId1 = 'a1000000-0000-4000-8000-000000000001';
+        let db = await openDatabase();
+        await seed(db, order(localId1, syncId1));
+
+        let store = StoreModule.createOrderOutboxStore({
+          db, stores: { orders: 'orders', queue: 'queue' }, outbox: Outbox
+        });
+        const exactRequest = requestFor(syncId1, 1);
+        const prepared = await store.attachRequest(localId1, syncId1, exactRequest);
+        check(prepared.operation.requestFingerprint === Outbox.stableStringify(exactRequest),
+          'The exact request fingerprint was not persisted.');
+        check(Outbox.selectNextOperation(prepared.queue)?.operationId === syncId1,
+          'The operation did not become dispatchable after the transaction committed.');
+
+        db.close();
+        db = await openDatabase();
+        store = StoreModule.createOrderOutboxStore({
+          db, stores: { orders: 'orders', queue: 'queue' }, outbox: Outbox
+        });
+        const reloaded = await store.read(localId1);
+        check(JSON.stringify(reloaded.queue.operations[0].request) === JSON.stringify(exactRequest),
+          'The immutable request body did not survive a real database close/reopen.');
+        const ack = await store.acknowledgeOperation(localId1, {
+          operationId: syncId1, sequence: 1, localOrderId: localId1,
+          syncOrderId: syncId1, localRevision: 1
+        }, {
+          serverOrderId: 'a2000000-0000-4000-8000-000000000001',
+          serverLocalRevision: 1, syncStatus: 'synced'
+        });
+        check(ack.queue.operations.length === 0 &&
+          ack.queue.lastAcknowledgedSequence === 1 &&
+          ack.queue.lastAcknowledgedOperationId === syncId1,
+          'The exact acknowledgement did not atomically advance the watermark.');
+
+        db.close();
+        db = await openDatabase();
+        store = StoreModule.createOrderOutboxStore({
+          db, stores: { orders: 'orders', queue: 'queue' }, outbox: Outbox
+        });
+        const watermark = await store.read(localId1);
+        check(watermark.queue.operations.length === 0 &&
+          watermark.queue.lastAcknowledgedSequence === 1 &&
+          watermark.order.serverLocalRevision === 1,
+          'The order projection and acknowledgement watermark did not survive database reopen.');
+
+        const localId2 = 'LOCAL-NATIVE-OUTBOX-2';
+        const syncId2 = 'a1000000-0000-4000-8000-000000000002';
+        await seed(db, order(localId2, syncId2));
+        let aborted = false;
+        try {
+          await store.attachRequest(localId2, syncId2, requestFor(syncId2, 2));
+        } catch (error) {
+          aborted = error?.code === 'POS_OUTBOX_REQUEST_MISMATCH';
+        }
+        check(aborted, 'A request with a different local revision must abort the IndexedDB transaction.');
+        const afterAbort = await store.read(localId2);
+        check(afterAbort.queue.outboxSchemaVersion === undefined &&
+          afterAbort.queue.operations === undefined &&
+          afterAbort.order.syncStatus === 'pending',
+          'An aborted request preparation partially committed its queue/order changes.');
+
+        db.close();
+        await new Promise((resolve, reject) => {
+          const deletion = indexedDB.deleteDatabase(dbName);
+          deletion.onsuccess = resolve;
+          deletion.onerror = () => reject(deletion.error || new Error('IndexedDB test database cleanup failed.'));
+          deletion.onblocked = () => reject(new Error('IndexedDB test database deletion was blocked.'));
+        });
+        return {
+          requestSurvivedReopen: true,
+          acknowledgementWatermarkSurvivedReopen: true,
+          invalidRequestTransactionAborted: true
+        };
+      })()\`
+    }, sessionId);
+
+    if (browserResult.exceptionDetails) {
+      throw new Error(browserResult.exceptionDetails.exception?.description ||
+        browserResult.exceptionDetails.text || 'The native IndexedDB browser test failed.');
+    }
+    assert.deepEqual(browserResult.result?.value, {
+      requestSurvivedReopen: true,
+      acknowledgementWatermarkSurvivedReopen: true,
+      invalidRequestTransactionAborted: true
+    });
+  } finally {
+    try { cdp?.close(); } catch (_) {}
+    try { chromeProcess.kill('SIGTERM'); } catch (_) {}
+    try { rmSync(profile, { recursive: true, force: true }); } catch (_) {}
+  }
+});
