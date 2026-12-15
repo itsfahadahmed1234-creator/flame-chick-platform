@@ -4864,6 +4864,11 @@ async function transferActiveDineCheckToTable(tableId){
   let order=await get(STORES.orders,activeDineCheckId);
   if(!order){showToast('Open check could not be found');return;}
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
+  const pendingAppendRows=offlineQueue?.normalizeAppendQueue?.(order)||[];
+  if(pendingAppendRows.length){
+    showToast('This Dine-in check has saved add-ons waiting for Production sync. Finish or review synchronization before moving the table.');
+    return;
+  }
   if(order.initialDineInSyncSnapshot&&!order.serverOrderId&&offlineQueue?.rebaseInitialDineInTable){
     const rebased=offlineQueue.rebaseInitialDineInTable(order,target.id,target.name);
     if(rebased)order=rebased;
@@ -4880,8 +4885,7 @@ async function transferActiveDineCheckToTable(tableId){
   order.syncAttempts=0;
   order.lastSyncError='';
   order.nextSyncAt=0;
-  await put(STORES.orders,order);
-  await put(STORES.queue,order);
+  await persistPosOrderAndQueue(order,true);
   selectedTableId=target.id;
   $('selectedTableBadge').textContent=target.name;
   $('selectTableBtn').textContent='Change table';
