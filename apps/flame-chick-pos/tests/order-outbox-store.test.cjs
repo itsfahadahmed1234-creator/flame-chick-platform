@@ -751,3 +751,41 @@ test('runtime preserveLegacy queue deletion keeps legacy compatibility while sti
   assert.equal(reviewDb.get('queue', review.localOrderId).syncStatus, 'needs_review');
 });
 
+test('runtime preserveLegacy option continues saving pre-migration POS rows without a sync UUID', async () => {
+  const order = baseOrder({ fulfillmentType: 'Dine-in' });
+  delete order.syncOrderId;
+  const legacyQueue = { ...order, legacyMarker: 'old-row' };
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: legacyQueue }
+  });
+  const store = createStore(db);
+  const updated = { ...order, status: 'Open', syncStatus: 'failed', lastSyncError: 'offline' };
+  await store.persistOrderAndQueue(updated, true, { preserveLegacy: true });
+  const saved = db.get('queue', order.localOrderId);
+  assert.equal(saved.outboxSchemaVersion, undefined);
+  assert.equal(saved.syncOrderId, undefined);
+  assert.equal(saved.legacyMarker, 'old-row');
+  assert.equal(saved.status, 'Open');
+  assert.equal(db.get('orders', order.localOrderId).syncOrderId, undefined);
+});
+
+test('runtime preserveLegacy still rejects conflicting non-empty sync IDs between legacy order and queue', async () => {
+  const order = baseOrder();
+  const legacyQueue = {
+    ...order,
+    syncOrderId: 'a9000000-0000-4000-8000-000000000009'
+  };
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: legacyQueue }
+  });
+  const store = createStore(db);
+  await assert.rejects(
+    store.persistOrderAndQueue({ ...order, customerName: 'Must not overwrite' }, true, { preserveLegacy: true }),
+    { code: 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH' }
+  );
+  assert.deepEqual(db.get('orders', order.localOrderId), order);
+  assert.deepEqual(db.get('queue', order.localOrderId), legacyQueue);
+});
+
