@@ -1,9 +1,20 @@
 # Flame Chick POS — operation-to-acknowledgement map
-**Date:** December 14, 2026  
+**Original date:** December 14, 2026  
 **Status:** Operation map completed; response-correlation contract fixes implemented and validated on the current branch. Runtime outbox integration remains deliberately gated.  
 **Source branch:** `fix/pos-dinein-table-amendments-2026-12-09`  
 **PR:** #61 (open, Draft, unmerged)  
-**Latest tested branch head:** `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2` (forward-only acknowledgement migration, API/client validation and regression tests).
+**December 15 tested implementation head:** `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616` (frozen request descriptors, transactional request persistence, acknowledgement gating, and native-browser IndexedDB CI).
+
+## December 15, 2026 — frozen request and acknowledgement gate
+
+At implementation head `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616`:
+- The pure helper and adapter have a validated immutable request descriptor and `attachRequest()`.
+- Legacy queue conversions are still dual-readable, but they are not dispatchable until a canonical request has been durably attached. This prevents retry from silently rebuilding the network body from a newer mutable order projection.
+- An acknowledgement is rejected until the exact descriptor exists. The adapter's future dispatcher must validate response identity and financial state, then atomically commit both the order projection and watermark.
+- Append-plus-payment attaches the payment to the last pending append only. A payment-only linked Dine-in close remains the separate `settle_dinein_payment` operation. Delivery collection remains outside the local dispatcher.
+- POS CI: Promotion [49525359972](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359972) passed including native Chromium IndexedDB; Offline History [49525360025](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525360025) passed; Arrival/Layout [49525359918](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359918) passed. PR disposable local-Supabase revision/payment/replay/table-release run [49525359904](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359904) remained in progress at this update. It uses disposable local Supabase with log services excluded.
+- Review upload guard: the branch review-only uploader now requires manually dispatched `approve_review_upload=true`; its automatic push invocation was verified skipped. An earlier run uploaded review-only version `ee082725-1101-4ca0-9220-9702932f556d` to the `dinein-review` alias. It reported no Production traffic shift. Do not use that alias for test orders; it is backed by live Production Supabase.
+- User clarification December 15: no Production orders currently, POS is serving in Production. No Production data writes are authorized by this clarification.
 
 ## Purpose and non-negotiable rule
 This document maps the current POS source paths to durable outbox operation kinds, identities, revisions and the server evidence needed before an operation may be acknowledged. It does not authorize a runtime switch by itself.
@@ -61,8 +72,11 @@ The Step 3.2 adapter is storage-only and must remain unwired until the dispatche
 - The current `persistPosOrderAndQueue()` writes the raw order projection into `queue`, overwriting a versioned envelope if used unchanged.
 - The current dispatcher reads queue-row existence as eligibility and deletes the queue row on completion. It does not call `acknowledgeOperation()` or advance the acknowledgement watermark.
 - Wiring the adapter alone is unsafe: pending operations would either be rejected when the old code requests `queued=false`, or be lost if a legacy delete were allowed. The old dispatcher could also misinterpret an empty watermark row as pending work.
-- `wrapLegacyQueueRow()` currently creates a compatibility operation from the legacy order/append/payment data. For a create it stores an order projection (`payload:{order}`), not the fully built, frozen V3 HTTP request. Treat it as a legacy conversion scaffold, not as proof that a network-ready immutable request has been captured. Before dispatch, freeze the exact route/version and canonical payload required for deterministic replay.
-- The next runtime change must atomically preserve/update the compatibility mirror and envelope, dispatch only the next pending operation for each local order, record attempt/retry metadata without changing the immutable payload/fingerprint, and acknowledge only after operation-specific validation. Acknowledgement and order projection update must commit in the same IndexedDB transaction.
+- `wrapLegacyQueueRow()` remains a compatibility conversion scaffold. Its create `payload:{order}` is still a legacy projection, not the immutable V3 HTTP request. The conversion now intentionally leaves `request:null`; `selectNextOperation()` refuses to select it. The dispatcher must call `attachRequest()` only after building the exact V3 Order API request from the correct persisted source snapshot.
+- Each operation may now carry a frozen request descriptor: `{endpoint:'flame-chick-order-api',method:'POST',query:null,body:<exact V3 JSON>}`, with a stable `requestFingerprint`. Headers, access tokens and other credentials are never persisted. The helper validates create identity/revision/catalog fields; append base/target revision, append UUID and full-order lines; and dedicated Dine-in settlement order/payment identity. Delivery collection is deliberately rejected from this local-order dispatcher.
+- Only the first non-Needs-Review operation can be prepared. A descriptor is immutable under its operation ID; the same descriptor may be attached idempotently. An operation cannot be acknowledged until its frozen request exists and its fingerprint matches (`POS_OUTBOX_ACK_UNPREPARED`). The final queued Dine-in append carries the exact saved payment intent for append-plus-payment.
+- The transactional adapter now persists request preparation in a readwrite transaction over the existing order and queue stores. This preparation itself is not network dispatch and does not mutate the order projection.
+- The next runtime change must atomically preserve/update the compatibility mirror and envelope, prepare the exact request, dispatch only the next pending operation for each local order, record retry metadata without changing the immutable request/payload fingerprints, validate the complete operation-specific response, and commit the acknowledgement watermark and order projection together in one IndexedDB transaction.
 - Keep per-order sequence order. Different orders may progress independently. Empty envelopes with a non-zero acknowledged watermark are not pending and must be excluded from UI counts, retries and dispatcher candidates.
 - Keep strict Needs Review behavior: do not auto-convert/dispatch or delete historical review rows.
 - Migrate one flow at a time only after native-browser IndexedDB transaction/refresh tests run in an environment where Chromium is available.
