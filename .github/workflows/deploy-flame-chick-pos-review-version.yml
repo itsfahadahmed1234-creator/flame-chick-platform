@@ -7,17 +7,24 @@ on:
     paths:
       - "apps/flame-chick-pos/**"
       - ".github/workflows/deploy-flame-chick-pos-review-version.yml"
+  workflow_dispatch:
+    inputs:
+      approve_review_upload:
+        description: "Explicitly approve uploading a review-only POS Worker version. This does not change Production traffic."
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: flamechickpos-dinein-review-version
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   upload-review-version:
-    if: github.ref == 'refs/heads/fix/pos-dinein-table-amendments-2026-12-09'
+    if: github.event_name == 'workflow_dispatch' && inputs.approve_review_upload == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
