@@ -537,7 +537,28 @@ function createDineInHarness(initialOrder, options = {}) {
     syncPayloadContentSignature: SyncV3.syncPayloadContentSignature,
     sendRequest: async request => {
       sends.push(cloneForTest(request));
-      if (options.onSend) await options.onSend(request, { get order() { return cloneForTest(order); }, set order(value) { order = cloneForTest(value); }, get queue() { return cloneForTest(queue); }, set queue(value) { queue = cloneForTest(value); } });
+      if (options.onSend) await options.onSend(request, {
+        get order() { return cloneForTest(order); },
+        set order(value) { order = cloneForTest(value); },
+        get queue() { return cloneForTest(queue); },
+        set queue(value) { queue = cloneForTest(value); },
+        appendTail(row) {
+          order = {
+            ...order,
+            localRevision: row.localRevision,
+            items: cloneForTest(row.fullItems),
+            pendingDineInAppends: [...order.pendingDineInAppends, cloneForTest(row)]
+          };
+          queue = Outbox.appendOperation(queue, {
+            operationId: row.requestId,
+            kind: 'dinein_append',
+            baseRevision: row.baseServerRevision,
+            targetRevision: row.localRevision,
+            payload: row,
+            createdAt: row.createdAt
+          });
+        }
+      });
       if (options.sendRequest) return options.sendRequest(request, sends.length);
       return cloneForTest(options.response || {
         ok: true,
