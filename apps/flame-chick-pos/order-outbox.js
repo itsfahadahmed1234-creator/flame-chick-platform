@@ -235,6 +235,7 @@
       ? Number(row.serverLocalRevision) : null;
     const operations = [];
     let sequence = 1;
+    const payment = paymentPayload(row.pendingPayment);
 
     if (!row.serverOrderId) {
       if (!isDineIn && (
@@ -245,7 +246,6 @@
         throw fail('Only a receipt-confirmed pending Takeaway or Delivery order can become a create operation.', 'POS_OUTBOX_UNCONFIRMED_CREATE');
       }
       const payload = { order };
-      const payment = paymentPayload(row.pendingPayment);
       if (payment) payload.payment = payment;
       operations.push(legacyOperation({
         operationId: syncOrderId, localOrderId, syncOrderId, sequence: sequence++,
@@ -259,8 +259,10 @@
       throw fail('Legacy Dine-in append commands must be attached to a revisioned server Dine-in order.', 'POS_OUTBOX_LEGACY_APPEND_INVALID');
     }
     let expectedAppendBase = serverRevision;
-    for (const append of appendRows) {
+    for (let appendIndex = 0; appendIndex < appendRows.length; appendIndex++) {
+      const append = appendRows[appendIndex];
       const appendPayload = clone(append);
+      if (payment && appendIndex === appendRows.length - 1) appendPayload.payment = clone(payment);
       const baseRevision = normalizeRevision(append.baseServerRevision, 'Dine-in append base revision', false);
       const targetRevision = normalizeRevision(append.localRevision, 'Dine-in append target revision', false);
       if (baseRevision !== expectedAppendBase || targetRevision <= baseRevision) {
@@ -278,7 +280,6 @@
       throw fail('The local Dine-in revision does not match the end of its pending append queue.', 'POS_OUTBOX_LEGACY_APPEND_REVISION_CONFLICT');
     }
 
-    const payment = paymentPayload(row.pendingPayment);
     if (payment && row.serverOrderId && !appendRows.length) {
       let kind = null;
       let targetRevision = null;
