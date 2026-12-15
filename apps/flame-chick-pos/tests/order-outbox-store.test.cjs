@@ -703,7 +703,7 @@ test('runtime preserveLegacy option keeps versioned Takeaway operations and wate
   }, {
     operationId: APPEND_1,
     kind: 'create_order',
-    baseRevision: 0,
+    baseRevision: null,
     targetRevision: 1,
     payload: { order: { ...order } }
   });
