@@ -368,6 +368,10 @@ test('selectNextOperation never skips the first operation for a later sequence',
   });
   assert.equal(Outbox.selectNextOperation(prepared).operationId, APPEND_1);
   const failed = Outbox.updateOperation(prepared, APPEND_1, { state: 'failed', attempts: 1 });
+  assert.deepEqual(failed.operations[0].request, prepared.operations[0].request,
+    'retry-state updates must preserve the exact frozen request');
+  assert.equal(failed.operations[0].requestFingerprint, prepared.operations[0].requestFingerprint,
+    'retry-state updates must preserve the frozen request fingerprint');
   assert.equal(Outbox.selectNextOperation(failed).operationId, APPEND_1, 'a retry can only retry the prepared first operation');
   const review = Outbox.updateOperation(failed, APPEND_1, { state: 'needs_review', attempts: 1 });
   assert.equal(Outbox.selectNextOperation(review), null, 'Manager Review blocks the later operation');
