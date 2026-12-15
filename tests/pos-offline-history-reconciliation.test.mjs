@@ -84,6 +84,24 @@ test("history reconciliation never deletes a pending outbox operation and retain
   assert.doesNotMatch(reconcile, /await del\(STORES\.queue,latest\.localOrderId\)/);
 });
 
+test("remote table refresh preserves all local unacknowledged Dine-in commands", () => {
+  const openTable = functionSource(pos, "openOrStartTable");
+  assert.match(openTable, /existing\.pendingDineInAppend/);
+  assert.match(openTable, /existing\.pendingDineInAppends\)&&existing\.pendingDineInAppends\.length>0/);
+  assert.match(openTable, /existing\.pendingPayment\|\|existing\.localDineInClosedPendingSync===true/);
+  assert.match(openTable, /Number\(existing\.localRevision\|\|0\)>Number\(existing\.serverLocalRevision\|\|0\)/);
+  assert.match(openTable, /saved local Dine-in operation or payment waiting for exact Production acknowledgement/);
+});
+
+test("local Dine-in table transfer refuses commands that have not been acknowledged", () => {
+  const transfer = functionSource(pos, "transferActiveDineCheckToTable");
+  assert.match(transfer, /order\.pendingDineInAppend/);
+  assert.match(transfer, /order\.pendingDineInAppends\)&&order\.pendingDineInAppends\.length>0/);
+  assert.match(transfer, /order\.pendingPayment\|\|order\.localDineInClosedPendingSync===true/);
+  assert.match(transfer, /Number\(order\.localRevision\|\|0\)>Number\(order\.serverLocalRevision\|\|0\)/);
+  assert.match(transfer, /await persistPosOrderAndQueue\(order,true\)/);
+});
+
 test("history summary refresh reconciles POS rows without replacing newer local edits", () => {
   const load = functionSource(pos, "loadHistoryTab");
   const loadMore = functionSource(pos, "loadMoreHistory");
