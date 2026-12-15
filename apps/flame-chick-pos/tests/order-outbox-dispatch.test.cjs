@@ -775,3 +775,200 @@ test('Dine-in append with an attached payment requires exact append and full-pay
   assert.equal(harness.queue.operations.length, 0);
 });
 
+
+function dineInSettlementOrder(overrides = {}) {
+  return {
+    ...dineInOrder(),
+    serverLocalRevision: 5,
+    localRevision: 5,
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    paidAmount: 700,
+    balanceDue: 0,
+    total: 700,
+    localDineInPaidAmount: 700,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    localDineInPaidAt: '2026-12-15T10:00:00.000Z',
+    pendingPayment: { requestId: DINEIN_PAYMENT_ID, amount: 700, method: 'cash' },
+    pendingDineInAppends: undefined,
+    ...overrides
+  };
+}
+
+function createDineInSettleHarness(initialOrder, options = {}) {
+  let order = cloneForTest(initialOrder);
+  let queue = Outbox.wrapLegacyQueueRow(initialOrder);
+  const sends = [];
+  const store = {
+    async ensureEnvelope(localOrderId) {
+      assert.equal(localOrderId, DINEIN_LOCAL_ID);
+      if (!(Number(queue.outboxSchemaVersion) > 0)) queue = Outbox.wrapLegacyQueueRow(queue);
+      return queue;
+    },
+    async read(localOrderId) {
+      assert.equal(localOrderId, DINEIN_LOCAL_ID);
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async attachRequest(localOrderId, operationId, request) {
+      queue = Outbox.attachRequest(queue, operationId, request);
+      const operation = queue.operations.find(row => row.operationId === operationId);
+      return { order: cloneForTest(order), queue: cloneForTest(queue), operation: cloneForTest(operation) };
+    },
+    async updateOperation(localOrderId, operationId, changes, orderChanges) {
+      queue = Outbox.updateOperation(queue, operationId, changes);
+      order = { ...order, ...cloneForTest(orderChanges || {}) };
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async acknowledgeOperation(localOrderId, acknowledgement, orderUpdater) {
+      const acknowledged = cloneForTest(queue.operations[0]);
+      queue = Outbox.acknowledgeOperation(queue, acknowledgement);
+      const nextOrder = typeof orderUpdater === 'function'
+        ? orderUpdater(cloneForTest(order), acknowledged)
+        : { ...order, ...cloneForTest(orderUpdater || {}) };
+      if (nextOrder && typeof nextOrder.then === 'function') throw new Error('async updater is not supported in this harness');
+      order = cloneForTest(nextOrder);
+      return { order: cloneForTest(order), queue: cloneForTest(queue), acknowledgedOperation: acknowledged };
+    }
+  };
+  const dispatcher = Dispatch.createDineInSettleDispatcher({
+    outbox: Outbox,
+    store,
+    sendRequest: async request => {
+      sends.push(cloneForTest(request));
+      if (options.sendRequest) return options.sendRequest(request, sends.length);
+      return cloneForTest(options.response || {
+        ok: true,
+        already_processed: false,
+        order_id: DINEIN_SERVER_ID,
+        local_order_id: DINEIN_SYNC_ID,
+        local_revision: 5,
+        fulfillment_type: 'dine_in',
+        status: 'completed',
+        payment_status: 'paid',
+        total: 700,
+        paid_amount: 700,
+        balance_due: 0,
+        request_id: DINEIN_PAYMENT_ID,
+        amount: 700,
+        payment_method: 'cash',
+        payment_method_summary: 'cash',
+        payment_id: DINEIN_PAYMENT_LEDGER_ID
+      });
+    },
+    acknowledgementMatches: SyncV3.acknowledgementMatches,
+    acknowledgeLocalPayment: OfflineQueue.acknowledgeLocalPayment,
+    now: () => new Date('2026-12-15T10:05:00.000Z')
+  });
+  return {
+    dispatcher, store, sends,
+    get order() { return cloneForTest(order); },
+    get queue() { return cloneForTest(queue); }
+  };
+}
+
+test('Dine-in payment-only settlement freezes the dedicated request and atomically acknowledges local payment', async () => {
+  const harness = createDineInSettleHarness(dineInSettlementOrder());
+  const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
+  assert.equal(result.handled, true);
+  assert.equal(result.sent, 1);
+  assert.equal(harness.sends.length, 1);
+  const body = harness.sends[0].body;
+  assert.equal(body.action, 'settle_dinein_payment');
+  assert.equal(body.order_id, DINEIN_SERVER_ID);
+  assert.equal(body.local_order_id, DINEIN_SYNC_ID);
+  assert.equal(body.local_revision, 5);
+  assert.equal(body.request_id, DINEIN_PAYMENT_ID);
+  assert.equal(body.amount, 700);
+  assert.equal(body.payment_method, 'cash');
+  assert.equal(Object.hasOwn(body, 'items'), false);
+  assert.equal(Object.hasOwn(body, 'full_order_items'), false);
+  assert.equal(Object.hasOwn(body, 'amendment_mode'), false);
+  assert.equal(harness.queue.operations.length, 0);
+  assert.equal(harness.queue.lastAcknowledgedSequence, 1);
+  assert.equal(harness.queue.lastAcknowledgedOperationId, DINEIN_PAYMENT_ID);
+  assert.equal(harness.order.localDineInClosedPendingSync, false);
+  assert.equal(harness.order.localDineInPaymentSyncState, 'confirmed');
+  assert.equal(harness.order.pendingPayment, undefined);
+  assert.equal(harness.order.paymentStatus, 'Paid');
+  assert.equal(harness.order.serverPaymentStatus, 'paid');
+  assert.equal(harness.order.syncStatus, 'synced');
+});
+
+test('Dine-in payment-only retry reuses the same frozen settlement request after network interruption', async () => {
+  let failFirst = true;
+  const harness = createDineInSettleHarness(dineInSettlementOrder(), {
+    sendRequest: async request => {
+      if (failFirst) { failFirst = false; throw Object.assign(new Error('network interruption'), { name: 'TypeError' }); }
+      return {
+        ok: true,
+        order_id: DINEIN_SERVER_ID,
+        local_order_id: DINEIN_SYNC_ID,
+        local_revision: 5,
+        fulfillment_type: 'dine_in',
+        status: 'completed',
+        payment_status: 'paid',
+        total: 700,
+        paid_amount: 700,
+        balance_due: 0,
+        request_id: DINEIN_PAYMENT_ID,
+        amount: 700,
+        payment_method: 'cash',
+        payment_method_summary: 'cash',
+        payment_id: DINEIN_PAYMENT_LEDGER_ID
+      };
+    }
+  });
+  await assert.rejects(harness.dispatcher.dispatch(DINEIN_LOCAL_ID), { name: 'TypeError' });
+  const frozen = harness.queue.operations[0].request;
+  assert.ok(frozen);
+  const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
+  assert.equal(result.handled, true);
+  assert.deepEqual(harness.sends[0], harness.sends[1]);
+  assert.deepEqual(harness.sends[1], frozen);
+});
+
+test('wrong Dine-in settlement identity or payment correlation never clears the local payment', async () => {
+  const harness = createDineInSettleHarness(dineInSettlementOrder(), {
+    response: {
+      ok: true,
+      order_id: DINEIN_SERVER_ID,
+      local_order_id: DINEIN_SYNC_ID,
+      local_revision: 5,
+      fulfillment_type: 'dine_in',
+      status: 'completed',
+      payment_status: 'paid',
+      total: 700,
+      paid_amount: 700,
+      balance_due: 0,
+      request_id: 'ac000000-0000-4000-8000-000000000001',
+      amount: 700,
+      payment_method: 'cash',
+      payment_id: DINEIN_PAYMENT_LEDGER_ID
+    }
+  });
+  await assert.rejects(harness.dispatcher.dispatch(DINEIN_LOCAL_ID), {
+    code: 'POS_DINE_IN_PAYMENT_ACK_MISMATCH'
+  });
+  assert.equal(harness.queue.operations.length, 1);
+  assert.equal(harness.queue.operations[0].operationId, DINEIN_PAYMENT_ID);
+  assert.ok(harness.queue.operations[0].request);
+  assert.equal(harness.order.localDineInClosedPendingSync, true);
+  assert.equal(harness.order.pendingPayment.requestId, DINEIN_PAYMENT_ID);
+});
+
+test('Dine-in payment-only dispatcher refuses revision drift and append queues', async () => {
+  const changedRevision = createDineInSettleHarness(dineInSettlementOrder({ localRevision: 6 }));
+  await assert.rejects(changedRevision.dispatcher.dispatch(DINEIN_LOCAL_ID), {
+    code: 'POS_OUTBOX_DINEIN_SETTLE_LOCAL_MISMATCH'
+  });
+  assert.equal(changedRevision.sends.length, 0);
+
+  const appendPending = createDineInSettleHarness(dineInSettlementOrder({
+    pendingDineInAppends: [{ requestId: DINEIN_APPEND_1 }]
+  }));
+  const result = await appendPending.dispatcher.dispatch(DINEIN_LOCAL_ID);
+  assert.equal(result.notEligible, true);
+  assert.equal(appendPending.sends.length, 0);
+});
+
