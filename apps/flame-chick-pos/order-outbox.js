@@ -402,7 +402,9 @@
       attempts: changes.attempts ?? current.attempts,
       nextAttemptAt: changes.nextAttemptAt ?? current.nextAttemptAt,
       lastAttemptAt: changes.lastAttemptAt ?? current.lastAttemptAt,
-      lastError: changes.lastError ?? current.lastError
+      lastError: changes.lastError ?? current.lastError,
+      request: current.request,
+      requestFingerprint: current.requestFingerprint
     });
     const operations = envelope.operations.slice();
     operations[index] = next;
