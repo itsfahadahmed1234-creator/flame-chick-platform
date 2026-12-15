@@ -478,3 +478,122 @@ test('pending operations cannot be deleted, while empty envelopes remain as sequ
   assert.equal(saved.operations.length, 0);
   assert.equal(saved.lastAcknowledgedSequence, 2);
 });
+
+test('the exact V3 HTTP request is transactionally persisted before an operation becomes dispatchable', async () => {
+  const order = baseOrder();
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: order }
+  });
+  const store = createStore(db);
+  const request = {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 1,
+      publication_id: 'publication-47',
+      version_id: 'version-47',
+      fulfillment_type: 'pickup',
+      customer: { name: 'POS customer', phone: null },
+      notes: '',
+      items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+    }
+  };
+  const result = await store.attachRequest(order.localOrderId, SYNC_ID, request);
+  const savedQueue = db.get('queue', order.localOrderId);
+  assert.equal(db.get('orders', order.localOrderId).syncOrderId, SYNC_ID);
+  assert.deepEqual(savedQueue.operations[0].request, request);
+  assert.equal(savedQueue.operations[0].requestFingerprint, Outbox.stableStringify(request));
+  assert.equal(Outbox.selectNextOperation(savedQueue).operationId, SYNC_ID);
+  assert.equal(result.operation.operationId, SYNC_ID);
+  assert.equal(db.transactions.at(-1).mode, 'readwrite');
+});
+
+test('prepared requests are idempotent, but a replacement body under the same operation ID aborts', async () => {
+  const order = baseOrder();
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: order }
+  });
+  const store = createStore(db);
+  const request = {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 1,
+      publication_id: 'publication-47', version_id: 'version-47',
+      fulfillment_type: 'pickup', customer: { name: 'POS customer', phone: null },
+      notes: '', items: [{ kind: 'product', quantity: 1 }]
+    }
+  };
+  const first = await store.attachRequest(order.localOrderId, SYNC_ID, request);
+  const same = await store.attachRequest(order.localOrderId, SYNC_ID, request);
+  assert.deepEqual(same.queue.operations[0].request, first.queue.operations[0].request);
+  await assert.rejects(store.attachRequest(order.localOrderId, SYNC_ID, {
+    ...request, body: { ...request.body, notes: 'different immutable body' }
+  }), { code: 'POS_OUTBOX_REQUEST_CONFLICT' });
+  assert.deepEqual(db.get('queue', order.localOrderId).operations[0].request, request);
+});
+
+test('an IndexedDB abort while attaching a request leaves the operation unprepared and non-dispatchable', async () => {
+  const order = baseOrder();
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: order }
+  });
+  const store = createStore(db);
+  const request = {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 1,
+      publication_id: 'publication-47', version_id: 'version-47',
+      fulfillment_type: 'pickup', customer: { name: 'POS customer', phone: null },
+      notes: '', items: [{ kind: 'product', quantity: 1 }]
+    }
+  };
+  db.abortNextCommit = true;
+  await assert.rejects(store.attachRequest(order.localOrderId, SYNC_ID, request), /simulated IndexedDB commit interruption/);
+  const saved = db.get('queue', order.localOrderId);
+  assert.equal(saved.outboxSchemaVersion, undefined, 'aborted lazy conversion is not partially committed');
+  assert.equal(Outbox.selectNextOperation(Outbox.wrapLegacyQueueRow(saved)), null);
+});
+
+test('a later Dine-in append cannot be prepared before the first append is acknowledged', async () => {
+  const order = linkedDineIn({
+    localRevision: 7,
+    pendingDineInAppends: [
+      {
+        requestId: APPEND_1, baseServerRevision: 5, localRevision: 6,
+        items: [{ productId: 'new-1', variantId: 'new-1', quantity: 1 }],
+        fullItems: [{ productId: 'old' }, { productId: 'new-1' }],
+        fullOrderSnapshot: { items: [{ productId: 'old' }, { productId: 'new-1' }], localRevision: 6 },
+        createdAt: '2026-12-13T08:00:00.000Z'
+      },
+      {
+        requestId: APPEND_2, baseServerRevision: 6, localRevision: 7,
+        items: [{ productId: 'new-2', variantId: 'new-2', quantity: 1 }],
+        fullItems: [{ productId: 'old' }, { productId: 'new-1' }, { productId: 'new-2' }],
+        fullOrderSnapshot: { items: [{ productId: 'old' }, { productId: 'new-1' }, { productId: 'new-2' }], localRevision: 7 },
+        createdAt: '2026-12-13T08:01:00.000Z'
+      }
+    ]
+  });
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: order }
+  });
+  const store = createStore(db);
+  await assert.rejects(store.attachRequest(order.localOrderId, APPEND_2, {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 7,
+      fulfillment_type: 'dine_in', items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append', base_server_revision: 6,
+      amendment_request_id: APPEND_2, full_order_items: [{ kind: 'product', quantity: 3 }]
+    }
+  }), { code: 'POS_OUTBOX_REQUEST_NOT_HEAD' });
+  assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined);
+});
+
