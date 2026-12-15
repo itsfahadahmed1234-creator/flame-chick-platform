@@ -172,8 +172,9 @@
       return outbox.normalizeEnvelope(queueRow);
     }
 
-    function persistOrderAndQueue(order, queued) {
+    function persistOrderAndQueue(order, queued, options) {
       const shouldQueue = queued !== false;
+      const preserveLegacy = options?.preserveLegacy === true;
       const localOrderId = String(order?.localOrderId || '').trim();
       if (!localOrderId) return Promise.reject(fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED'));
       return transact(localOrderId, 'readwrite', context => {
@@ -185,14 +186,18 @@
             assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
             if (isVersioned(context.queue, outbox)) {
               nextQueue = mergeOrderMirror(outbox.normalizeEnvelope(context.queue), nextOrder, localOrderId, outbox);
-            } else if (isNeedsReview(context.queue, context.order, nextOrder)) {
-              // Preserve historical review records without converting their
-              // snapshot into a potentially sendable operation.
+            } else if (preserveLegacy || isNeedsReview(context.queue, context.order, nextOrder)) {
+              // The POS runtime can opt to keep legacy operation types on their
+              // legacy dispatcher. The format decision happens inside this
+              // same IndexedDB transaction, avoiding a read-then-write race.
+              // Historical review rows are never reinterpreted as operations.
               nextQueue = mergeLegacyMirror(context.queue, nextOrder, localOrderId, outbox);
             } else {
               const envelope = outbox.normalizeEnvelope(context.queue);
               nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
             }
+          } else if (preserveLegacy) {
+            nextQueue = clone(nextOrder);
           } else {
             if (isNeedsReview(nextOrder)) {
               nextQueue = clone(nextOrder);
@@ -205,17 +210,23 @@
           if (isNeedsReview(context.queue, context.order, nextOrder)) {
             throw fail('A Needs Review queue row cannot be deleted or reinterpreted by the outbox adapter.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
           }
-          // Convert legacy rows before deciding whether a queue entry is safe
-          // to retire. A legacy create/append/payment is still unacknowledged
-          // work even though it has no versioned operations[] field yet.
-          const envelope = outbox.normalizeEnvelope(context.queue);
-          if (envelope.operations.length) {
-            throw fail('A queue row with unacknowledged operations cannot be deleted.', 'POS_OUTBOX_PENDING_OPERATION_DELETE');
+          if (preserveLegacy && !isVersioned(context.queue, outbox)) {
+            // Preserve the exact pre-outbox delete behavior for legacy rows
+            // without ever deleting a versioned operation or watermark.
+            nextQueue = null;
+          } else {
+            // Convert legacy rows before deciding whether a queue entry is safe
+            // to retire. A legacy create/append/payment is still unacknowledged
+            // work even though it has no versioned operations[] field yet.
+            const envelope = outbox.normalizeEnvelope(context.queue);
+            if (envelope.operations.length) {
+              throw fail('A queue row with unacknowledged operations cannot be deleted.', 'POS_OUTBOX_PENDING_OPERATION_DELETE');
+            }
+            // Keep an empty versioned envelope as the per-order sequence
+            // watermark, including for legacy rows that normalize to no pending
+            // command. Later commands must not restart at sequence one.
+            nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
           }
-          // Keep an empty versioned envelope as the per-order sequence
-          // watermark, including for legacy rows that normalize to no pending
-          // command. Later commands must not restart at sequence one.
-          nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
         }
         context.orderStore.put(nextOrder);
         if (shouldQueue || nextQueue) context.queueStore.put(nextQueue);
