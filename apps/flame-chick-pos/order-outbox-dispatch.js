@@ -197,7 +197,7 @@
 
       const nextOrder = applyServerState(clone(current), response);
       nextOrder.serverSyncContentSignature = syncPayloadContentSignature(body);
-      if (operation.payload.payment) delete nextOrder.pendingPayment;
+      if (operation.payload.payment) nextOrder.pendingPayment = null;
       nextOrder.syncStatus = 'synced';
       nextOrder.syncAttempts = 0;
       nextOrder.lastSyncError = '';
