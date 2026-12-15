@@ -348,9 +348,27 @@ test('selectNextOperation never skips the first operation for a later sequence',
     pendingDineInAppends: [append(APPEND_1, 5, 6, 1), append(APPEND_2, 6, 7, 2)]
   });
   const envelope = Outbox.wrapLegacyQueueRow(row);
-  assert.equal(Outbox.selectNextOperation(envelope).operationId, APPEND_1);
-  const failed = Outbox.updateOperation(envelope, APPEND_1, { state: 'failed', attempts: 1 });
-  assert.equal(Outbox.selectNextOperation(failed).operationId, APPEND_1, 'a retry can only retry the blocked first operation');
+  assert.equal(Outbox.selectNextOperation(envelope), null,
+    'a legacy operation is not dispatchable until its exact V3 request has been frozen');
+  const prepared = Outbox.attachRequest(envelope, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_1,
+      full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
+  assert.equal(Outbox.selectNextOperation(prepared).operationId, APPEND_1);
+  const failed = Outbox.updateOperation(prepared, APPEND_1, { state: 'failed', attempts: 1 });
+  assert.equal(Outbox.selectNextOperation(failed).operationId, APPEND_1, 'a retry can only retry the prepared first operation');
   const review = Outbox.updateOperation(failed, APPEND_1, { state: 'needs_review', attempts: 1 });
   assert.equal(Outbox.selectNextOperation(review), null, 'Manager Review blocks the later operation');
 });
@@ -404,3 +422,139 @@ test('sameOperationPayload compares semantic JSON rather than key insertion orde
   assert.equal(Outbox.sameOperationPayload({ amount: 10, method: 'cash' }, { method: 'cash', amount: 10 }), true);
   assert.equal(Outbox.sameOperationPayload({ amount: 10 }, { amount: 11 }), false);
 });
+
+test('create request descriptor freezes the exact Order API V3 body and remains immutable', () => {
+  const envelope = Outbox.wrapLegacyQueueRow(legacyOrder());
+  const request = {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 1,
+      publication_id: 'publication-47',
+      version_id: 'version-47',
+      fulfillment_type: 'pickup',
+      customer: { name: 'POS customer', phone: null },
+      notes: '',
+      items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+    }
+  };
+  const prepared = Outbox.attachRequest(envelope, SYNC_ID, request);
+  const operation = Outbox.selectNextOperation(prepared);
+  assert.equal(operation.request.endpoint, 'flame-chick-order-api');
+  assert.equal(operation.request.method, 'POST');
+  assert.equal(operation.request.query, null);
+  assert.deepEqual(operation.request.body, request.body);
+  assert.equal(operation.requestFingerprint, Outbox.stableStringify(operation.request));
+  request.body.notes = 'mutated after attach';
+  assert.equal(operation.request.body.notes, '', 'the outbox owns a cloned immutable request body');
+  assert.deepEqual(Outbox.attachRequest(prepared, SYNC_ID, operation.request), prepared,
+    'repeating the exact prepared request is idempotent');
+  assert.throws(() => Outbox.attachRequest(prepared, SYNC_ID, {
+    ...operation.request,
+    body: { ...operation.request.body, notes: 'different request' }
+  }), { code: 'POS_OUTBOX_REQUEST_CONFLICT' });
+});
+
+test('frozen request descriptor rejects route drift, query parameters and credentials', () => {
+  const envelope = Outbox.wrapLegacyQueueRow(legacyOrder());
+  const valid = {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 1,
+      publication_id: 'publication-47', version_id: 'version-47',
+      fulfillment_type: 'pickup', customer: { name: 'POS customer', phone: null },
+      notes: '', items: [{ kind: 'product', quantity: 1 }]
+    }
+  };
+  assert.throws(() => Outbox.attachRequest(envelope, SYNC_ID, { ...valid, endpoint: 'flame-chick-delivery-api' }), {
+    code: 'POS_OUTBOX_REQUEST_INVALID'
+  });
+  assert.throws(() => Outbox.attachRequest(envelope, SYNC_ID, { ...valid, query: { action: 'sync_pos_order' } }), {
+    code: 'POS_OUTBOX_REQUEST_INVALID'
+  });
+  assert.throws(() => Outbox.attachRequest(envelope, SYNC_ID, { ...valid, headers: { Authorization: 'Bearer secret' } }), {
+    code: 'POS_OUTBOX_REQUEST_INVALID'
+  });
+  assert.throws(() => Outbox.attachRequest(envelope, SYNC_ID, {
+    ...valid, body: { ...valid.body, local_revision: 2 }
+  }), { code: 'POS_OUTBOX_REQUEST_MISMATCH' });
+});
+
+test('Dine-in append-plus-payment request preserves exact append and payment identities', () => {
+  const row = linkedDineIn({
+    localRevision: 6,
+    serverLocalRevision: 5,
+    pendingDineInAppends: [append(APPEND_1, 5, 6, 1)],
+    pendingPayment: { requestId: PAYMENT_ID, amount: 799, method: 'bank' }
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  const prepared = Outbox.attachRequest(envelope, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_1,
+      full_order_items: [{ kind: 'product', quantity: 2 }],
+      payment: { request_id: PAYMENT_ID, amount: 799, payment_method: 'bank' }
+    }
+  });
+  const operation = Outbox.selectNextOperation(prepared);
+  assert.equal(operation.operationId, APPEND_1);
+  assert.equal(operation.request.body.amendment_request_id, APPEND_1);
+  assert.deepEqual(operation.request.body.payment, {
+    request_id: PAYMENT_ID, amount: 799, payment_method: 'bank'
+  });
+});
+
+test('Dine-in payment-only request must preserve the dedicated settlement route and payment identity', () => {
+  const row = linkedDineIn({
+    pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash' }
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(row);
+  const request = {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'settle_dinein_payment',
+      order_id: row.serverOrderId,
+      local_order_id: SYNC_ID,
+      local_revision: 5,
+      request_id: PAYMENT_ID,
+      amount: 599,
+      payment_method: 'cash'
+    }
+  };
+  const prepared = Outbox.attachRequest(envelope, PAYMENT_ID, request);
+  assert.equal(Outbox.selectNextOperation(prepared).request.body.action, 'settle_dinein_payment');
+  assert.throws(() => Outbox.attachRequest(envelope, PAYMENT_ID, {
+    ...request, body: { ...request.body, local_revision: 4 }
+  }), { code: 'POS_OUTBOX_REQUEST_MISMATCH' });
+});
+
+test('Delivery collection and undefined status commands remain outside the local order dispatcher', () => {
+  const delivery = legacyOrder({
+    fulfillmentType: 'Delivery',
+    serverOrderId: '94000000-0000-4000-8000-000000000008',
+    status: 'Delivered',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 699, method: 'cash' }
+  });
+  const envelope = Outbox.wrapLegacyQueueRow(delivery);
+  assert.throws(() => Outbox.attachRequest(envelope, PAYMENT_ID, {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: { action: 'collect_payment' }
+  }), { code: 'POS_OUTBOX_DELIVERY_COLLECTION_ROUTE_FORBIDDEN' });
+});
+
