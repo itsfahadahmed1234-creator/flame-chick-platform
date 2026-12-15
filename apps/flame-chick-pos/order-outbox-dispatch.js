@@ -346,12 +346,15 @@
           return { handled: sent > 0, needsReview: true, sent, order, queue: state.queue, response: lastResponse };
         }
         const envelope = outbox.normalizeEnvelope(state.queue);
-        const operation = outbox.selectNextOperation(envelope);
+        // The queue head is intentionally unprepared on first encounter.
+        // selectNextOperation() only returns a request after attachRequest()
+        // has committed the immutable HTTP descriptor.
+        const operation = envelope.operations[0] || null;
         if (!operation) {
-          if (envelope.operations[0]?.state === 'needs_review') {
-            return { handled: sent > 0, needsReview: true, sent, order, queue: state.queue, response: lastResponse };
-          }
-          throw fail('The first saved Dine-in append has no dispatchable immutable operation.', 'POS_OUTBOX_DINEIN_APPEND_OPERATION_MISSING', 409);
+          throw fail('The first saved Dine-in append has no matching immutable outbox operation.', 'POS_OUTBOX_DINEIN_APPEND_OPERATION_MISSING', 409);
+        }
+        if (operation.state === 'needs_review') {
+          return { handled: sent > 0, needsReview: true, sent, order, queue: state.queue, response: lastResponse };
         }
         const row = rows[0];
         if (operation.kind !== 'dinein_append' || !sameAppendRow(operation, row) ||
