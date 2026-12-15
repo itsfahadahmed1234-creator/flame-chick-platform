@@ -49,6 +49,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run full POS and release regression suite
         run: npm run test:cloudflare
+      - name: Verify native Chromium IndexedDB transaction, abort and reload behavior
+        run: node --test tests/order-outbox-indexeddb-browser.test.cjs
       - name: Build allowlisted public POS assets
         run: npm run build
       - name: Validate production Worker bundle without deploying
