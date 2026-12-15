@@ -13,6 +13,7 @@
   function fail(message, code) {
     const error = new Error(message);
     error.code = code || 'POS_OUTBOX_STORE_ERROR';
+    error.status = 409;
     return error;
   }
   function isRecord(value) {
