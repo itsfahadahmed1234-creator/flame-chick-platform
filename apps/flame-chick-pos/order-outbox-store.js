@@ -44,6 +44,23 @@
       throw fail('The local POS order is missing its stable synchronization identity.', 'POS_OUTBOX_ORDER_IDENTITY_INVALID');
     }
   }
+  function assertLegacyOrderIdentity(order, localOrderId) {
+    if (!isRecord(order) || String(order.localOrderId || '') !== localOrderId ||
+        String(order.orderSource || '').trim().toUpperCase() !== 'POS') {
+      throw fail('The legacy local POS order identity is invalid.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+  }
+  function assertLegacyQueueMatchesOrder(queueRow, order, localOrderId) {
+    if (!isRecord(queueRow) || String(queueRow.localOrderId || '') !== localOrderId ||
+        String(queueRow.orderSource || '').trim().toUpperCase() !== 'POS') {
+      throw fail('The legacy POS order and queue row have different local identities.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+    const queueSyncId = String(queueRow.syncOrderId || '').trim();
+    const orderSyncId = String(order.syncOrderId || '').trim();
+    if (queueSyncId && orderSyncId && queueSyncId !== orderSyncId) {
+      throw fail('The legacy POS order and queue row have different synchronization identities.', 'POS_OUTBOX_ORDER_IDENTITY_MISMATCH');
+    }
+  }
   function assertQueueMatchesOrder(queueRow, order, localOrderId, outbox) {
     if (!isRecord(queueRow) || String(queueRow.localOrderId || '') !== localOrderId ||
         String(queueRow.syncOrderId || '') !== String(order.syncOrderId || '')) {
@@ -71,8 +88,9 @@
     };
     return outbox.normalizeEnvelope(merged);
   }
-  function mergeLegacyMirror(queueRow, order, localOrderId, outbox) {
-    assertQueueMatchesOrder(queueRow, order, localOrderId, outbox);
+  function mergeLegacyMirror(queueRow, order, localOrderId, outbox, allowIncompleteIdentity) {
+    if (allowIncompleteIdentity) assertLegacyQueueMatchesOrder(queueRow, order, localOrderId);
+    else assertQueueMatchesOrder(queueRow, order, localOrderId, outbox);
     return { ...clone(queueRow), ...stripEnvelopeFields(order) };
   }
 
@@ -178,20 +196,23 @@
       const localOrderId = String(order?.localOrderId || '').trim();
       if (!localOrderId) return Promise.reject(fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED'));
       return transact(localOrderId, 'readwrite', context => {
-        assertOrderIdentity(order, localOrderId, outbox);
+        const hasVersionedQueue = !!(context.queue && Number(context.queue.outboxSchemaVersion || 0) > 0);
+        if (preserveLegacy && !hasVersionedQueue) assertLegacyOrderIdentity(order, localOrderId);
+        else assertOrderIdentity(order, localOrderId, outbox);
         const nextOrder = clone(order);
         let nextQueue = null;
         if (shouldQueue) {
           if (context.queue) {
-            assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
-            if (isVersioned(context.queue, outbox)) {
+            if (preserveLegacy && !hasVersionedQueue) assertLegacyQueueMatchesOrder(context.queue, nextOrder, localOrderId);
+            else assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
+            if (hasVersionedQueue) {
               nextQueue = mergeOrderMirror(outbox.normalizeEnvelope(context.queue), nextOrder, localOrderId, outbox);
             } else if (preserveLegacy || isNeedsReview(context.queue, context.order, nextOrder)) {
               // The POS runtime can opt to keep legacy operation types on their
               // legacy dispatcher. The format decision happens inside this
               // same IndexedDB transaction, avoiding a read-then-write race.
               // Historical review rows are never reinterpreted as operations.
-              nextQueue = mergeLegacyMirror(context.queue, nextOrder, localOrderId, outbox);
+              nextQueue = mergeLegacyMirror(context.queue, nextOrder, localOrderId, outbox, preserveLegacy);
             } else {
               const envelope = outbox.normalizeEnvelope(context.queue);
               nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
@@ -207,10 +228,12 @@
             }
           }
         } else if (context.queue) {
+          if (preserveLegacy && !hasVersionedQueue) assertLegacyQueueMatchesOrder(context.queue, nextOrder, localOrderId);
+          else assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
           if (isNeedsReview(context.queue, context.order, nextOrder)) {
             throw fail('A Needs Review queue row cannot be deleted or reinterpreted by the outbox adapter.', 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED');
           }
-          if (preserveLegacy && !isVersioned(context.queue, outbox)) {
+          if (preserveLegacy && !hasVersionedQueue) {
             // Preserve the exact pre-outbox delete behavior for legacy rows
             // without ever deleting a versioned operation or watermark.
             nextQueue = null;
