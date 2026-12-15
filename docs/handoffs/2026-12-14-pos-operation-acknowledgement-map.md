@@ -1,9 +1,22 @@
 # Flame Chick POS — operation-to-acknowledgement map
 **Original date:** December 14, 2026  
-**Status:** Operation map completed; response-correlation contract fixes implemented and validated on the current branch. Runtime outbox integration remains deliberately gated.  
+**Status:** Operation map completed. Exact acknowledgement fixes are validated. Runtime now includes the Takeaway create-only and linked Dine-in append operation slices; other operation kinds remain separate.  
 **Source branch:** `fix/pos-dinein-table-amendments-2026-12-09`  
 **PR:** #61 (open, Draft, unmerged)  
 **December 15 tested implementation head:** `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616` (frozen request descriptors, transactional request persistence, acknowledgement gating, and native-browser IndexedDB CI).
+
+## December 15, 2026 — operation dispatch status after first runtime slices
+
+**Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`.
+
+- `create_order`: Takeaway create-only dispatcher is wired. Initial/unlinked Dine-in create and Delivery create are not yet migrated into this dispatcher.
+- `dinein_append`: server-linked append dispatcher is wired. It builds the request from the immutable append snapshot, freezes it before send, enforces per-order sequence, validates exact order/append/revision correlation, and commits the latest order projection plus acknowledgement watermark atomically.
+- Append-plus-payment remains the final append operation only and requires exact append plus full-payment acknowledgement. Payment-only linked Dine-in close remains the dedicated `settle_dinein_payment` action and is not treated as an append or create.
+- Delivery collection remains in Online Orders after Rider Delivered and stays outside the local-order outbox.
+- Table/core-field drift, pending append transfer, remote refresh during pending Dine-in work, and history reconciliation that cannot prove the operation identity are fail-closed. Empty acknowledgement watermarks are retained and excluded from pending counts when synced.
+- Native Chromium acceptance includes a mocked linked Dine-in append fixture against real IndexedDB. No Production data was written.
+- CI on the tested head: Promotion [49578264781](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264781), Offline History [49578265003](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265003), Arrival/Layout [49578264748](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264748) passed. Local-Supabase PR workflow [49578265080](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265080) was running at last check; log services are excluded.
+- PR #61 remains open, Draft and unmerged. No Production order/payment/table writes, hosted DB changes, merge or deploy. Absolute zero Supabase Logs/Logs Explorer/Log Query/Log Ingestion access.
 
 ## December 15, 2026 — frozen request and acknowledgement gate
 
@@ -67,8 +80,9 @@ The following current paths cannot consume a new outbox operation without strong
 
 A server history/status lookup can inform a review decision; unless it returns and proves the operation-specific idempotency key, it is not permission to acknowledge or delete an outbox command.
 
-## 5. Outbox envelope and dispatcher integration gate
-The Step 3.2 adapter is storage-only and must remain unwired until the dispatcher is migrated in a compatible, tested unit:
+## 5. Outbox envelope and dispatcher integration status
+
+The runtime is integrated incrementally, one operation kind at a time. The Takeaway create and linked Dine-in append paths use the versioned outbox and transactional acknowledgement; this does **not** mean every POS queue writer has been migrated.
 - The current `persistPosOrderAndQueue()` writes the raw order projection into `queue`, overwriting a versioned envelope if used unchanged.
 - The current dispatcher reads queue-row existence as eligibility and deletes the queue row on completion. It does not call `acknowledgeOperation()` or advance the acknowledgement watermark.
 - Wiring the adapter alone is unsafe: pending operations would either be rejected when the old code requests `queued=false`, or be lost if a legacy delete were allowed. The old dispatcher could also misinterpret an empty watermark row as pending work.
@@ -76,7 +90,7 @@ The Step 3.2 adapter is storage-only and must remain unwired until the dispatche
 - Each operation may now carry a frozen request descriptor: `{endpoint:'flame-chick-order-api',method:'POST',query:null,body:<exact V3 JSON>}`, with a stable `requestFingerprint`. Headers, access tokens and other credentials are never persisted. The helper validates create identity/revision/catalog fields; append base/target revision, append UUID and full-order lines; and dedicated Dine-in settlement order/payment identity. Delivery collection is deliberately rejected from this local-order dispatcher.
 - Only the first non-Needs-Review operation can be prepared. A descriptor is immutable under its operation ID; the same descriptor may be attached idempotently. An operation cannot be acknowledged until its frozen request exists and its fingerprint matches (`POS_OUTBOX_ACK_UNPREPARED`). The final queued Dine-in append carries the exact saved payment intent for append-plus-payment.
 - The transactional adapter now persists request preparation in a readwrite transaction over the existing order and queue stores. This preparation itself is not network dispatch and does not mutate the order projection.
-- The next runtime change must atomically preserve/update the compatibility mirror and envelope, prepare the exact request, dispatch only the next pending operation for each local order, record retry metadata without changing the immutable request/payload fingerprints, validate the complete operation-specific response, and commit the acknowledgement watermark and order projection together in one IndexedDB transaction.
+- Those invariants are implemented for the current Takeaway create and linked Dine-in append slices. Any next operation must adopt the same exact-request, first-operation-only, response-validation and atomic acknowledgement pattern.
 - Keep per-order sequence order. Different orders may progress independently. Empty envelopes with a non-zero acknowledged watermark are not pending and must be excluded from UI counts, retries and dispatcher candidates.
 - Keep strict Needs Review behavior: do not auto-convert/dispatch or delete historical review rows.
 - Migrate one flow at a time only after native-browser IndexedDB transaction/refresh tests run in an environment where Chromium is available.
@@ -96,11 +110,10 @@ The Step 3.2 adapter is storage-only and must remain unwired until the dispatche
 - `supabase/migrations/20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`
 
 ## 7. Next safe implementation sequence
-1. Define and freeze replay-ready operation payload schemas for `sync_pos_order` create, Dine-in append and append-with-payment. The legacy converter currently wraps a mutable order projection for create; it is not yet a frozen network request.
-2. Add native-browser IndexedDB transaction/reload tests and a dual-read/compatibility matrix. The Node transaction-model suites do not replace native browser acceptance.
-3. Rework `persistPosOrderAndQueue`, the dispatcher, acknowledgement transaction, queue readers and UI counts as one compatible change for a single operation kind. Only the exact next per-order operation may dispatch, and only its verified response may advance the watermark.
-4. Keep Delivery collection outside this local-order dispatcher until a safe representation for server-origin Online Orders is designed; its API response now has request correlation but it remains a separate modal workflow.
-5. Separately resolve scheduled-order cancellation and server-linked table-transfer semantics before mapping them to commands.
+1. Keep the current Takeaway create and linked Dine-in append slices stable; retain native Chromium IndexedDB acceptance and exact response/acknowledgement coverage.
+2. Audit the next independent operation contract: initial/unlinked Dine-in create versus dedicated payment-only Dine-in settlement. Select one and migrate its exact request, persistence, dispatch, validation and atomic acknowledgement together.
+3. Keep Delivery collection in Online Orders; do not add it to the local-order outbox without a server-origin Online Orders representation.
+4. Keep scheduled cancellation, server-linked table transfer and statusQueue as separate commands until their identities, actor rules and acknowledgements are defined.
 
 ## 8. User constraints — mandatory in every handoff
 - **NEVER access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion. Zero usage.**
