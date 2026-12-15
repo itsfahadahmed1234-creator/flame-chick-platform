@@ -813,3 +813,140 @@ test('legacy persistence recovers a stable sync UUID present only on the queue m
   assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined);
 });
 
+
+function dineInAppendRow(requestId, baseRevision, suffix) {
+  const targetRevision = baseRevision + 1;
+  const fullItems = [
+    { productId: 'product-existing', variantId: 'variant-existing', quantity: 1 },
+    { productId: 'product-' + suffix, variantId: 'variant-' + suffix, quantity: 1 }
+  ];
+  return {
+    requestId,
+    baseServerRevision: baseRevision,
+    localRevision: targetRevision,
+    items: [{ productId: 'product-' + suffix, variantId: 'variant-' + suffix, quantity: 1 }],
+    fullItems,
+    fullOrderSnapshot: { localRevision: targetRevision, items: clone(fullItems) },
+    createdAt: '2026-12-15T08:00:00.000Z'
+  };
+}
+
+test('versioned Dine-in queue persists a newly saved tail append as the next immutable operation', async () => {
+  const first = dineInAppendRow(APPEND_1, 5, 'new-1');
+  const order = linkedDineIn({ localRevision: 6, pendingDineInAppends: [first] });
+  const envelope = Outbox.wrapLegacyQueueRow(order);
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  const tail = dineInAppendRow(APPEND_2, 6, 'new-2');
+  const updated = {
+    ...order,
+    localRevision: 7,
+    pendingDineInAppends: [first, tail],
+    items: [{ productId: 'product-existing' }, { productId: 'product-new-1' }, { productId: 'product-new-2' }]
+  };
+  const result = await store.persistOrderAndQueue(updated, true, { preserveLegacy: true });
+  assert.deepEqual(result.queue.operations.map(row => row.operationId), [APPEND_1, APPEND_2]);
+  assert.deepEqual(result.queue.operations.map(row => row.sequence), [1, 2]);
+  assert.deepEqual(result.queue.operations[1].payload, tail);
+  const repeated = await store.persistOrderAndQueue(updated, true, { preserveLegacy: true });
+  assert.deepEqual(repeated.queue.operations.map(row => row.operationId), [APPEND_1, APPEND_2]);
+  assert.equal(db.get('queue', order.localOrderId).operations.length, 2);
+});
+
+test('versioned Dine-in append reconciliation rejects a mismatched existing immutable payload', async () => {
+  const first = dineInAppendRow(APPEND_1, 5, 'new-1');
+  const order = linkedDineIn({ localRevision: 6, pendingDineInAppends: [first] });
+  const envelope = Outbox.wrapLegacyQueueRow(order);
+  envelope.operations[0].payload.items[0].productId = 'different-product';
+  envelope.operations[0].payloadFingerprint = Outbox.stableStringify(envelope.operations[0].payload);
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  await assert.rejects(store.persistOrderAndQueue(order, true, { preserveLegacy: true }), {
+    code: 'POS_OUTBOX_DINEIN_APPEND_PAYLOAD_MISMATCH'
+  });
+  assert.equal(db.get('queue', order.localOrderId).operations[0].payload.items[0].productId, 'different-product');
+});
+
+test('acknowledgement updater preserves a new Dine-in tail append in the same transaction', async () => {
+  const first = dineInAppendRow(APPEND_1, 5, 'new-1');
+  const order = linkedDineIn({ localRevision: 6, pendingDineInAppends: [first] });
+  const envelope = Outbox.wrapLegacyQueueRow(order);
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  const request = {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 6,
+      publication_id: 'publication-47', version_id: 'version-47',
+      fulfillment_type: 'dine_in', customer: { name: 'POS customer', phone: null },
+      notes: '', items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append', base_server_revision: 5,
+      amendment_request_id: APPEND_1, full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  };
+  await store.attachRequest(order.localOrderId, APPEND_1, request);
+  const tail = dineInAppendRow(APPEND_2, 6, 'new-2');
+  const latest = {
+    ...order, localRevision: 7, pendingDineInAppends: [first, tail],
+    items: [{ productId: 'product-existing' }, { productId: 'product-new-1' }, { productId: 'product-new-2' }]
+  };
+  await store.persistOrderAndQueue(latest, true, { preserveLegacy: true });
+  const committed = await store.acknowledgeOperation(order.localOrderId, {
+    operationId: APPEND_1, sequence: 1, localOrderId: order.localOrderId,
+    syncOrderId: SYNC_ID, localRevision: 6
+  }, (currentOrder, acknowledged) => {
+    assert.equal(acknowledged.operationId, APPEND_1);
+    assert.equal(currentOrder.pendingDineInAppends.length, 2);
+    return {
+      ...currentOrder,
+      serverLocalRevision: 6,
+      pendingDineInAppends: currentOrder.pendingDineInAppends.slice(1)
+    };
+  });
+  assert.equal(committed.order.pendingDineInAppends.length, 1);
+  assert.equal(committed.order.pendingDineInAppends[0].requestId, APPEND_2);
+  assert.equal(committed.order.serverLocalRevision, 6);
+  assert.deepEqual(committed.queue.operations.map(row => row.operationId), [APPEND_2]);
+  assert.equal(committed.queue.lastAcknowledgedSequence, 1);
+  assert.equal(db.get('orders', order.localOrderId).pendingDineInAppends[0].requestId, APPEND_2);
+});
+
+test('asynchronous acknowledgement updater aborts without changing the order or queue', async () => {
+  const first = dineInAppendRow(APPEND_1, 5, 'new-1');
+  const order = linkedDineIn({ localRevision: 6, pendingDineInAppends: [first] });
+  const envelope = Outbox.wrapLegacyQueueRow(order);
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  await store.attachRequest(order.localOrderId, APPEND_1, {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'sync_pos_order', local_order_id: SYNC_ID, local_revision: 6,
+      publication_id: 'publication-47', version_id: 'version-47',
+      fulfillment_type: 'dine_in', customer: { name: 'POS customer', phone: null },
+      notes: '', items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append', base_server_revision: 5,
+      amendment_request_id: APPEND_1, full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
+  await assert.rejects(store.acknowledgeOperation(order.localOrderId, {
+    operationId: APPEND_1, sequence: 1, localOrderId: order.localOrderId,
+    syncOrderId: SYNC_ID, localRevision: 6
+  }, async currentOrder => ({ ...currentOrder, status: 'Completed' })), {
+    code: 'POS_OUTBOX_STORE_ASYNC_ORDER_UPDATER'
+  });
+  assert.deepEqual(db.get('orders', order.localOrderId), order);
+  assert.equal(db.get('queue', order.localOrderId).operations[0].operationId, APPEND_1);
+});
+
