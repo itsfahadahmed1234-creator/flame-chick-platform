@@ -1,7 +1,27 @@
 # Flame Chick POS — Phase 3 Step 3.2 transactional outbox adapter handoff
 **Original date:** December 14, 2026  
-**Status:** December 15 addendum below supersedes the dated status and next-step list. Replayable request descriptors and native-browser IndexedDB acceptance are now implemented and CI-verified; runtime integration remains intentionally gated.  
+**Status:** Updated December 15. The Takeaway create-only and server-linked Dine-in append outbox dispatchers are wired as separate operation-specific slices. Initial/unlinked Dine-in create, payment-only settlement and Delivery collection remain separate/legacy paths.  
 **Read this after the current continuation handoff when resuming this work.**
+
+## December 15, 2026 — first Dine-in append runtime slice integrated
+
+**Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`. PR #61 remains open, Draft and unmerged.
+
+- The pre-existing Takeaway create dispatcher remains wired; this step adds a separate dispatcher for **server-linked Dine-in append** only.
+- Each append request is built from its immutable `fullOrderSnapshot`, append delta, full order lines, saved base/target revisions and stable append UUID. It is attached to the outbox before send; retry reuses the exact descriptor.
+- The dispatcher sends one append at a time per order, validates the exact server order UUID, fulfillment, append request UUID and target revision, and validates exact full-balance payment evidence when payment is attached to the final append.
+- The adapter appends newly saved tail revisions into the existing versioned envelope in the same IndexedDB order+queue transaction. Acknowledgement updates the latest order within that transaction, pops only the acknowledged append, and advances the sequence watermark atomically. An add-on saved while an earlier append is in flight is preserved and dispatched next.
+- Non-additive core-field drift is rejected. Local table transfer and remote table refresh are blocked while pending append/revision/payment commands remain. History reconciliation preserves pending operations and acknowledgement watermarks; it does not infer acknowledgement from a matching server history row alone.
+- Queue counts ignore empty acknowledged envelopes for synced orders. Needs Review rows remain protected.
+- Native Chromium / IndexedDB verification includes a local Dine-in append fixture and mocked request sender; no request reaches Production.
+- **PASS** current Promotion [49578264781](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264781), Offline History [49578265003](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265003), Arrival/Layout [49578264748](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264748), and push Offline History [49578250974](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578250974). PR disposable local-Supabase run [49578265080](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265080) was still in progress at last check; it excludes log services and uses a disposable local stack.
+- Initial/unlinked Dine-in create remains on the legacy create path; payment-only settlement remains the dedicated endpoint; Delivery collection remains in Online Orders. Scheduled cancellation and table-transfer command semantics are not migrated.
+- No Production orders/payments/table writes, hosted Supabase changes, merge or deployment. User clarified there are no Production orders and POS is serving in Production; this is not authorization to create test data or deploy. The review alias uses live Production Supabase and must not be used for test orders.
+
+### Next safe steps
+1. Confirm PR local-Supabase run `49578265080` and recheck current PR head.
+2. Audit the next operation independently (initial Dine-in create versus dedicated payment-only settlement); do not broaden this dispatcher to Delivery or status commands.
+3. Keep native Chromium acceptance, exact request freezing, first-operation-only ordering, response correlation, atomic acknowledgement/order update, legacy dual-read and Needs Review protection mandatory.
 
 ## December 15, 2026 — exact request freeze and native IndexedDB acceptance
 
