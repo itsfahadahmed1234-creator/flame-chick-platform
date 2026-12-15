@@ -965,7 +965,8 @@ test('Dine-in payment-only dispatcher refuses revision drift and append queues',
   assert.equal(changedRevision.sends.length, 0);
 
   const appendPending = createDineInSettleHarness(dineInSettlementOrder({
-    pendingDineInAppends: [{ requestId: DINEIN_APPEND_1 }]
+    localRevision: 6,
+    pendingDineInAppends: [dineInAppendRow(DINEIN_APPEND_1, 5, 'new-1')]
   }));
   const result = await appendPending.dispatcher.dispatch(DINEIN_LOCAL_ID);
   assert.equal(result.notEligible, true);
