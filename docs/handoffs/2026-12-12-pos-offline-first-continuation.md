@@ -1,69 +1,71 @@
 # Flame Chick POS — current continuation handoff
 **Last updated:** December 15, 2026  
 **Read this document first when starting a new chat on the POS offline-first reliability work.**  
-**Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)
-**Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)
-**Latest Step 3.2 adapter handoff:** [Transactional IndexedDB outbox adapter — December 14, updated December 15](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)
-**Latest operation map:** [POS operation-to-acknowledgement map — December 14, updated December 15](2026-12-14-pos-operation-acknowledgement-map.md)
+**Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)  
+**Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)  
+**Latest transactional outbox handoff:** [Transactional IndexedDB outbox adapter](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)  
+**Latest operation map:** [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md)
 
-## December 15, 2026 — current progress and resume point
+## December 15, 2026 — current implementation and exact resume point
 
-**Tested implementation head:** `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616`. Draft PR #61 remains open, unmerged, and based on `release/pos-rider-delivery-optimization-2026-11-28`.
+**Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`.  
+**PR #61:** open, Draft, unmerged; base remains `release/pos-rider-delivery-optimization-2026-11-28`.
 
-### Phase 3 exact request freeze is now implemented
-- Added immutable per-operation request descriptor and fingerprint to `apps/flame-chick-pos/order-outbox.js`.
-- The descriptor holds only the exact Order API route alias, POST method, no query, and exact frozen V3 JSON body. It never stores tokens, Authorization headers or secrets.
-- Create, append and Dine-in settlement request types have route/identity/revision/payment validation. Delivery collection is explicitly forbidden from this local-order queue.
-- `selectNextOperation()` now returns no legacy operation until it has a frozen request descriptor. Only the first pending operation may be prepared. A prepared request cannot be replaced under the same operation ID.
-- The IndexedDB adapter now exposes `attachRequest()`, committing the frozen request into the existing queue store via a readwrite transaction before a future request send. `acknowledgeOperation()` refuses unprepared requests. Append-plus-payment preserves the payment request on the final append only.
-- These files remain **storage/contract-only**: neither `order-outbox.js` nor `order-outbox-store.js` is loaded by POS `index.html`; current dispatcher and direct queue mutations remain unchanged.
+### Implemented and wired on the existing POS branch
+- Phase 1 Dine-in payment-only settlement remains on its dedicated endpoint; no full-order resend for payment-only close.
+- Phase 2 atomic Takeaway/Delivery receipt and queue persistence plus strict confirmed-receipt recovery remain implemented.
+- Phase 3 frozen request descriptors/fingerprints and transactional IndexedDB adapter remain in the existing `orders` and `queue` stores; DB version remains 6.
+- The existing Takeaway create-only outbox dispatcher is wired.
+- **New in this turn: server-linked Dine-in append dispatcher.** It creates the exact V3 append request from each immutable saved append snapshot, durably attaches the frozen request before send, sends only the first per-order append, validates order ID / append UUID / revision and attached-payment evidence, and commits order projection plus acknowledgement watermark atomically.
+- If a second add-on is saved while the first is in flight, it is added as the next immutable revision inside the same IndexedDB transaction. The first acknowledgement updates the latest stored order so the tail add-on is retained and then dispatched sequentially.
+- Non-additive core/table drift fails closed. Local table transfer and remote table refresh are blocked while append/revision/payment work awaits exact acknowledgement. History reconciliation no longer treats a matching server revision as proof that a pending operation was acknowledged, and it preserves empty acknowledgement watermarks.
+- Empty versioned envelopes are excluded from pending-order counts when the order is synced. Needs Review rows remain protected.
 
-### Native-browser acceptance now passes
-- Added `apps/flame-chick-pos/tests/order-outbox-indexeddb-browser.test.cjs` and made it a required step in `.github/workflows/pos-session-dinein-promotion-checks.yml`.
-- Actual headless Chromium loads the real modules via CDP on a local HTTP origin and tests request freeze, real IndexedDB commit, database close/reopen, atomic order+ack watermark persistence, and abort/no-partial-write behavior.
-- POS Promotion run [49525359972](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359972) passed: core POS suite 139/139, catalog contract 44/44, session/Dine-in/payment suite 65/65, native browser suite 1/1, asset build and Wrangler dry-run.
-- Offline History [49525360025](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525360025) passed. Arrival/Layout [49525359918](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359918) passed.
-- PR disposable local-Supabase workflow [49525359904](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49525359904) was still in progress at the time of handoff refresh. Check the final conclusion before claiming every PR gate passed. This workflow starts disposable local Supabase with log services excluded and stops it afterward; it does not touch hosted Production Supabase.
+### Latest CI on the current code/test head
+- **PASS** POS Session and Dine-in Production Promotion: [49578264781](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264781) — full POS/release regression, native Chromium IndexedDB transaction/abort/reopen test, public asset build and non-deploying Worker bundle validation.
+- **PASS** Offline History / Order API: [49578265003](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265003).
+- **PASS** Arrival / Inbox Layout: [49578264748](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264748).
+- **PASS** push Offline History / Order API: [49578250974](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578250974).
+- PR disposable local-Supabase Dine-in SQL/payment/replay/table-release run [49578265080](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265080) was still running at the last status check. It starts disposable local Supabase **without log services**; check the final result before saying all four PR checks passed.
+- The native browser test uses an in-memory local test order and a mocked request sender. It does not call the live Production API or create a Production order.
 
-### Review upload safeguard / deployment incident
-- The branch's previous automatic push-triggered review-version workflow did upload a review-only Worker version: `ee082725-1101-4ca0-9220-9702932f556d`, preview URL `https://ee082725-flamechickpos.itsfahadahmed1234.workers.dev`, alias `https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev`.
-- The run reported version upload only and no Production traffic percentage change. Outbox modules are not loaded by POS runtime, so the new outbox logic was not activated. This still was a review deployment, and must be disclosed, not described as “no deployment”.
-- The workflow now requires manual `workflow_dispatch` with `approve_review_upload=true`; push trigger executions are skipped. Verified by workflow run [49524415212](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49524415212).
-- The user clarified there are currently no Production orders and POS is serving in Production. Do not use Production or the `dinein-review` alias for test order/payment/table writes; that alias uses live Production Supabase.
+### Not yet migrated — do not imply full outbox coverage
+- Initial/unlinked Dine-in create and its legacy recovery flow remain on the existing dispatcher.
+- Payment-only Dine-in close remains on its separate dedicated endpoint; it is not sent as an append or a create operation by the new dispatcher.
+- Delivery collection remains in Online Orders after Rider Delivered; it is not part of the local-order outbox dispatcher.
+- Scheduled-order cancellation and server-linked table-transfer command semantics remain separate. Table transfer is blocked while local operations/payment are pending; do not map these commands into a generic append.
+- This is an incremental operation-specific integration, not a wholesale migration of every queue writer or status command.
 
-### Next work
-1. Confirm final result of local-Supabase PR run `49525359904`; check current head again.
-2. Begin one operation kind at a time only when its request builder can be bound to the exact frozen source snapshot and the operation is persisted, dispatched, response-validated, and acknowledged with one safe atomic IndexedDB commit.
-3. Do not wire adapter by itself. Migrate persistence helper, dispatcher, all queue readers/pending counts and acknowledgement/order projection transaction together for the chosen operation.
-4. Preserve legacy dual-read, Needs Review protection, empty watermark semantics, first-operation-only ordering and existing sync coordinator.
-5. Resolve table transfer and scheduled cancellation contracts separately; Delivery collection remains in Online Orders.
-6. Continue to defer staff offline access.
+### Production and review safety
+The user clarified that there are currently no Production orders and the POS is serving in Production. This does not authorize Production test writes or deployment. No Production orders/payments/tables were created or changed in this work. The review alias `dinein-review` is backed by live Production Supabase and must not be used for tests. No merge, deployment, Worker promotion or live traffic change was performed.
 
-## Current GitHub state
+### Next safe work
+1. Check the final conclusion for local-Supabase run `49578265080` and refresh PR #61 head before editing.
+2. Continue with one distinct operation at a time: audit whether the next safe slice is initial Dine-in create or the dedicated payment-only settlement, then freeze its exact request and migrate persistence/dispatch/acknowledgement together.
+3. Keep Delivery collection separate; do not alter scheduled cancellation, server-linked table transfer, or the status queue without a separate operation contract.
+4. Preserve legacy dual-read, first-operation-only sequencing, immutable retries, exact acknowledgements, Needs Review protection and empty watermarks.
+5. Continue to defer staff offline access.
+
+### Current GitHub state
 - Repository: `itsfahadahmed1234-creator/flame-chick-platform`
-- Working branch: `fix/pos-dinein-table-amendments-2026-12-09`
+- Branch: `fix/pos-dinein-table-amendments-2026-12-09`
 - Draft PR #61: https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61
-- Base branch: `release/pos-rider-delivery-optimization-2026-11-28`
-- Verify the current PR head before editing; this file is itself updated in the PR.
-- Latest tested implementation head as of December 15: `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616` (the branch tip may advance with handoff-only commits; verify before editing).
-- PR #61 remains **open, Draft, and unmerged**.
-- Work applies only to `apps/flame-chick-pos`, its Order API, migration and regression tests. Do not switch branches or overwrite newer commits.
+- Base: `release/pos-rider-delivery-optimization-2026-11-28`
+- Always verify current PR head before editing. Handoff-only commits can advance the branch after the tested source/test head.
 
-## User's current direction and scope
-The user approved implementing the audit correction plan and explicitly deferred **staff offline access**. Do not implement offline staff grants, offline login/cold restart, role caching, token/refresh redesign, or service-worker/app-shell caching. That is a later, separate project.
+### Absolute user constraints — repeat in every handoff
+- **NEVER access Supabase Logs, Logs Explorer, Log Query, or Log Ingestion. Zero usage.**
+- No Production test orders, payments or table writes; no hosted Supabase changes.
+- No merge, deployment, review upload, Worker promotion or live traffic change without separate explicit approval.
+- No `main`/release branch changes; no Website/Admin/Rider changes.
+- No Vercel, paid upgrades, new/staging Supabase project, rebuilds or multi-device leases.
+- Staff offline access is explicitly deferred.
+- Preserve one-terminal behavior, append-only Dine-in add-ons, no kitchen reprint/re-send for add-ons, payment-only Dine-in settlement endpoint, and Rider-delivered-then-Cashier-collected Delivery payment flow.
 
-Current active work:
-1. Phase 1 Dine-in payment-only settlement and Phase 2 Takeaway/Delivery atomic receipt persistence plus strict legacy receipt-confirmation recovery are implemented.
-2. Phase 3 Step 3.1 pure operation envelope is implemented with 21 tests.
-3. Phase 3 Step 3.2 transactional IndexedDB adapter is now added with 17 focused tests and included in the normal POS Cloudflare test command. It is not yet loaded by index.html or connected to the dispatcher.
-4. Response-correlation fixes are implemented on the current branch: exact append request UUID replay validation and echo; append-plus-payment request/payment fields; Delivery collection order/request IDs on first success and retry; API and UI exact-response validators.
-5. Push local-Supabase workflow `49306753357` passed the current migration history and Dine-in revision/payment/replay/table-release tests (log services excluded). Current-head PR checks `49306766219`, `49306766279` and `49306766438` also passed. The matching PR local database check `49306766284` initially encountered a parallel-run port-54322 collision before applying migrations; rerun attempt 2 passed. All four required PR workflows passed on tested source/test head `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2`.
-6. The direct queue-write inventory and operation map are complete. Do not wire the adapter alone or switch the dispatcher: the old dispatcher still deletes queue rows without advancing sequence acknowledgements, and the legacy create converter still does not freeze a complete replay-ready V3 request.
 
-Later phases:
-- Recovery of historical confirmed receipts that lack queue rows, only when persisted evidence proves receipt confirmation and valid identity/payload.
-- A gradual common operation/outbox model for order types.
-- Trusted historical catalog publication and Delivery configuration snapshots so legitimate offline orders survive subsequent configuration changes.
+## Historical implementation notes
+
+The notes below record earlier phases and are retained for provenance. Where they describe the adapter as storage-only or the Dine-in runtime as unwired, they are superseded by the December 15 current status above.
 
 ## December 14 update — Phase 3 Step 3.2 adapter implementation added
 Read the dedicated [December 14 adapter handoff](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md) for files, contract, tests, CI and exact next steps.
