@@ -200,6 +200,14 @@
         if (preserveLegacy && !hasVersionedQueue) assertLegacyOrderIdentity(order, localOrderId);
         else assertOrderIdentity(order, localOrderId, outbox);
         const nextOrder = clone(order);
+        if (preserveLegacy && !hasVersionedQueue && context.queue &&
+            !String(nextOrder.syncOrderId || '').trim() &&
+            String(context.queue.syncOrderId || '').trim()) {
+          // A stable ID found only on the legacy queue mirror is still the
+          // same per-order identity. Carry it back to the order projection
+          // rather than erasing it during a partial legacy upgrade.
+          nextOrder.syncOrderId = String(context.queue.syncOrderId).trim();
+        }
         let nextQueue = null;
         if (shouldQueue) {
           if (context.queue) {
