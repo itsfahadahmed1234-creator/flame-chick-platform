@@ -690,6 +690,17 @@ test('wrong Dine-in amendment correlation preserves the frozen operation for ret
   assert.ok(harness.queue.operations[0].request);
 });
 
+test('Dine-in append dispatcher refuses a changed table/core snapshot before sending', async () => {
+  const changed = dineInOrder({ tableId: 'table-5', tableNumber: 'Table 5' });
+  const harness = createDineInHarness(changed);
+  await assert.rejects(harness.dispatcher.dispatch(DINEIN_LOCAL_ID), {
+    code: 'POS_OUTBOX_DINEIN_APPEND_CORE_DRIFT'
+  });
+  assert.equal(harness.sends.length, 0);
+  assert.equal(harness.queue.operations.length, 1);
+  assert.equal(harness.queue.operations[0].operationId, DINEIN_APPEND_1);
+});
+
 test('Dine-in append dispatcher preserves a new offline tail while earlier append is in flight', async () => {
   const second = dineInAppendRow(DINEIN_APPEND_2, 6, 'new-2');
   const harness = createDineInHarness(dineInOrder(), {
