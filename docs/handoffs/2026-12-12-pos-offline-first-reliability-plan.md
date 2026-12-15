@@ -3,6 +3,19 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
+## December 15, 2026 — Dine-in append outbox slice integrated
+
+**Tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b` on Draft PR #61.
+
+- The existing Takeaway create-only dispatcher is joined by a server-linked Dine-in append dispatcher. Initial/unlinked Dine-in create, payment-only settlement and Delivery collection remain separate.
+- Dine-in append uses immutable saved full-order snapshots and append UUIDs, frozen requests before send, one-at-a-time per-order dispatch, exact response correlation, and atomic order projection + acknowledgement watermark.
+- The adapter reconciles newly saved tail add-ons transactionally, so an add-on saved during an in-flight append is retained and sent after the first exact acknowledgement.
+- Core/table drift and outstanding local Dine-in payment/append state block remote table refresh and local table transfer. History reconciliation preserves pending operations; empty acknowledged watermarks survive and are not counted as pending when the order is synced.
+- Native Chromium IndexedDB test includes a mocked Dine-in append. No Production API call or Production order/payment/table write was made.
+- **PASS** POS Promotion [49578264781](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264781), Offline History [49578265003](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265003), Arrival/Layout [49578264748](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264748). Local-Supabase PR run [49578265080](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265080) was running at last check; workflow excludes log services.
+- PR #61 remains Draft, open and unmerged. No merge, hosted DB change, deployment or live traffic change. User clarified no current Production orders and POS is serving in Production; not authorization for live test writes.
+- **Never access Supabase Logs, Logs Explorer, Log Query or Log Ingestion. Zero usage.**
+
 ## Latest progress update — December 14, 2026 (response-correlation fixes implemented)
 
 **Tested source/test head:** `aca84ad02e8e4c705889b5e5f0492dfa94a3c8c2` on Draft PR #61.
