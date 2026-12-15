@@ -54,6 +54,76 @@
     }
     return number;
   }
+  function normalizeRequestDescriptor(value, operation) {
+    if (!isRecord(value)) {
+      throw fail('A frozen POS network request descriptor is required.', 'POS_OUTBOX_REQUEST_INVALID');
+    }
+    const allowedKeys = new Set(['endpoint', 'method', 'query', 'body']);
+    if (Object.keys(value).some(key => !allowedKeys.has(key))) {
+      throw fail('A POS request descriptor cannot contain credentials, headers or transport-only fields.', 'POS_OUTBOX_REQUEST_INVALID');
+    }
+    const endpoint = String(value.endpoint || '').trim();
+    const method = String(value.method || '').trim().toUpperCase();
+    if (endpoint !== 'flame-chick-order-api' || method !== 'POST' ||
+        (value.query !== undefined && value.query !== null &&
+         (!isRecord(value.query) || Object.keys(value.query).length > 0)) ||
+        !isRecord(value.body)) {
+      throw fail('The frozen request must target the authenticated Order API POST route with no query parameters.', 'POS_OUTBOX_REQUEST_INVALID');
+    }
+    const body = clone(value.body);
+    const samePayment = (expected, actual) => {
+      if (!expected) return actual == null;
+      return isRecord(actual) &&
+        String(actual.request_id || '') === String(expected.request_id || '') &&
+        Number(actual.amount) === Number(expected.amount) &&
+        String(actual.payment_method || '').toLowerCase() === String(expected.payment_method || '').toLowerCase();
+    };
+    if (operation.kind === 'create_order') {
+      if (body.action !== 'sync_pos_order' ||
+          String(body.local_order_id || '') !== operation.syncOrderId ||
+          Number(body.local_revision) !== operation.targetRevision ||
+          !Array.isArray(body.items) || !body.items.length ||
+          !isRecord(body.customer) ||
+          !String(body.publication_id || '').trim() ||
+          !String(body.version_id || '').trim() ||
+          !['delivery', 'pickup', 'dine_in'].includes(String(body.fulfillment_type || '').toLowerCase()) ||
+          body.amendment_mode != null ||
+          !samePayment(operation.payload.payment, body.payment)) {
+        throw fail('The frozen create request does not match its local order identity, revision, V3 body or payment intent.', 'POS_OUTBOX_REQUEST_MISMATCH');
+      }
+    } else if (operation.kind === 'dinein_append') {
+      if (body.action !== 'sync_pos_order' ||
+          String(body.local_order_id || '') !== operation.syncOrderId ||
+          Number(body.local_revision) !== operation.targetRevision ||
+          String(body.fulfillment_type || '').toLowerCase() !== 'dine_in' ||
+          body.amendment_mode !== 'append' ||
+          Number(body.base_server_revision) !== operation.baseRevision ||
+          String(body.amendment_request_id || '') !== operation.operationId ||
+          !Array.isArray(body.items) || !body.items.length ||
+          !Array.isArray(body.full_order_items) ||
+          !samePayment(operation.payload.payment, body.payment)) {
+        throw fail('The frozen Dine-in append request does not match its exact order, revision, append ID or payment intent.', 'POS_OUTBOX_REQUEST_MISMATCH');
+      }
+    } else if (operation.kind === 'dinein_settle') {
+      const expectedPayment = operation.payload.payment;
+      if (!isRecord(expectedPayment) ||
+          body.action !== 'settle_dinein_payment' ||
+          String(body.order_id || '') !== String(operation.payload.orderId || '') ||
+          String(body.local_order_id || '') !== operation.syncOrderId ||
+          Number(body.local_revision) !== operation.targetRevision ||
+          String(body.request_id || '') !== String(expectedPayment.request_id || '') ||
+          Number(body.amount) !== Number(expectedPayment.amount) ||
+          String(body.payment_method || '').toLowerCase() !== String(expectedPayment.payment_method || '').toLowerCase()) {
+        throw fail('The frozen Dine-in settlement request does not match its exact order, revision or payment intent.', 'POS_OUTBOX_REQUEST_MISMATCH');
+      }
+    } else if (operation.kind === 'delivery_collect') {
+      throw fail('Delivery payment collection stays in the Online Orders flow and cannot enter the local-order dispatcher.', 'POS_OUTBOX_DELIVERY_COLLECTION_ROUTE_FORBIDDEN');
+    } else {
+      throw fail('This POS operation has no approved network route yet and cannot be dispatched.', 'POS_OUTBOX_OPERATION_ROUTE_UNDEFINED');
+    }
+    return { endpoint, method, query: null, body };
+  }
+
   function createOperation(input) {
     if (!isRecord(input)) throw fail('A POS outbox operation is required.');
     const operationId = String(input.operationId || '').trim();
@@ -94,7 +164,7 @@
     if (!Number.isSafeInteger(attempts) || attempts < 0 || !Number.isFinite(nextAttemptAt) || nextAttemptAt < 0) {
       throw fail('The POS operation retry metadata is invalid.', 'POS_OUTBOX_RETRY_STATE_INVALID');
     }
-    return {
+    const operation = {
       operationId, localOrderId, syncOrderId, sequence, kind,
       baseRevision, targetRevision, payload, payloadFingerprint: fingerprint,
       state, attempts, nextAttemptAt,
@@ -102,6 +172,13 @@
       lastAttemptAt: input.lastAttemptAt ? String(input.lastAttemptAt) : null,
       lastError: input.lastError ? String(input.lastError) : ''
     };
+    const request = input.request == null ? null : normalizeRequestDescriptor(input.request, operation);
+    const requestFingerprint = request ? stableStringify(request) : null;
+    if ((input.requestFingerprint != null && String(input.requestFingerprint) !== requestFingerprint) ||
+        (!request && input.requestFingerprint != null)) {
+      throw fail('The frozen network request changed under its existing POS operation ID.', 'POS_OUTBOX_REQUEST_CONFLICT');
+    }
+    return { ...operation, request, requestFingerprint };
   }
   function cloneProjection(order) {
     const projection = clone(order);
@@ -330,10 +407,28 @@
     operations[index] = next;
     return { ...envelope, operations };
   }
+  function attachRequest(row, operationId, request) {
+    const envelope = normalizeEnvelope(row);
+    const first = envelope.operations[0];
+    if (!first) throw fail('There is no pending POS operation to prepare.', 'POS_OUTBOX_OPERATION_NOT_FOUND');
+    if (first.state === 'needs_review' || String(operationId || '') !== first.operationId) {
+      throw fail('Only the first non-review POS operation can be prepared for dispatch.', 'POS_OUTBOX_REQUEST_NOT_HEAD');
+    }
+    const prepared = createOperation({ ...first, request });
+    if (first.request) {
+      if (first.requestFingerprint !== prepared.requestFingerprint ||
+          !sameOperationPayload(first.request, prepared.request)) {
+        throw fail('A prepared POS request cannot be replaced under the same operation ID.', 'POS_OUTBOX_REQUEST_CONFLICT');
+      }
+      return envelope;
+    }
+    return { ...envelope, operations: [prepared, ...envelope.operations.slice(1)] };
+  }
   function selectNextOperation(row) {
     const envelope = normalizeEnvelope(row);
     const first = envelope.operations[0];
-    if (!first || first.state === 'needs_review') return null;
+    if (!first || first.state === 'needs_review' || !first.request ||
+        !first.requestFingerprint || first.requestFingerprint !== stableStringify(first.request)) return null;
     return clone(first);
   }
   function acknowledgeOperation(row, acknowledgement) {
@@ -364,6 +459,6 @@
   return Object.freeze({
     VERSION, UUID_RE, KINDS, STATES,
     stableStringify, createOperation, wrapLegacyQueueRow, normalizeEnvelope,
-    appendOperation, updateOperation, selectNextOperation, acknowledgeOperation, sameOperationPayload
+    appendOperation, updateOperation, attachRequest, selectNextOperation, acknowledgeOperation, sameOperationPayload
   });
 });
