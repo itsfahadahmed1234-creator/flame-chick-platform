@@ -369,9 +369,9 @@ test('shared POS persistence chooses legacy or versioned format inside the adapt
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const helper = html.slice(start, end);
-  assert.match(helper, /posOrderOutboxStore\\.persistOrderAndQueue\\(order,queued,\\{preserveLegacy:true\\}\\)/);
-  assert.doesNotMatch(helper, /get\\(STORES\\.queue/);
-  assert.match(helper, /transaction\\.objectStore\\(STORES\\.orders\\)\\.put\\(order\\)/,
+  assert.ok(helper.includes('posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true})'));
+  assert.ok(!helper.includes('get(STORES.queue'));
+  assert.ok(helper.includes('transaction.objectStore(STORES.orders).put(order)'),
     'the compatibility fallback remains available before the adapter is initialized');
 });
 
