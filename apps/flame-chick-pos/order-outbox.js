@@ -444,6 +444,10 @@
         (first.targetRevision !== null && Number(acknowledgement.localRevision) !== first.targetRevision)) {
       throw fail('Production acknowledged a different POS operation. Keep the operation queued for Manager review.', 'POS_OUTBOX_ACK_MISMATCH');
     }
+    if (!first.request || !first.requestFingerprint ||
+        first.requestFingerprint !== stableStringify(first.request)) {
+      throw fail('An operation cannot be acknowledged until its exact HTTP request was durably prepared.', 'POS_OUTBOX_ACK_UNPREPARED');
+    }
     return {
       ...envelope,
       operations: envelope.operations.slice(1),
