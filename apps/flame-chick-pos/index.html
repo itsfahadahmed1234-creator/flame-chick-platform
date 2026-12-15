@@ -4915,6 +4915,12 @@ async function openOrStartTable(tableId){
         showToast(t.name+' no longer matches this Production check. Nothing was changed.');
         return;
       }
+      const existingQueueRow=await get(STORES.queue,existing.localOrderId);
+      if(existingQueueRow&&Number(existingQueueRow.outboxSchemaVersion)>0&&
+         Array.isArray(existingQueueRow.operations)&&existingQueueRow.operations.length>0){
+        showToast(t.name+' still has an immutable POS operation waiting for sync or Manager review. It has been preserved; nothing was refreshed.');
+        return;
+      }
       if(Number(remote.serverLocalRevision||0)!==Number(existing.serverLocalRevision||0)){
         const localSyncState=String(existing.syncStatus||'').toLowerCase();
         const hasLocalUnsyncedChanges=
@@ -4948,8 +4954,7 @@ async function openOrStartTable(tableId){
          existing.paymentStatus!=='unpaid'||existing.paidAmount>0){
         existing.status=remoteStatus==='completed'?'Completed':(remoteStatus.charAt(0).toUpperCase()+remoteStatus.slice(1));
         existing.syncStatus='synced';
-        await put(STORES.orders,existing);
-        await del(STORES.queue,existing.localOrderId);
+        await persistPosOrderAndQueue(existing,false);
         showToast(t.name+' is no longer an editable unpaid check. Payment or Production status has already changed.');
         return;
       }
@@ -7529,6 +7534,10 @@ async function reconcileLocalHistoryOrders(serverRows){
     if(!latest||guardedCopies.some(copy=>copy.pendingPayment||
        String(copy.syncOrderId||'')!==syncId||
        Number(copy.localRevision||1)>serverRevision))continue;
+    // A server history match is not proof that this exact local outbox
+    // operation was acknowledged. Keep every pending operation for exact replay.
+    if(queued&&Number(queued.outboxSchemaVersion)>0&&
+       Array.isArray(queued.operations)&&queued.operations.length>0)continue;
     latest.serverOrderId=serverId;
     latest.serverOrderNumber=server.orderNumber||server.OrderNumber||latest.serverOrderNumber||'';
     latest.serverLocalOrderId=syncId;
@@ -7540,8 +7549,7 @@ async function reconcileLocalHistoryOrders(serverRows){
     latest.nextSyncAt=0;
     latest.syncedAt=latest.syncedAt||server.updatedAt||server.createdAt||new Date().toISOString();
     latest.checkoutPending=false;
-    await put(STORES.orders,latest);
-    await del(STORES.queue,latest.localOrderId);
+    await persistPosOrderAndQueue(latest,false);
     const index=historyLocalRows.findIndex(row=>String(row.localOrderId)===String(latest.localOrderId));
     if(index>=0)historyLocalRows[index]=normalizeHistoryOrder(latest);
     reconciled++;
