@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const Outbox = require('../order-outbox.js');
 const Dispatch = require('../order-outbox-dispatch.js');
@@ -318,3 +320,28 @@ test('a non-Takeaway create is not dispatched by the Takeaway-only migration', a
   assert.equal(harness.sendCalls.length, 0);
   assert.equal(harness.ackCalls, 0);
 });
+
+test('POS runtime imports and Cloudflare allowlist packages all outbox modules', () => {
+  const appRoot = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+  const build = fs.readFileSync(path.join(appRoot, 'scripts/build-cloudflare.mjs'), 'utf8');
+  for (const file of ['order-outbox.js', 'order-outbox-store.js', 'order-outbox-dispatch.js']) {
+    assert.match(html, new RegExp('<script src="./' + file + '"></script>'));
+    assert.match(build, new RegExp("'" + file + "'"));
+    assert.ok(fs.statSync(path.join(appRoot, file)).isFile(), file + ' must exist as a public POS asset');
+  }
+});
+
+test('manual retry preserves versioned outbox rows and does not reset Manager Review', () => {
+  const appRoot = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+  const start = html.indexOf('async function retryLocalOrderSync(');
+  const end = html.indexOf('\nfunction historyOrderSource(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const retry = html.slice(start, end);
+  assert.match(retry, /queued\.operations\[0\]\?\.state==='needs_review'/);
+  assert.match(retry, /await persistPosOrderAndQueue\(order,true\)/);
+  assert.doesNotMatch(retry, /put\(STORES\.queue/);
+});
+
