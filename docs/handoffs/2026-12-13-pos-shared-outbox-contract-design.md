@@ -1,6 +1,6 @@
 # POS shared durable outbox — Phase 3 design
 **Date:** December 13, 2026  
-**Status:** Design/audit complete; Step 3.1 pure helper is implemented; Step 3.2 transactional IndexedDB adapter is added but not yet integrated into runtime.  
+**Status:** Design/audit complete. Step 3.1 operation contract and Step 3.2 transactional adapter are implemented. Runtime integration is incremental: Takeaway create-only and server-linked Dine-in append dispatchers are wired; other operation kinds remain separate.  
 **Branch:** `fix/pos-dinein-table-amendments-2026-12-09` / PR #61.
 
 ## December 14, 2026 — Step 3.2 adapter implementation update
@@ -30,6 +30,19 @@ The current sources and validated response-correlation migration establish:
 - Remote order/history reconciliation still cannot consume a pending command without operation-specific identity evidence. Scheduled cancellation and server-linked table-transfer semantics remain unresolved.
 
 **Runtime gate:** do not connect the storage adapter to the old dispatcher. The old dispatcher still consumes queue snapshots and deletes rows without updating the operation sequence watermark. In addition, the legacy-to-envelope converter retains an order projection rather than a frozen, replay-ready V3 request. Response correlation, immutable payload design, and adapter/dispatcher migration must be implemented and tested together before any versioned operation is dispatched.
+
+## December 15, 2026 — first operation-specific runtime slices are live in branch source
+
+**Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`. See the current [continuation handoff](2026-12-12-pos-offline-first-continuation.md), [transactional adapter handoff](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md), and [operation map](2026-12-14-pos-operation-acknowledgement-map.md).
+
+- Takeaway create-only outbox dispatch remains wired.
+- Server-linked Dine-in append now uses the immutable `dinein_append` operation: saved full snapshot + append delta, frozen exact V3 request, first-pending-only sequential send, strict order/append/revision correlation, optional exact append-plus-full-payment acknowledgement, and atomic order+ack watermark commit.
+- Adapter reconciliation adds a later saved append into the current envelope transactionally; acknowledgement callback reads the latest order so an add-on saved during the first request remains in the queue and is dispatched next.
+- Non-additive Dine-in core/table drift fails closed. Table transfer and remote table refresh are blocked while local append/revision/payment commands are unacknowledged. History reconciliation keeps pending operations and empty acknowledgement watermarks.
+- Initial/unlinked Dine-in create remains on its legacy path; payment-only settlement remains the dedicated `settle_dinein_payment` endpoint; Delivery collection stays in Online Orders after Rider Delivered. Scheduled cancellation, server-linked table transfer commands and statusQueue are not migrated as generic operations.
+- Native Chromium IndexedDB acceptance uses a local fixture and mocked sender, not Production. No Production order/payment/table writes, hosted DB changes, merge or deployment.
+- Current head checks passed: Promotion [49578264781](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264781), Offline History [49578265003](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265003), Arrival/Layout [49578264748](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578264748), and push Offline History [49578250974](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578250974). The local-Supabase run [49578265080](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49578265080) was in progress at last check and excludes log services.
+- PR #61 remains Draft, open and unmerged. **Never access Supabase Logs, Logs Explorer, Log Query or Log Ingestion. Zero usage.**
 
 ## December 14, 2026 — response-correlation gates closed; runtime gate remains
 
