@@ -2636,10 +2636,12 @@ function isActivePosQueueRow(row){
 }
 async function persistPosOrderAndQueue(order,queued=true){
   if(!db||!order?.localOrderId)throw new Error('The local POS database or order identity is unavailable.');
-  const existing=await get(STORES.queue,order.localOrderId);
-  if(existing&&Number(existing.outboxSchemaVersion)>0){
-    if(!posOrderOutboxStore)throw new Error('The versioned POS outbox adapter is unavailable; the queued operation was preserved.');
-    return posOrderOutboxStore.persistOrderAndQueue(order,queued);
+  if(posOrderOutboxStore){
+    // The adapter decides legacy-vs-versioned queue handling after reading
+    // both stores inside the same readwrite IndexedDB transaction. Legacy
+    // Dine-in/Delivery commands stay on their existing dispatcher; versioned
+    // Takeaway envelopes are always preserved with their operations/watermark.
+    return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true});
   }
   return new Promise((resolve,reject)=>{
     let transaction;
