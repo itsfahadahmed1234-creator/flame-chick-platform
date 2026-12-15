@@ -6972,8 +6972,14 @@ async function openLocalOrderDetails(localOrderId){
 }
 async function retryLocalOrderSync(localOrderId){
   const order=await get(STORES.orders,localOrderId);if(!order)return;
+  const queued=await get(STORES.queue,localOrderId);
+  if(queued&&Number(queued.outboxSchemaVersion)>0&&Array.isArray(queued.operations)&&
+     queued.operations[0]?.state==='needs_review'){
+    showToast('This operation is protected for Manager review and cannot be reset by the ordinary retry action.');
+    return;
+  }
   order.syncStatus='pending';order.lastSyncError='';order.nextSyncAt=0;
-  await put(STORES.orders,order);await put(STORES.queue,order);
+  await persistPosOrderAndQueue(order,true);
   if(!navigator.onLine){showToast('Offline · order remains queued for automatic sync.');return;}
   if(!flameChickStaffSession?.access_token){showStaffLoginGate('Sign in to synchronize this POS order.');return;}
   await syncPending();
