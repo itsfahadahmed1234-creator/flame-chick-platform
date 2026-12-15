@@ -272,6 +272,26 @@
       return outbox.sameOperationPayload(payload, row);
     }
 
+    function sameDineInCoreSnapshot(order, snapshot) {
+      if (!isRecord(order) || !isRecord(snapshot)) return false;
+      const fields = [
+        'tableId','tableNumber','customerName','phone','notes','discount',
+        'catalogPublicationId','catalogVersion'
+      ];
+      const normalize = (field, value) => {
+        if (field === 'discount' || field === 'catalogVersion') {
+          const number = Number(value ?? 0);
+          return Number.isFinite(number) ? number : null;
+        }
+        const text = String(value ?? '').trim();
+        return field === 'catalogPublicationId' ? text.toLowerCase() : text;
+      };
+      return fields.every(field =>
+        outbox.stableStringify(normalize(field, order[field])) ===
+        outbox.stableStringify(normalize(field, snapshot[field]))
+      );
+    }
+
     function buildRequest(operation) {
       const source = operation.payload;
       if (!isRecord(source) || !isRecord(source.fullOrderSnapshot) ||
@@ -357,6 +377,10 @@
           return { handled: sent > 0, needsReview: true, sent, order, queue: state.queue, response: lastResponse };
         }
         const row = rows[0];
+        if (!sameDineInCoreSnapshot(order, row.fullOrderSnapshot)) {
+          throw fail('A non-additive Dine-in field changed after this append snapshot was saved. No replacement table/order payload was sent; preserve it for Manager review.',
+            'POS_OUTBOX_DINEIN_APPEND_CORE_DRIFT', 409);
+        }
         if (operation.kind !== 'dinein_append' || !sameAppendRow(operation, row) ||
             String(operation.localOrderId) !== id ||
             String(operation.syncOrderId) !== String(order.syncOrderId || '') ||
@@ -393,6 +417,7 @@
         const currentOperation = outbox.selectNextOperation(currentEnvelope);
         const currentRows = isRecord(current) ? normalizeAppendQueue(current) : [];
         if (!isRecord(current) || !currentRows.length ||
+            !sameDineInCoreSnapshot(current, currentRows[0]?.fullOrderSnapshot) ||
             !sameAppendRow(currentOperation, currentRows[0]) ||
             currentOperation.operationId !== operation.operationId ||
             !outbox.sameOperationPayload(currentOperation.request, request) ||
@@ -458,7 +483,9 @@
           localRevision: operation.targetRevision
         };
         const committed = await store.acknowledgeOperation(id, acknowledgement, (latestOrder, acknowledged) => {
-          if (!isRecord(latestOrder) || !sameAppendRow(acknowledged, normalizeAppendQueue(latestOrder)[0]) ||
+          if (!isRecord(latestOrder) ||
+              !sameDineInCoreSnapshot(latestOrder, normalizeAppendQueue(latestOrder)[0]?.fullOrderSnapshot) ||
+              !sameAppendRow(acknowledged, normalizeAppendQueue(latestOrder)[0]) ||
               acknowledged.operationId !== operation.operationId ||
               !outbox.sameOperationPayload(acknowledged.request, dispatchable.request) ||
               String(latestOrder.serverOrderId || '') !== String(current.serverOrderId || '') ||
