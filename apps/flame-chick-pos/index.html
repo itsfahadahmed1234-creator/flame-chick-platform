@@ -4864,8 +4864,9 @@ async function transferActiveDineCheckToTable(tableId){
   let order=await get(STORES.orders,activeDineCheckId);
   if(!order){showToast('Open check could not be found');return;}
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
-  const pendingAppendRows=offlineQueue?.normalizeAppendQueue?.(order)||[];
-  if(pendingAppendRows.length){
+  const hasPendingAppendRows=!!order.pendingDineInAppend||
+    (Array.isArray(order.pendingDineInAppends)&&order.pendingDineInAppends.length>0);
+  if(hasPendingAppendRows){
     showToast('This Dine-in check has saved add-ons waiting for Production sync. Finish or review synchronization before moving the table.');
     return;
   }
