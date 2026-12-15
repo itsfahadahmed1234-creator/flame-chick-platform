@@ -88,6 +88,7 @@
         typeof outbox.wrapLegacyQueueRow !== 'function' ||
         typeof outbox.appendOperation !== 'function' ||
         typeof outbox.updateOperation !== 'function' ||
+        typeof outbox.attachRequest !== 'function' ||
         typeof outbox.acknowledgeOperation !== 'function') {
       throw fail('The pure POS order-outbox contract is required.', 'POS_OUTBOX_STORE_CONTRACT_REQUIRED');
     }
@@ -282,6 +283,27 @@
       });
     }
 
+    function attachRequest(localOrderId, operationId, request) {
+      return transact(localOrderId, 'readwrite', context => {
+        if (!context.order || !context.queue) {
+          throw fail('The local POS order/outbox row was not found.', 'POS_OUTBOX_QUEUE_ROW_MISSING');
+        }
+        assertOrderIdentity(context.order, context.localOrderId, outbox);
+        const envelope = convertExistingQueue(context.queue, context.order, context.localOrderId);
+        const prepared = outbox.attachRequest(envelope, operationId, request);
+        const nextQueue = mergeOrderMirror(prepared, context.order, localOrderId, outbox);
+        // The exact HTTP body is committed to IndexedDB before the caller may
+        // submit it. Repeating this method with the same descriptor is safe;
+        // replacing a prepared descriptor under the same request ID is not.
+        context.queueStore.put(nextQueue);
+        return {
+          order: clone(context.order),
+          queue: nextQueue,
+          operation: nextQueue.operations[0] ? clone(nextQueue.operations[0]) : null
+        };
+      });
+    }
+
     function acknowledgeOperation(localOrderId, acknowledgement, orderChanges) {
       return transact(localOrderId, 'readwrite', context => {
         if (!context.order || !context.queue) throw fail('The local POS order/outbox row was not found.', 'POS_OUTBOX_QUEUE_ROW_MISSING');
@@ -311,6 +333,7 @@
       ensureEnvelope,
       appendOperation,
       updateOperation,
+      attachRequest,
       acknowledgeOperation,
       read
     });
