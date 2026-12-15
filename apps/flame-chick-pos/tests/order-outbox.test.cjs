@@ -382,22 +382,49 @@ test('acknowledgeOperation removes only the exact first operation and advances i
     localRevision: 7,
     pendingDineInAppends: [append(APPEND_1, 5, 6, 1), append(APPEND_2, 6, 7, 2)]
   });
-  const envelope = Outbox.wrapLegacyQueueRow(row);
-  const first = envelope.operations[0];
+  const legacyEnvelope = Outbox.wrapLegacyQueueRow(row);
+  const unpreparedFirst = legacyEnvelope.operations[0];
   const ack = {
+    operationId: unpreparedFirst.operationId,
+    sequence: unpreparedFirst.sequence,
+    localOrderId: unpreparedFirst.localOrderId,
+    syncOrderId: unpreparedFirst.syncOrderId,
+    localRevision: unpreparedFirst.targetRevision
+  };
+  assert.throws(() => Outbox.acknowledgeOperation(legacyEnvelope, ack), {
+    code: 'POS_OUTBOX_ACK_UNPREPARED'
+  });
+  const envelope = Outbox.attachRequest(legacyEnvelope, APPEND_1, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 6,
+      fulfillment_type: 'dine_in',
+      items: [{ kind: 'product', quantity: 1 }],
+      amendment_mode: 'append',
+      base_server_revision: 5,
+      amendment_request_id: APPEND_1,
+      full_order_items: [{ kind: 'product', quantity: 2 }]
+    }
+  });
+  const first = envelope.operations[0];
+  const ackPrepared = {
     operationId: first.operationId,
     sequence: first.sequence,
     localOrderId: first.localOrderId,
     syncOrderId: first.syncOrderId,
     localRevision: first.targetRevision
   };
-  assert.throws(() => Outbox.acknowledgeOperation(envelope, { ...ack, operationId: APPEND_2 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
-  const acknowledged = Outbox.acknowledgeOperation(envelope, ack);
+  assert.throws(() => Outbox.acknowledgeOperation(envelope, { ...ackPrepared, operationId: APPEND_2 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
+  const acknowledged = Outbox.acknowledgeOperation(envelope, ackPrepared);
   assert.equal(acknowledged.operations.length, 1);
   assert.equal(acknowledged.operations[0].operationId, APPEND_2);
   assert.equal(acknowledged.lastAcknowledgedSequence, 1);
   assert.equal(acknowledged.lastAcknowledgedOperationId, APPEND_1);
-  assert.throws(() => Outbox.acknowledgeOperation(acknowledged, { ...ack, sequence: 1 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
+  assert.throws(() => Outbox.acknowledgeOperation(acknowledged, { ...ackPrepared, sequence: 1 }), { code: 'POS_OUTBOX_ACK_MISMATCH' });
 });
 
 test('normalizeEnvelope rejects sequence gaps and cross-order operation attachment', () => {
