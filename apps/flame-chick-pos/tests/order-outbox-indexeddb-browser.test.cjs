@@ -124,8 +124,9 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
 
     const outboxSource = readFileSync(join(__dirname, '..', 'order-outbox.js'), 'utf8');
     const storeSource = readFileSync(join(__dirname, '..', 'order-outbox-store.js'), 'utf8');
+    const dispatchSource = readFileSync(join(__dirname, '..', 'order-outbox-dispatch.js'), 'utf8');
     const loaded = await cdp.send('Runtime.evaluate', {
-      expression: outboxSource + '\n' + storeSource + '\ntrue',
+      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\ntrue',
       returnByValue: true
     }, sessionId);
     assert.equal(loaded.result?.value, true, 'The production outbox modules must load in the real browser.');
@@ -246,6 +247,100 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           afterAbort.queue.operations === undefined &&
           afterAbort.order.syncStatus === 'pending',
           'An aborted request preparation partially committed its queue/order changes.');
+
+        // Exercise the real Takeaway dispatcher against native IndexedDB.
+        // sendRequest below is deliberately a local mock and never calls Production.
+        const localId3 = 'LOCAL-NATIVE-TAKEAWAY-3';
+        const syncId3 = 'a1000000-0000-4000-8000-000000000003';
+        const takeaway = {
+          ...order(localId3, syncId3),
+          fulfillmentType: 'Takeaway',
+          status: 'Pending',
+          syncStatus: 'pending',
+          checkoutPending: false,
+          customerName: 'Native Takeaway',
+          phone: '03001234567',
+          notes: 'frozen receipt',
+          total: 599,
+          catalogPublicationId: 'publication-browser-test',
+          catalogVersion: 47
+        };
+        await store.persistOrderAndQueue(takeaway, true);
+        let mockSends = 0;
+        const dispatch = globalThis.FlameChickPosOrderOutboxDispatch.createTakeawayCreateDispatcher({
+          outbox: Outbox,
+          store,
+          readOrder: async localOrderId => (await store.read(localOrderId)).order,
+          buildSyncPayload: (savedOrder) => ({
+            action: 'sync_pos_order',
+            local_order_id: savedOrder.syncOrderId,
+            local_revision: savedOrder.localRevision,
+            publication_id: savedOrder.catalogPublicationId,
+            version_id: 'version-browser-test',
+            fulfillment_type: 'pickup',
+            customer: { name: savedOrder.customerName, phone: savedOrder.phone || null },
+            notes: savedOrder.notes || '',
+            items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+          }),
+          syncPayloadContentSignature: payload => {
+            const copy = { ...payload };
+            delete copy.action; delete copy.local_order_id; delete copy.local_revision; delete copy.payment;
+            return JSON.stringify(copy);
+          },
+          sendRequest: async request => {
+            mockSends++;
+            check(request.endpoint === 'flame-chick-order-api' && request.method === 'POST',
+              'The Takeaway dispatcher sent an unexpected route/method.');
+            return {
+              ok: true,
+              order_id: 'a2000000-0000-4000-8000-000000000003',
+              order_number: 'FC-NATIVE-TAKEAWAY',
+              local_order_id: syncId3,
+              local_revision: 1,
+              fulfillment_type: 'pickup',
+              status: 'new',
+              payment_status: 'unpaid',
+              total: 599,
+              paid_amount: 0,
+              balance_due: 599
+            };
+          },
+          acknowledgementMatches: (request, response) => response.ok === true &&
+            response.local_order_id === request.local_order_id &&
+            Number(response.local_revision) === Number(request.local_revision) &&
+            Outbox.UUID_RE.test(String(response.order_id || '')),
+          paymentIntentAcknowledged: () => true,
+          applyServerState: (savedOrder, response) => ({
+            ...savedOrder,
+            serverOrderId: response.order_id,
+            serverOrderNumber: response.order_number,
+            serverLocalOrderId: response.local_order_id,
+            serverLocalRevision: response.local_revision,
+            serverStatus: response.status,
+            serverPaymentStatus: response.payment_status,
+            serverPaidAmount: response.paid_amount,
+            serverBalanceDue: response.balance_due,
+            status: 'Pending',
+            checkoutPending: false,
+            syncStatus: 'synced'
+          }),
+          snapshot: { schemaVersion: 3, publicationId: 'publication-browser-test', versionId: 'version-browser-test' },
+          branchId: 'branch-browser-test',
+          buildOptions: {},
+          now: () => new Date('2026-12-15T10:05:00.000Z')
+        });
+        const takeawayResult = await dispatch.dispatch(localId3);
+        check(takeawayResult.handled === true && mockSends === 1,
+          'The Takeaway dispatcher did not make exactly one mock request and complete.');
+        check(takeawayResult.order.serverOrderId === 'a2000000-0000-4000-8000-000000000003' &&
+          takeawayResult.order.syncStatus === 'synced',
+          'The Takeaway server projection did not commit with the acknowledgement.');
+        const takeawayPersisted = await store.read(localId3);
+        check(takeawayPersisted.queue.operations.length === 0 &&
+          takeawayPersisted.queue.lastAcknowledgedSequence === 1 &&
+          takeawayPersisted.queue.lastAcknowledgedOperationId === syncId3 &&
+          takeawayPersisted.order.serverOrderId === 'a2000000-0000-4000-8000-000000000003',
+          'The real Takeaway dispatcher did not atomically persist order acknowledgement and sequence watermark.');
 
         db.close();
         await new Promise((resolve, reject) => {
