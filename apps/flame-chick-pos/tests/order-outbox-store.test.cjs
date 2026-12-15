@@ -640,3 +640,114 @@ test('a later Dine-in append cannot be prepared before the first append is ackno
   assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined);
 });
 
+test('runtime preserveLegacy option updates a legacy Dine-in row without converting its queue format', async () => {
+  const order = linkedDineIn({
+    localRevision: 6,
+    syncStatus: 'failed',
+    lastSyncError: 'temporary network failure',
+    pendingDineInAppends: [{
+      requestId: APPEND_1,
+      baseServerRevision: 5,
+      localRevision: 6,
+      items: [{ productId: 'product-new', variantId: 'variant-new', quantity: 1 }],
+      fullItems: [{ productId: 'product-existing' }, { productId: 'product-new' }],
+      createdAt: '2026-12-15T08:00:00.000Z'
+    }]
+  });
+  const originalQueue = { ...order, legacyQueueMarker: 'keep-dinein-legacy-dispatcher' };
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: originalQueue }
+  });
+  const store = createStore(db);
+  const changed = {
+    ...order,
+    syncStatus: 'syncing',
+    lastSyncError: '',
+    legacyRuntimeMarker: 'updated'
+  };
+  await store.persistOrderAndQueue(changed, true, { preserveLegacy: true });
+  const queue = db.get('queue', order.localOrderId);
+  assert.equal(queue.outboxSchemaVersion, undefined);
+  assert.equal(queue.operations, undefined);
+  assert.equal(queue.legacyQueueMarker, 'keep-dinein-legacy-dispatcher');
+  assert.equal(queue.legacyRuntimeMarker, 'updated');
+  assert.equal(queue.syncStatus, 'syncing');
+  assert.equal(db.get('orders', order.localOrderId).syncStatus, 'syncing');
+});
+
+test('runtime preserveLegacy option creates raw queue rows for legacy receipt and recovery flows', async () => {
+  const order = baseOrder({
+    fulfillmentType: 'Delivery',
+    syncStatus: 'pending',
+    checkoutPending: false
+  });
+  const db = new FakeDatabase({ orders: { [order.localOrderId]: order } });
+  const store = createStore(db);
+  const result = await store.persistOrderAndQueue(order, true, { preserveLegacy: true });
+  const queue = db.get('queue', order.localOrderId);
+  assert.equal(queue.outboxSchemaVersion, undefined);
+  assert.equal(queue.operations, undefined);
+  assert.deepEqual(queue, order);
+  assert.deepEqual(result.queue, order);
+});
+
+test('runtime preserveLegacy option keeps versioned Takeaway operations and watermark inside the same transaction', async () => {
+  const order = baseOrder({ syncStatus: 'failed', lastSyncError: 'retry' });
+  const envelope = Outbox.appendOperation({
+    ...order,
+    outboxSchemaVersion: 1,
+    operations: [],
+    lastAcknowledgedSequence: 3,
+    lastAcknowledgedOperationId: 'a3000000-0000-4000-8000-000000000003'
+  }, {
+    operationId: APPEND_1,
+    kind: 'create_order',
+    baseRevision: 0,
+    targetRevision: 1,
+    payload: { order: { ...order } }
+  });
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  const result = await store.persistOrderAndQueue({
+    ...order,
+    syncStatus: 'syncing',
+    lastSyncError: '',
+    syncAttempts: 2
+  }, true, { preserveLegacy: true });
+  assert.equal(result.queue.outboxSchemaVersion, 1);
+  assert.equal(result.queue.lastAcknowledgedSequence, 3);
+  assert.equal(result.queue.lastAcknowledgedOperationId, 'a3000000-0000-4000-8000-000000000003');
+  assert.equal(result.queue.operations[0].operationId, APPEND_1);
+  assert.equal(result.queue.operations[0].kind, 'create_order');
+  assert.equal(db.transactions.at(-1).mode, 'readwrite');
+});
+
+test('runtime preserveLegacy queue deletion keeps legacy compatibility while still protecting Needs Review', async () => {
+  const order = baseOrder({ syncStatus: 'failed' });
+  const legacyQueue = { ...order };
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: legacyQueue }
+  });
+  const store = createStore(db);
+  await store.persistOrderAndQueue({ ...order, syncStatus: 'synced' }, false, { preserveLegacy: true });
+  assert.equal(db.get('queue', order.localOrderId), undefined);
+  assert.equal(db.get('orders', order.localOrderId).syncStatus, 'synced');
+
+  const review = baseOrder({ syncStatus: 'needs_review', lastSyncError: 'manual review' });
+  const reviewDb = new FakeDatabase({
+    orders: { [review.localOrderId]: review },
+    queue: { [review.localOrderId]: { ...review } }
+  });
+  const reviewStore = createStore(reviewDb);
+  await assert.rejects(
+    reviewStore.persistOrderAndQueue({ ...review, syncStatus: 'synced' }, false, { preserveLegacy: true }),
+    { code: 'POS_OUTBOX_NEEDS_REVIEW_PROTECTED' }
+  );
+  assert.equal(reviewDb.get('queue', review.localOrderId).syncStatus, 'needs_review');
+});
+
