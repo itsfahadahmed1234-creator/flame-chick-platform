@@ -1,6 +1,6 @@
 /* Flame Chick POS transactional IndexedDB adapter for per-order outboxes.
- * This module is intentionally not wired into the POS dispatcher yet. It owns
- * only local orders/queue transactions; network dispatch stays elsewhere.
+ * It owns atomic local order/queue transactions; operation dispatch is scoped
+ * by separate, operation-specific dispatchers.
  */
 (function(root, factory) {
   'use strict';
@@ -92,6 +92,92 @@
     if (allowIncompleteIdentity) assertLegacyQueueMatchesOrder(queueRow, order, localOrderId);
     else assertQueueMatchesOrder(queueRow, order, localOrderId, outbox);
     return { ...clone(queueRow), ...stripEnvelopeFields(order) };
+  }
+
+  function reconcileDineInAppendOperations(envelope, order, outbox) {
+    const fulfillment = String(order?.fulfillmentType || '').trim().toLowerCase();
+    if (fulfillment !== 'dine-in' || !order?.serverOrderId) return envelope;
+    const rows = Array.isArray(order.pendingDineInAppends) ? clone(order.pendingDineInAppends) : [];
+    const existing = envelope.operations || [];
+    const appendOperations = existing.filter(operation => operation.kind === 'dinein_append');
+    if (!rows.length) {
+      if (appendOperations.length) {
+        throw fail('A versioned Dine-in append has no matching pending local revision. The operation was preserved for Manager review.', 'POS_OUTBOX_DINEIN_APPEND_ROW_MISSING');
+      }
+      return envelope;
+    }
+    if (existing.length !== appendOperations.length) {
+      throw fail('A Dine-in append cannot be mixed with an unrelated pending order command.', 'POS_OUTBOX_DINEIN_APPEND_SEQUENCE_CONFLICT');
+    }
+    if (!outbox.UUID_RE.test(String(order.serverOrderId || '')) ||
+        (order.serverLocalOrderId && String(order.serverLocalOrderId) !== String(order.syncOrderId))) {
+      throw fail('The linked Dine-in check has an invalid immutable Production identity.', 'POS_OUTBOX_DINEIN_APPEND_IDENTITY_INVALID');
+    }
+    let expectedBase = Number(order.serverLocalRevision);
+    if (!Number.isSafeInteger(expectedBase) || expectedBase < 1) {
+      throw fail('The linked Dine-in check has no valid Production revision.', 'POS_OUTBOX_DINEIN_APPEND_REVISION_INVALID');
+    }
+    for (const row of rows) {
+      const baseRevision = Number(row?.baseServerRevision);
+      const targetRevision = Number(row?.localRevision);
+      if (!outbox.UUID_RE.test(String(row?.requestId || '')) ||
+          !Number.isSafeInteger(baseRevision) || baseRevision !== expectedBase ||
+          !Number.isSafeInteger(targetRevision) || targetRevision !== baseRevision + 1 ||
+          !Array.isArray(row?.items) || !row.items.length ||
+          !Array.isArray(row?.fullItems) || !row.fullItems.length ||
+          !isRecord(row?.fullOrderSnapshot) ||
+          Number(row.fullOrderSnapshot.localRevision) !== targetRevision ||
+          !Array.isArray(row.fullOrderSnapshot.items) ||
+          outbox.stableStringify(row.fullItems) !== outbox.stableStringify(row.fullOrderSnapshot.items)) {
+        throw fail('A saved Dine-in append is incomplete or has a broken revision chain. No operation was sent.', 'POS_OUTBOX_DINEIN_APPEND_REVISION_INVALID');
+      }
+      expectedBase = targetRevision;
+    }
+    if (Number(order.localRevision) !== expectedBase) {
+      throw fail('The current Dine-in order revision does not match the end of its saved append queue.', 'POS_OUTBOX_DINEIN_APPEND_REVISION_CONFLICT');
+    }
+    if (appendOperations.length > rows.length) {
+      throw fail('The Dine-in operation queue contains an append with no matching local revision.', 'POS_OUTBOX_DINEIN_APPEND_ROW_MISSING');
+    }
+    for (let index = 0; index < appendOperations.length; index++) {
+      const operation = appendOperations[index];
+      const row = rows[index];
+      if (operation.operationId !== row.requestId ||
+          operation.baseRevision !== Number(row.baseServerRevision) ||
+          operation.targetRevision !== Number(row.localRevision)) {
+        throw fail('The versioned Dine-in operation queue does not match the saved append revision order.', 'POS_OUTBOX_DINEIN_APPEND_SEQUENCE_CONFLICT');
+      }
+      const payloadWithoutPayment = clone(operation.payload);
+      delete payloadWithoutPayment.payment;
+      if (!outbox.sameOperationPayload(payloadWithoutPayment, row)) {
+        throw fail('The immutable Dine-in operation payload differs from its saved append snapshot.', 'POS_OUTBOX_DINEIN_APPEND_PAYLOAD_MISMATCH');
+      }
+      if (operation.payload.payment) {
+        const payment = operation.payload.payment;
+        const pending = order.pendingPayment || {};
+        const requestId = String(pending.requestId || pending.request_id || '');
+        const method = String(pending.method || pending.payment_method || '').trim().toLowerCase();
+        if (index !== rows.length - 1 ||
+            requestId !== String(payment.request_id || '') ||
+            Number(pending.amount) !== Number(payment.amount) ||
+            method !== String(payment.payment_method || '').toLowerCase()) {
+          throw fail('An attached Dine-in payment no longer matches the final saved append. Preserve it for Manager review.', 'POS_OUTBOX_DINEIN_APPEND_PAYMENT_MISMATCH');
+        }
+      }
+    }
+    let next = envelope;
+    for (let index = appendOperations.length; index < rows.length; index++) {
+      const row = rows[index];
+      next = outbox.appendOperation(next, {
+        operationId: row.requestId,
+        kind: 'dinein_append',
+        baseRevision: row.baseServerRevision,
+        targetRevision: row.localRevision,
+        payload: row,
+        createdAt: row.createdAt
+      });
+    }
+    return next;
   }
 
   function createOrderOutboxStore(options) {
@@ -214,7 +300,9 @@
             if (preserveLegacy && !hasVersionedQueue) assertLegacyQueueMatchesOrder(context.queue, nextOrder, localOrderId);
             else assertQueueMatchesOrder(context.queue, nextOrder, localOrderId, outbox);
             if (hasVersionedQueue) {
-              nextQueue = mergeOrderMirror(outbox.normalizeEnvelope(context.queue), nextOrder, localOrderId, outbox);
+              let envelope = outbox.normalizeEnvelope(context.queue);
+              envelope = reconcileDineInAppendOperations(envelope, nextOrder, outbox);
+              nextQueue = mergeOrderMirror(envelope, nextOrder, localOrderId, outbox);
             } else if (preserveLegacy || isNeedsReview(context.queue, context.order, nextOrder)) {
               // The POS runtime can opt to keep legacy operation types on their
               // legacy dispatcher. The format decision happens inside this
@@ -353,7 +441,20 @@
         const envelope = convertExistingQueue(context.queue, context.order, context.localOrderId);
         const acknowledged = envelope.operations[0] ? clone(envelope.operations[0]) : null;
         const nextEnvelope = outbox.acknowledgeOperation(envelope, acknowledgement);
-        const nextOrder = { ...clone(context.order), ...clone(orderChanges || {}) };
+        let nextOrder;
+        if (typeof orderChanges === 'function') {
+          nextOrder = orderChanges(clone(context.order), clone(acknowledged));
+          if (nextOrder && typeof nextOrder.then === 'function') {
+            throw fail('The acknowledgement order updater must be synchronous inside the IndexedDB transaction.', 'POS_OUTBOX_STORE_ASYNC_ORDER_UPDATER');
+          }
+          if (!isRecord(nextOrder)) {
+            throw fail('The acknowledgement order updater must return a complete order projection.', 'POS_OUTBOX_STORE_ORDER_UPDATER_INVALID');
+          }
+          nextOrder = clone(nextOrder);
+        } else {
+          nextOrder = { ...clone(context.order), ...clone(orderChanges || {}) };
+        }
+        assertOrderIdentity(nextOrder, localOrderId, outbox);
         const nextQueue = mergeOrderMirror(nextEnvelope, nextOrder, localOrderId, outbox);
         context.orderStore.put(nextOrder);
         // Deliberately retain an empty envelope; its acknowledgement watermark
