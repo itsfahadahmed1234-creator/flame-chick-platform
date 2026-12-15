@@ -826,7 +826,18 @@ function dineInAppendRow(requestId, baseRevision, suffix) {
     localRevision: targetRevision,
     items: [{ productId: 'product-' + suffix, variantId: 'variant-' + suffix, quantity: 1 }],
     fullItems,
-    fullOrderSnapshot: { localRevision: targetRevision, items: clone(fullItems) },
+    fullOrderSnapshot: {
+      localRevision: targetRevision,
+      tableId: 'table-4',
+      tableNumber: 'Table 4',
+      customerName: '',
+      phone: '',
+      notes: '',
+      discount: 0,
+      catalogPublicationId: 'publication-47',
+      catalogVersion: 47,
+      items: clone(fullItems)
+    },
     createdAt: '2026-12-15T08:00:00.000Z'
   };
 }
@@ -854,6 +865,23 @@ test('versioned Dine-in queue persists a newly saved tail append as the next imm
   const repeated = await store.persistOrderAndQueue(updated, true, { preserveLegacy: true });
   assert.deepEqual(repeated.queue.operations.map(row => row.operationId), [APPEND_1, APPEND_2]);
   assert.equal(db.get('queue', order.localOrderId).operations.length, 2);
+});
+
+test('versioned Dine-in append reconciliation rejects a non-additive table change without overwriting either store', async () => {
+  const first = dineInAppendRow(APPEND_1, 5, 'new-1');
+  const order = linkedDineIn({ localRevision: 6, pendingDineInAppends: [first] });
+  const envelope = Outbox.wrapLegacyQueueRow(order);
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: envelope }
+  });
+  const store = createStore(db);
+  const changed = { ...order, tableId: 'table-5', tableNumber: 'Table 5' };
+  await assert.rejects(store.persistOrderAndQueue(changed, true, { preserveLegacy: true }), {
+    code: 'POS_OUTBOX_DINEIN_APPEND_CORE_DRIFT'
+  });
+  assert.deepEqual(db.get('orders', order.localOrderId), order);
+  assert.deepEqual(db.get('queue', order.localOrderId), envelope);
 });
 
 test('versioned Dine-in append reconciliation rejects a mismatched existing immutable payload', async () => {
