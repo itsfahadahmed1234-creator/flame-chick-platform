@@ -789,3 +789,27 @@ test('runtime preserveLegacy still rejects conflicting non-empty sync IDs betwee
   assert.deepEqual(db.get('queue', order.localOrderId), legacyQueue);
 });
 
+test('legacy persistence recovers a stable sync UUID present only on the queue mirror', async () => {
+  const order = baseOrder();
+  delete order.syncOrderId;
+  const legacyQueue = {
+    ...order,
+    syncOrderId: SYNC_ID,
+    legacyMarker: 'queue-has-stable-identity'
+  };
+  const db = new FakeDatabase({
+    orders: { [order.localOrderId]: order },
+    queue: { [order.localOrderId]: legacyQueue }
+  });
+  const store = createStore(db);
+  await store.persistOrderAndQueue({
+    ...order,
+    syncStatus: 'failed',
+    lastSyncError: 'temporary failure'
+  }, true, { preserveLegacy: true });
+  assert.equal(db.get('orders', order.localOrderId).syncOrderId, SYNC_ID);
+  assert.equal(db.get('queue', order.localOrderId).syncOrderId, SYNC_ID);
+  assert.equal(db.get('queue', order.localOrderId).legacyMarker, 'queue-has-stable-identity');
+  assert.equal(db.get('queue', order.localOrderId).outboxSchemaVersion, undefined);
+});
+
