@@ -72,15 +72,16 @@ test("server order aliases include the POS sync UUID, not only local receipt ID"
   assert.match(merge, /addAlias\(merged\.serverLocalOrderId,merged\)/);
 });
 
-test("a server acknowledgement clears only the local queue row covered by its revision", () => {
+test("history reconciliation never deletes a pending outbox operation and retains its acknowledgement watermark", () => {
   const state = functionSource(pos, "historySyncState");
   const reconcile = functionSource(pos, "reconcileLocalHistoryOrders");
   assert.match(state, /serverRevision>0&&localRevision>0&&localRevision<=serverRevision/);
   assert.match(reconcile, /if\(localRevision>serverRevision\|\|local\.pendingPayment\)continue/);
   assert.match(reconcile, /Number\(copy\.localRevision\|\|1\)>serverRevision/);
   assert.match(reconcile, /get\(STORES\.queue,local\.localOrderId\)/);
-  assert.match(reconcile, /latest\.syncStatus='synced'/);
-  assert.match(reconcile, /await del\(STORES\.queue,latest\.localOrderId\)/);
+  assert.match(reconcile, /Array\.isArray\(queued\.operations\)&&queued\.operations\.length>0\)continue/);
+  assert.match(reconcile, /await persistPosOrderAndQueue\(latest,false\)/);
+  assert.doesNotMatch(reconcile, /await del\(STORES\.queue,latest\.localOrderId\)/);
 });
 
 test("history summary refresh reconciles POS rows without replacing newer local edits", () => {
