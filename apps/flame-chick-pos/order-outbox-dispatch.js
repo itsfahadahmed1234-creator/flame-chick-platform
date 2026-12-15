@@ -71,6 +71,16 @@
       const id = String(localOrderId || '').trim();
       if (!id) throw fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED', 400);
 
+      const initialOrder = await readOrder(id);
+      if (!isRecord(initialOrder) ||
+          String(initialOrder.orderSource || '').toUpperCase() !== 'POS' ||
+          String(initialOrder.fulfillmentType || '').trim().toLowerCase() !== 'takeaway' ||
+          initialOrder.checkoutPending !== false ||
+          String(initialOrder.status || '').trim().toLowerCase() !== 'pending' ||
+          !['pending', 'failed', 'syncing'].includes(String(initialOrder.syncStatus || '').trim().toLowerCase()) ||
+          initialOrder.serverOrderId) {
+        return { handled: false, notEligible: true };
+      }
       const ensured = await store.ensureEnvelope(id);
       let envelope = ensured?.queue || ensured;
       envelope = outbox.normalizeEnvelope(envelope);
@@ -86,7 +96,7 @@
       }
       const source = first.payload?.order;
       if (!isRecord(source) || String(source.fulfillmentType || '').trim().toLowerCase() !== 'takeaway') {
-        return { handled: false, notTakeawayCreate: true };
+        throw fail('The Takeaway queue mirror and immutable create snapshot disagree. Keep the operation for Manager review.', 'POS_OUTBOX_SOURCE_SNAPSHOT_MISMATCH', 409);
       }
       if (Number(source.localRevision) !== Number(first.targetRevision)) {
         throw fail('The saved Takeaway create snapshot has a different local revision from its operation.', 'POS_OUTBOX_LOCAL_REVISION_DRIFT', 409);
