@@ -125,8 +125,9 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     const outboxSource = readFileSync(join(__dirname, '..', 'order-outbox.js'), 'utf8');
     const storeSource = readFileSync(join(__dirname, '..', 'order-outbox-store.js'), 'utf8');
     const dispatchSource = readFileSync(join(__dirname, '..', 'order-outbox-dispatch.js'), 'utf8');
+    const offlineQueueSource = readFileSync(join(__dirname, '..', 'dinein-offline-queue.js'), 'utf8');
     const loaded = await cdp.send('Runtime.evaluate', {
-      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\ntrue',
+      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\n' + offlineQueueSource + '\ntrue',
       returnByValue: true
     }, sessionId);
     assert.equal(loaded.result?.value, true, 'The production outbox modules must load in the real browser.');
@@ -185,7 +186,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
 
         const Outbox = globalThis.FlameChickPosOrderOutbox;
         const StoreModule = globalThis.FlameChickPosOrderOutboxStore;
-        check(Outbox && StoreModule, 'The actual POS outbox modules did not register in Chromium.');
+        const OfflineQueue = globalThis.FlameChickPosDineInOfflineQueue;
+        check(Outbox && StoreModule && OfflineQueue, 'The actual POS outbox and Dine-in modules did not register in Chromium.');
         const localId1 = 'LOCAL-NATIVE-OUTBOX-1';
         const syncId1 = 'a1000000-0000-4000-8000-000000000001';
         let db = await openDatabase();
@@ -342,6 +344,145 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           takeawayPersisted.order.serverOrderId === 'a2000000-0000-4000-8000-000000000003',
           'The real Takeaway dispatcher did not atomically persist order acknowledgement and sequence watermark.');
 
+        // Exercise the Dine-in append dispatcher against native IndexedDB.
+        // The request sender below is a local mock; it cannot reach Production.
+        const localId4 = 'LOCAL-NATIVE-DINEIN-4';
+        const syncId4 = 'a1000000-0000-4000-8000-000000000004';
+        const serverId4 = 'a2000000-0000-4000-8000-000000000004';
+        const appendId4 = 'a3000000-0000-4000-8000-000000000004';
+        const dineItems = [
+          { productId: 'product-existing', variantId: 'variant-existing', quantity: 1, price: 400 },
+          { productId: 'product-new', variantId: 'variant-new', quantity: 1, price: 300 }
+        ];
+        let dineIn = {
+          ...order(localId4, syncId4),
+          fulfillmentType: 'Dine-in',
+          localRevision: 6,
+          serverOrderId: serverId4,
+          serverLocalOrderId: syncId4,
+          serverLocalRevision: 5,
+          customerName: 'Native Dine-in',
+          phone: '',
+          notes: '',
+          tableId: 'table-4',
+          tableNumber: 'Table 4',
+          catalogPublicationId: 'publication-browser-test',
+          catalogVersion: 47,
+          subtotal: 700,
+          total: 700,
+          paymentStatus: 'Unpaid',
+          paidAmount: 0,
+          balanceDue: 700,
+          status: 'Open',
+          syncStatus: 'pending',
+          items: dineItems
+        };
+        dineIn = OfflineQueue.enqueueAppend(dineIn, {
+          baseServerRevision: 5,
+          localRevision: 6,
+          requestId: appendId4,
+          items: [dineItems[1]],
+          fullItems: dineItems,
+          createdAt: '2026-12-15T10:06:00.000Z'
+        });
+        await store.persistOrderAndQueue(dineIn, true);
+        const buildDineInPayload = savedOrder => {
+          const payload = {
+            action: 'sync_pos_order',
+            local_order_id: savedOrder.syncOrderId,
+            local_revision: savedOrder.localRevision,
+            publication_id: savedOrder.catalogPublicationId,
+            version_id: 'version-browser-test',
+            fulfillment_type: 'dine_in',
+            customer: { name: savedOrder.customerName, phone: savedOrder.phone || null },
+            notes: savedOrder.notes || '',
+            table_reference: savedOrder.tableId,
+            table_label: savedOrder.tableNumber,
+            items: (savedOrder.items || []).map(line => ({
+              kind: 'product',
+              product_id: line.productId,
+              product_variant_id: line.variantId,
+              quantity: line.quantity,
+              modifiers: []
+            }))
+          };
+          if (savedOrder.pendingPayment) {
+            payload.payment = {
+              request_id: savedOrder.pendingPayment.requestId,
+              amount: savedOrder.pendingPayment.amount,
+              payment_method: savedOrder.pendingPayment.method
+            };
+          }
+          return payload;
+        };
+        let dineInSends = 0;
+        const dineInDispatch = globalThis.FlameChickPosOrderOutboxDispatch.createDineInAppendDispatcher({
+          outbox: Outbox,
+          store,
+          buildSyncPayload: buildDineInPayload,
+          syncPayloadContentSignature: payload => {
+            const copy = { ...payload };
+            delete copy.action; delete copy.local_order_id; delete copy.local_revision; delete copy.payment;
+            return JSON.stringify(copy);
+          },
+          sendRequest: async request => {
+            dineInSends++;
+            check(request.body.amendment_mode === 'append' &&
+              request.body.amendment_request_id === appendId4 &&
+              request.body.base_server_revision === 5 &&
+              request.body.local_revision === 6,
+              'The native Dine-in dispatcher did not send the exact append request.');
+            return {
+              ok: true,
+              order_id: serverId4,
+              order_number: 'FC-NATIVE-DINEIN',
+              local_order_id: syncId4,
+              local_revision: 6,
+              fulfillment_type: 'dine_in',
+              amendment_request_id: appendId4,
+              status: 'new',
+              payment_status: 'unpaid',
+              total: 700,
+              paid_amount: 0,
+              balance_due: 700
+            };
+          },
+          acknowledgementMatches: (request, response) => response.ok === true &&
+            response.local_order_id === request.local_order_id &&
+            Number(response.local_revision) === Number(request.local_revision) &&
+            Outbox.UUID_RE.test(String(response.order_id || '')),
+          normalizeAppendQueue: OfflineQueue.normalizeAppendQueue,
+          acknowledgeAppend: OfflineQueue.acknowledgeAppend,
+          acknowledgeLocalPayment: OfflineQueue.acknowledgeLocalPayment,
+          applyServerState: (savedOrder, response) => ({
+            ...savedOrder,
+            serverOrderId: response.order_id,
+            serverOrderNumber: response.order_number,
+            serverLocalOrderId: response.local_order_id,
+            serverLocalRevision: response.local_revision,
+            serverStatus: response.status,
+            serverPaymentStatus: response.payment_status,
+            serverPaidAmount: response.paid_amount,
+            serverBalanceDue: response.balance_due,
+            status: 'Open',
+            syncStatus: 'synced'
+          }),
+          snapshot: { schemaVersion: 3, publicationId: 'publication-browser-test', versionId: 'version-browser-test' },
+          branchId: 'branch-browser-test',
+          buildOptions: {},
+          now: () => new Date('2026-12-15T10:07:00.000Z')
+        });
+        const dineInResult = await dineInDispatch.dispatch(localId4);
+        check(dineInResult.handled === true && dineInSends === 1,
+          'The Dine-in append dispatcher did not complete exactly one mock request.');
+        const dineInPersisted = await store.read(localId4);
+        check(dineInPersisted.queue.operations.length === 0 &&
+          dineInPersisted.queue.lastAcknowledgedSequence === 1 &&
+          dineInPersisted.queue.lastAcknowledgedOperationId === appendId4 &&
+          dineInPersisted.order.serverLocalRevision === 6 &&
+          dineInPersisted.order.pendingDineInAppends === undefined,
+          'The real Dine-in dispatcher did not atomically commit its append projection and outbox watermark.');
+
         db.close();
         await new Promise((resolve, reject) => {
           const deletion = indexedDB.deleteDatabase(dbName);
@@ -352,7 +493,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
         return {
           requestSurvivedReopen: true,
           acknowledgementWatermarkSurvivedReopen: true,
-          invalidRequestTransactionAborted: true
+          invalidRequestTransactionAborted: true,
+          dineInAppendAcknowledgementPersisted: true
         };
       })()`
     }, sessionId);
@@ -364,7 +506,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     assert.deepEqual(browserResult.result?.value, {
       requestSurvivedReopen: true,
       acknowledgementWatermarkSurvivedReopen: true,
-      invalidRequestTransactionAborted: true
+      invalidRequestTransactionAborted: true,
+      dineInAppendAcknowledgementPersisted: true
     });
   } finally {
     try { cdp?.close(); } catch (_) {}
