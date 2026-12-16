@@ -467,10 +467,12 @@
       if (!isRecord(current)) throw fail('The initial Dine-in order disappeared before dispatch.', 'POS_OUTBOX_ORDER_NOT_FOUND', 409);
       let additions = validateCurrent(current, operation);
       let request = operation.request;
+      let requestFingerprint = operation.requestFingerprint;
       if (!request) {
         const prepared = buildRequest(operation);
         const attached = await store.attachRequest(id, operation.operationId, prepared);
         request = attached.operation?.request;
+        requestFingerprint = attached.operation?.requestFingerprint;
       }
       if (!isRecord(request) || !isRecord(request.body) ||
           request.endpoint !== 'flame-chick-order-api' ||
@@ -480,8 +482,8 @@
           String(request.body.local_order_id || '') !== String(operation.syncOrderId) ||
           Number(request.body.local_revision) !== Number(operation.targetRevision) ||
           String(request.body.fulfillment_type || '').toLowerCase() !== 'dine_in' ||
-          !operation.requestFingerprint ||
-          operation.requestFingerprint !== outbox.stableStringify(request)) {
+          !requestFingerprint ||
+          requestFingerprint !== outbox.stableStringify(request)) {
         throw fail('The exact initial Dine-in create request is missing or does not match its immutable operation identity.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
       }
 
