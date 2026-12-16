@@ -100,6 +100,28 @@ async function readAsService(path: string): Promise<{ ok: true; data: unknown } 
 }
 
 
+function shouldAttemptCommittedPosSyncReplay(prepared: {status:number;body:Record<string,unknown>}): boolean {
+  const error=isObject(prepared.body.error)?prepared.body.error:{};
+  const code=String(error.code??"");
+  return new Set([
+    "CATALOG_PUBLICATION_CHANGED",
+    "CATALOG_PUBLICATION_UNAVAILABLE",
+    "CATALOG_RUNTIME_UNAVAILABLE",
+    "CATALOG_SNAPSHOT_UNAVAILABLE",
+    "BRANCH_FULFILMENT_UNAVAILABLE",
+    "PRODUCT_UNAVAILABLE",
+    "DEAL_UNAVAILABLE",
+    "DEAL_VARIANT_UNAVAILABLE",
+    "POS_BRANCH_NOT_IN_CATALOG",
+    "POS_DELIVERY_FEE_CHANGED",
+    "POS_DELIVERY_AREA_UNAVAILABLE",
+    "POS_DEFAULT_DELIVERY_FEE_UNCONFIGURED",
+    "DELIVERY_CONFIGURATION_UNAVAILABLE",
+    "POS_RESTAURANT_CONFIGURATION_INVALID"
+  ]).has(code);
+}
+
+
 async function lookupCommittedPosSyncReplay(
   body: Record<string,unknown>,
   context: StaffContext
@@ -1563,9 +1585,11 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     }
     const prepared = await buildStaffPosSyncPayload(body,context,user.id);
     if (!prepared.ok) {
-      const replay=await lookupCommittedPosSyncReplay(body,context);
-      if(!replay.ok)return response(replay.body,replay.status);
-      if(replay.found)return response(replay.body,200);
+      if(shouldAttemptCommittedPosSyncReplay(prepared)){
+        const replay=await lookupCommittedPosSyncReplay(body,context);
+        if(!replay.ok)return response(replay.body,replay.status);
+        if(replay.found)return response(replay.body,200);
+      }
       return response(prepared.body,prepared.status);
     }
     const result = await callRpc("flame_chick_sync_pos_order",prepared.payload);
