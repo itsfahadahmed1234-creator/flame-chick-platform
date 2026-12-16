@@ -1477,3 +1477,184 @@ test('Dine-in table transfer cannot mutate a Production-linked or frozen initial
   assert.ok(body.includes('rebaseInitialDineInTable'),
     'The safe pre-create local rebase path should remain available');
 });
+
+
+const DELIVERY_LOCAL_ID='LOCAL-DELIVERY-COLLECT-001';
+const DELIVERY_SYNC_ID='a8000000-0000-4000-8000-000000000001';
+const DELIVERY_SERVER_ID='a9000000-0000-4000-8000-000000000001';
+const DELIVERY_PAYMENT_ID='aa000000-0000-4000-8000-000000000001';
+const DELIVERY_LEDGER_ID='ab000000-0000-4000-8000-000000000001';
+
+function deliveryCollectionOrder(overrides = {}) {
+  return {
+    orderSource:'POS',
+    localOrderId:DELIVERY_LOCAL_ID,
+    syncOrderId:DELIVERY_SYNC_ID,
+    serverOrderId:DELIVERY_SERVER_ID,
+    serverOrderNumber:'FC-DELIVERY-COLLECT-1',
+    fulfillmentType:'Delivery',
+    status:'Delivered',
+    serverStatus:'delivered',
+    serverPaymentStatus:'unpaid',
+    serverPaidAmount:0,
+    serverBalanceDue:50,
+    total:150,
+    balanceDue:50,
+    paymentStatus:'Unpaid',
+    paidAmount:0,
+    pendingPayment:{requestId:DELIVERY_PAYMENT_ID,amount:50,method:'bank'},
+    syncStatus:'pending',
+    syncAttempts:0,
+    lastSyncError:'',
+    nextSyncAt:0,
+    createdAt:'2026-12-16T09:00:00.000Z',
+    updatedAt:'2026-12-16T09:10:00.000Z',
+    ...overrides
+  };
+}
+
+function createDeliveryCollectHarness(initialOrder, options = {}) {
+  let order=cloneForTest(initialOrder);
+  let queue=Outbox.wrapLegacyQueueRow(initialOrder);
+  const sends=[];
+  const store={
+    async ensureEnvelope(localOrderId){
+      assert.equal(localOrderId,DELIVERY_LOCAL_ID);
+      if(!(Number(queue.outboxSchemaVersion)>0))queue=Outbox.wrapLegacyQueueRow(queue);
+      return {order:cloneForTest(order),queue:cloneForTest(queue)};
+    },
+    async read(localOrderId){
+      assert.equal(localOrderId,DELIVERY_LOCAL_ID);
+      return {order:cloneForTest(order),queue:cloneForTest(queue)};
+    },
+    async attachRequest(localOrderId,operationId,request){
+      queue=Outbox.attachRequest(queue,operationId,request);
+      const operation=queue.operations.find(row=>row.operationId===operationId);
+      return {order:cloneForTest(order),queue:cloneForTest(queue),operation:cloneForTest(operation)};
+    },
+    async updateOperation(localOrderId,operationId,changes,orderChanges){
+      queue=Outbox.updateOperation(queue,operationId,changes);
+      order={...order,...cloneForTest(orderChanges||{})};
+      return {order:cloneForTest(order),queue:cloneForTest(queue)};
+    },
+    async acknowledgeOperation(localOrderId,acknowledgement,orderUpdater){
+      const acknowledged=cloneForTest(queue.operations[0]);
+      queue=Outbox.acknowledgeOperation(queue,acknowledgement);
+      const nextOrder=typeof orderUpdater==='function'
+        ?orderUpdater(cloneForTest(order),acknowledged)
+        :{...order,...cloneForTest(orderUpdater||{})};
+      order=cloneForTest(nextOrder);
+      return {order:cloneForTest(order),queue:cloneForTest(queue),acknowledgedOperation:acknowledged};
+    }
+  };
+  const dispatcher=Dispatch.createDeliveryCollectDispatcher({
+    outbox:Outbox,
+    store,
+    sendRequest:async request=>{
+      sends.push(cloneForTest(request));
+      if(options.sendRequest)return options.sendRequest(request,sends.length);
+      return cloneForTest(options.response||{
+        ok:true,already_processed:false,
+        order_id:DELIVERY_SERVER_ID,
+        request_id:DELIVERY_PAYMENT_ID,
+        amount:50,
+        payment_method:'bank',
+        payment_id:DELIVERY_LEDGER_ID,
+        order_status:'completed',
+        payment_status:'paid',
+        paid_amount:150,
+        balance_due:0,
+        payment_method_summary:'mixed',
+        completed:true
+      });
+    },
+    now:()=>new Date('2026-12-16T09:12:00.000Z')
+  });
+  return {
+    dispatcher,store,sends,
+    get order(){return cloneForTest(order);},
+    get queue(){return cloneForTest(queue);}
+  };
+}
+
+test('Delivery collection freezes the full-balance request and atomically acknowledges the payment ledger',async()=>{
+  const harness=createDeliveryCollectHarness(deliveryCollectionOrder());
+  const result=await harness.dispatcher.dispatch(DELIVERY_LOCAL_ID);
+  assert.equal(result.handled,true);
+  assert.equal(result.sent,1);
+  assert.equal(harness.sends.length,1);
+  assert.deepEqual(harness.sends[0].body,{
+    action:'collect_payment',
+    order_id:DELIVERY_SERVER_ID,
+    amount:50,
+    payment_method:'bank',
+    request_id:DELIVERY_PAYMENT_ID
+  });
+  assert.equal(harness.queue.operations.length,0);
+  assert.equal(harness.queue.lastAcknowledgedSequence,1);
+  assert.equal(harness.queue.lastAcknowledgedOperationId,DELIVERY_PAYMENT_ID);
+  assert.equal(harness.order.pendingPayment,null);
+  assert.equal(harness.order.serverStatus,'completed');
+  assert.equal(harness.order.serverPaymentStatus,'paid');
+  assert.equal(harness.order.serverPaidAmount,150);
+  assert.equal(harness.order.serverBalanceDue,0);
+  assert.equal(harness.order.status,'Completed');
+  assert.equal(harness.order.paymentStatus,'Paid');
+  assert.equal(harness.order.syncStatus,'synced');
+});
+
+test('Delivery collection lost acknowledgement survives reload and retries the same frozen payment request',async()=>{
+  let failFirst=true;
+  const harness=createDeliveryCollectHarness(deliveryCollectionOrder(),{
+    sendRequest:async()=>{
+      if(failFirst){failFirst=false;throw Object.assign(new Error('network interruption after server accepted payment'),{name:'TypeError'});}
+      return {
+        ok:true,already_processed:true,
+        order_id:DELIVERY_SERVER_ID,request_id:DELIVERY_PAYMENT_ID,
+        amount:50,payment_method:'bank',payment_id:DELIVERY_LEDGER_ID,
+        order_status:'completed',payment_status:'paid',paid_amount:150,
+        balance_due:0,payment_method_summary:'mixed',completed:true
+      };
+    }
+  });
+  await assert.rejects(harness.dispatcher.dispatch(DELIVERY_LOCAL_ID),{name:'TypeError'});
+  const frozen=harness.queue.operations[0].request;
+  assert.ok(frozen);
+  const retry=await harness.dispatcher.dispatch(DELIVERY_LOCAL_ID);
+  assert.equal(retry.handled,true);
+  assert.equal(harness.sends.length,2);
+  assert.deepEqual(harness.sends[0],harness.sends[1]);
+  assert.deepEqual(harness.sends[1],frozen);
+  assert.equal(harness.queue.lastAcknowledgedOperationId,DELIVERY_PAYMENT_ID);
+  assert.equal(harness.order.pendingPayment,null);
+});
+
+test('wrong Delivery payment acknowledgement cannot clear the saved payment operation',async()=>{
+  const harness=createDeliveryCollectHarness(deliveryCollectionOrder(),{
+    response:{
+      ok:true,order_id:DELIVERY_SERVER_ID,
+      request_id:'ac000000-0000-4000-8000-000000000001',
+      amount:50,payment_method:'bank',payment_id:DELIVERY_LEDGER_ID,
+      order_status:'completed',payment_status:'paid',paid_amount:150,
+      balance_due:0,completed:true
+    }
+  });
+  await assert.rejects(harness.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_DELIVERY_PAYMENT_ACK_MISMATCH'});
+  assert.equal(harness.queue.operations.length,1);
+  assert.equal(harness.queue.operations[0].operationId,DELIVERY_PAYMENT_ID);
+  assert.ok(harness.queue.operations[0].request);
+  assert.equal(harness.order.pendingPayment.requestId,DELIVERY_PAYMENT_ID);
+  assert.equal(harness.order.syncStatus,'syncing');
+});
+
+test('Delivery collection is refused before Rider Delivered or when the saved balance changes',async()=>{
+  const beforeDelivered=createDeliveryCollectHarness(deliveryCollectionOrder({
+    status:'Pending',serverStatus:'new'
+  }));
+  await assert.rejects(beforeDelivered.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH'});
+  assert.equal(beforeDelivered.sends.length,0);
+
+  const changedBalance=createDeliveryCollectHarness(deliveryCollectionOrder({serverBalanceDue:75}));
+  await assert.rejects(changedBalance.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH'});
+  assert.equal(changedBalance.sends.length,0);
+});
