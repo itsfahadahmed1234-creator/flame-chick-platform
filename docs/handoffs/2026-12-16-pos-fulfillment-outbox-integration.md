@@ -33,9 +33,8 @@ All four required PR workflows passed:
 - POS Offline History Reconciliation Regression — run 49770352897: success.
 - POS Arrival Chime and Compact Inbox Status — run 49770352884: success.
 - QA POS Dine-in Revision and Payment Recovery on Local Supabase — run 49770352876: success; applied full migration history on a disposable local stack without log services, ran Dine-in revision/payment/idempotent replay/table-release SQL checks and stopped the stack.
-- Push Promotion — run : success.
 
-Additional focused regressions cover exact Delivery payment acknowledgement, lost-response retry with the same frozen request, invalid state/balance, idempotent IndexedDB enqueue, no duplicate operation IDs, and preservation of the Website payment flow. Native Chromium IndexedDB also commits the POS Delivery collection intent and operation together, closes/reopens the database, retries the identical frozen payment request, and verifies order/payment plus acknowledgement-watermark commit.
+Additional focused regressions cover exact Delivery payment acknowledgement, lost-response retry with the same frozen request, invalid state/balance, idempotent IndexedDB enqueue, no duplicate operation IDs, and preservation of the Website payment flow. Native Chromium IndexedDB also commits the POS Delivery collection intent and operation together, closes/reopens the database, retries the identical frozen payment request, and verifies order/payment plus acknowledgement-watermark commit on tested head 807005951be7380b06b68df586af88790d61afbb.
 
 ### Remaining work and safety
 
