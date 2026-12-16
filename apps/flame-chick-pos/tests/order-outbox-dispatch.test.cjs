@@ -1372,3 +1372,32 @@ test('Dine-in payment-only dispatcher refuses revision drift and append queues',
   assert.equal(appendPending.sends.length, 0);
 });
 
+
+
+test('legacy status queue compaction and acknowledgement are atomic per intent', () => {
+  const appRoot = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
+  assert.equal((html.match(/async function compactStatusQueue\\(/g) || []).length, 1,
+    'only one status queue compaction implementation should exist');
+  const compactStart = html.indexOf('async function compactStatusQueue(');
+  const compactEnd = html.indexOf('async function loadStatusOverrides(', compactStart);
+  const compact = html.slice(compactStart, compactEnd);
+  assert.ok(compact.includes("db.transaction([STORES.statusQueue],'readwrite')"));
+  assert.ok(compact.includes('store.getAll()'));
+  assert.ok(compact.includes('store.clear()'));
+  assert.ok(compact.includes('store.put(clean)'));
+  assert.ok(!compact.includes('await all(STORES.statusQueue)'));
+  assert.ok(!compact.includes('await del(STORES.statusQueue'));
+  const ackStart = html.indexOf('async function acknowledgeStatusQueueIntent(');
+  const ackEnd = html.indexOf('async function syncStatusUpdates(', ackStart);
+  const acknowledge = html.slice(ackStart, ackEnd);
+  assert.ok(acknowledge.includes("db.transaction([STORES.statusQueue],'readwrite')"));
+  assert.ok(acknowledge.includes('store.get(key)'));
+  assert.ok(acknowledge.includes('currentIntent!==expectedIntent||currentStatus!==expectedStatus'));
+  assert.ok(acknowledge.includes('store.delete(key)'));
+  const syncStart = html.indexOf('async function syncStatusUpdates(');
+  const syncEnd = html.indexOf('function showPage(', syncStart);
+  const sync = html.slice(syncStart, syncEnd);
+  assert.ok(sync.includes('acknowledgeStatusQueueIntent(orderKey,sentIntent,sentStatus)'));
+  assert.ok(!sync.includes('await del(STORES.statusQueue,orderKey)'));
+});

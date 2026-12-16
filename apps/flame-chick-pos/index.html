@@ -2767,40 +2767,6 @@ async function recoverOrderItems(orderId){
     recoveryInFlight.delete(key);
   }
 }
-async function compactStatusQueue(){
-  const rows=await all(STORES.statusQueue);
-  const latest=new Map();
-  for(let i=0;i<rows.length;i++){
-    const r=rows[i];
-    const orderId=String(r?.orderId||'').trim();
-    const status=String(r?.status||'').trim();
-    if(!orderId||!status) continue;
-    const ts=Date.parse(String(r?.createdAt||r?.updatedAt||''));
-    const score=Number.isFinite(ts)?ts:i;
-    const prev=latest.get(orderId);
-    if(!prev || score>=prev.__score) latest.set(orderId,{...r,orderId,status,createdAt:r.createdAt||new Date().toISOString(),__score:score});
-  }
-  for(const r of rows){
-    try{await del(STORES.statusQueue,r.key)}catch(e){}
-  }
-  const cleaned=[];
-  for(const r of latest.values()){
-    // Preserve a unique queue key. An in-flight request for an older status must
-    // never be allowed to delete or overwrite a newer status queued meanwhile.
-    const uniqueKey=String(r.key||'').trim() || (r.orderId+'::'+Date.now()+'::'+Math.random().toString(36).slice(2,8));
-    const clean={key:uniqueKey,orderId:r.orderId,status:r.status,createdAt:r.createdAt,previous:r.previous||''};
-    try{await put(STORES.statusQueue,clean); cleaned.push(clean)}catch(e){}
-  }
-  return cleaned;
-}
-async function loadStatusOverrides(){
-  try{
-    pendingOrderStatus.clear();
-    const rows=await compactStatusQueue();
-    for(const r of rows){ if(r?.orderId && r?.status) pendingOrderStatus.set(String(r.orderId),String(r.status)); }
-  }catch(e){ console.debug('status overrides load skipped',e.message); }
-}
-
 function normalizeNewOrdersResponse(res){
   if(Array.isArray(res)) return {orders:res,nextCursor:'',hasMore:false,signalVersion:''};
   if(res && Array.isArray(res.orders)) return res;
@@ -2844,33 +2810,49 @@ async function loadInitialOnlineInbox(){
 
 function inboxStatusClass(status){const s=String(status||'').toLowerCase(); if(s==='pending')return'pending'; if(s==='accepted')return'accepted'; if(s==='preparing')return'preparing'; if(s==='ready')return'ready'; if(s==='out for delivery')return'out'; if(['delivered','completed'].includes(s))return'done'; return''}
 async function compactStatusQueue(){
-  const rows=await all(STORES.statusQueue);
-  const latest=new Map();
-  for(let i=0;i<rows.length;i++){
-    const r=rows[i];
-    const orderId=String(r?.orderId||'').trim();
-    const status=String(r?.status||'').trim();
-    if(!orderId||!status)continue;
-    const ts=Date.parse(String(r?.createdAt||r?.updatedAt||''));
-    const score=Number.isFinite(ts)?ts:i;
-    const prev=latest.get(orderId);
-    if(!prev||score>=prev.__score)latest.set(orderId,{...r,orderId,status,createdAt:r.createdAt||new Date().toISOString(),__score:score});
-  }
-  // Startup-only migration: collapse all legacy queue records to one canonical row/order.
-  for(const r of rows){try{await del(STORES.statusQueue,r.key)}catch(e){}}
-  const cleaned=[];
-  for(const r of latest.values()){
-    const clean={
-      key:r.orderId,
-      orderId:r.orderId,
-      status:r.status,
-      createdAt:r.createdAt,
-      previous:r.previous||'',
-      intentVersion:Number(r.intentVersion)||1
+  if(!db)throw new Error('The local POS database is not ready.');
+  return new Promise((resolve,reject)=>{
+    let transaction,failure=null,cleaned=[];
+    const abort=error=>{
+      if(!failure)failure=error||new Error('Status queue compaction failed.');
+      try{transaction.abort();}catch(_){reject(failure);}
     };
-    try{await put(STORES.statusQueue,clean);cleaned.push(clean)}catch(e){}
-  }
-  return cleaned;
+    try{
+      // Read, collapse, clear and rebuild under one readwrite lock. A concurrent
+      // status intent is ordered before or after this transaction, never lost
+      // in a gap between separate all()/del()/put() transactions.
+      transaction=db.transaction([STORES.statusQueue],'readwrite');
+      const store=transaction.objectStore(STORES.statusQueue);
+      transaction.onerror=()=>{if(!failure)failure=transaction.error||new Error('Status queue compaction failed.');};
+      transaction.onabort=()=>reject(failure||transaction.error||new Error('Status queue compaction was interrupted.'));
+      transaction.oncomplete=()=>failure?reject(failure):resolve(cleaned);
+      const request=store.getAll();
+      request.onerror=()=>abort(request.error||new Error('Could not read the status queue for compaction.'));
+      request.onsuccess=()=>{
+        try{
+          const rows=request.result||[],latest=new Map();
+          for(let i=0;i<rows.length;i++){
+            const row=rows[i],orderId=String(row?.orderId||'').trim(),status=String(row?.status||'').trim();
+            if(!orderId||!status)continue;
+            const timestamp=Date.parse(String(row?.createdAt||row?.updatedAt||''));
+            const score=Number(row?.intentVersion)|| (Number.isFinite(timestamp)?timestamp:i);
+            const previous=latest.get(orderId);
+            if(!previous||score>=previous.__score){
+              latest.set(orderId,{...row,orderId,status,createdAt:row.createdAt||new Date().toISOString(),__score:score});
+            }
+          }
+          store.clear();
+          cleaned=[];
+          for(const row of latest.values()){
+            const clean={key:row.orderId,orderId:row.orderId,status:row.status,
+              createdAt:row.createdAt,previous:row.previous||'',intentVersion:Number(row.intentVersion)||1};
+            store.put(clean);
+            cleaned.push(clean);
+          }
+        }catch(error){abort(error);}
+      };
+    }catch(error){if(transaction)abort(error);else reject(error);}
+  });
 }
 
 async function loadStatusOverrides(){
@@ -3024,6 +3006,42 @@ async function updateOnlineOrderStatus(orderId,status){
   }
 }
 
+async function acknowledgeStatusQueueIntent(orderId,intentVersion,status){
+  const key=String(orderId||'').trim();
+  const expectedIntent=Number(intentVersion)||1;
+  const expectedStatus=String(status||'').trim();
+  if(!key||!expectedStatus)throw new Error('A status queue acknowledgement identity is required.');
+  return new Promise((resolve,reject)=>{
+    let transaction,failure=null,acknowledged=false;
+    const abort=error=>{
+      if(!failure)failure=error||new Error('Status queue acknowledgement failed.');
+      try{transaction.abort();}catch(_){reject(failure);}
+    };
+    try{
+      // The comparison and conditional delete share one readwrite transaction.
+      // A later queued status write therefore survives an older HTTP response.
+      transaction=db.transaction([STORES.statusQueue],'readwrite');
+      const store=transaction.objectStore(STORES.statusQueue);
+      transaction.onerror=()=>{if(!failure)failure=transaction.error||new Error('Status queue acknowledgement failed.');};
+      transaction.onabort=()=>reject(failure||transaction.error||new Error('Status queue acknowledgement was interrupted.'));
+      transaction.oncomplete=()=>failure?reject(failure):resolve(acknowledged);
+      const request=store.get(key);
+      request.onerror=()=>abort(request.error||new Error('Could not verify the current status intent.'));
+      request.onsuccess=()=>{
+        const latest=request.result;
+        // An absent row means the exact command has already been consumed.
+        if(!latest){acknowledged=true;return;}
+        const currentIntent=Number(latest.intentVersion)||1;
+        const currentStatus=String(latest.status||'').trim();
+        if(currentIntent!==expectedIntent||currentStatus!==expectedStatus)return;
+        const deletion=store.delete(key);
+        deletion.onerror=()=>abort(deletion.error||new Error('Could not acknowledge the current status intent.'));
+        acknowledged=true;
+      };
+    }catch(error){if(transaction)abort(error);else reject(error);}
+  });
+}
+
 async function syncStatusUpdates(){
   if(FLAME_CHICK_ORDER_API_READY)return;
   if(!navigator.onLine||!db||statusSyncInProgress)return;
@@ -3058,18 +3076,20 @@ async function syncStatusUpdates(){
           const res=await fetchJSON(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},timeoutMs:30000,body:JSON.stringify({action:'updateStatus',orderId:orderKey,status:sentStatus,key:STAFF_API_KEY})});
           if(!res?.success)throw new Error(res?.error||'Status update failed');
 
-          // Compare against the canonical queue record after the network response.
-          const latest=await get(STORES.statusQueue,orderKey);
-          const latestIntent=Number(latest?.intentVersion)||0;
-          const latestStatus=String(latest?.status||'').trim();
-          if(latest&&(latestIntent>sentIntent||latestStatus!==sentStatus)){
-            // Newer intent exists. Ignore this old response entirely.
+          // Ignore an old response when a newer user intent exists in memory.
+          if(Number(statusIntentVersions.get(orderKey)||sentIntent)!==sentIntent){
+            madeProgress=true;
+            continue;
+          }
+          // Exact compare-and-delete is one IndexedDB transaction; a newer
+          // status row written before this transaction is never removed.
+          const acknowledged=await acknowledgeStatusQueueIntent(orderKey,sentIntent,sentStatus);
+          if(!acknowledged){
             madeProgress=true;
             continue;
           }
 
           // Exact intent confirmed by server.
-          await del(STORES.statusQueue,orderKey);
           pendingOrderStatus.delete(orderKey);
           const order=inboxOrders.get(orderKey);
           if(order){
@@ -6809,8 +6829,7 @@ async function flameChickCreatePosDeliveryOrder(order,options={}){
     total:Number(remote.total??order.total)||0,
     paymentStatus:String(remote.payment_status||'unpaid').toLowerCase()==='paid'?'Paid':'Unpaid'
   };
-  await put(STORES.orders,synced);
-  await del(STORES.queue,synced.localOrderId);
+  await persistPosOrderAndQueue(synced,false,{preserveLegacy:false});
   if(refreshBoard){
     try{await loadInitialOnlineInbox();}
     catch(refreshError){console.warn('POS delivery order was saved, but the Online Orders board will update through Realtime or the manual Refresh button.',refreshError);}
