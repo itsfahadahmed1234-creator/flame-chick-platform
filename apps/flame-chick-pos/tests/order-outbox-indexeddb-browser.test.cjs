@@ -864,8 +864,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
         const abortStore=BackupRestore.createBackupRestoreStore({db:abortingDb,
           stores:{settings:'settings',menu:'menu',categories:'categories',deliveryAreas:'deliveryAreas',
             orders:'orders',queue:'queue',statusQueue:'statusQueue',tables:'tables',catalog:'catalog'},outbox:Outbox});
-        let aborted=false;try{await abortStore.restore(restorePayload);}catch(_){aborted=true;}
-        check(aborted&&comparable(await backupStore.snapshot())===comparable(beforeRestore),'Native IDB abort did not roll back the restore.');
+        let restoreAborted=false;try{await abortStore.restore(restorePayload);}catch(_){restoreAborted=true;}
+        check(restoreAborted&&comparable(await backupStore.snapshot())===comparable(beforeRestore),'Native IDB abort did not roll back the restore.');
         await backupStore.restore(restorePayload);
         const afterRestore=await backupStore.snapshot();
         check(comparable(afterRestore)===comparable(restorePayload),'Restore did not replace all nine stores.');
