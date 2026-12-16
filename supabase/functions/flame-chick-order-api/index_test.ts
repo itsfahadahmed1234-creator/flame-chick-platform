@@ -414,6 +414,12 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     if (pathName.endsWith("/rpc/flame_chick_sync_pos_order") && method==="POST") {
       const payload=JSON.parse(String(init?.body||"{}")).p_payload;
       syncPayloads.push(payload);
+      if(payload.notes==="changed details using the same local revision"){
+        return json({ok:false,error:{
+          code:"POS_ORDER_REVISION_CONFLICT",
+          message:"This revision was already used with different order details."
+        }});
+      }
       const fullTotal=Number(payload.full_order_total);
       if(payload.fulfillment_type!=="dine_in"||payload.amendment_mode!=="append"||
          payload.base_server_revision!==1||payload.local_revision!==2||
