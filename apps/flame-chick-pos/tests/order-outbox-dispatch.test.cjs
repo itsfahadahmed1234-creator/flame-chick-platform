@@ -1574,7 +1574,8 @@ function createDeliveryCollectHarness(initialOrder, options = {}) {
   return {
     dispatcher,store,sends,
     get order(){return cloneForTest(order);},
-    get queue(){return cloneForTest(queue);}
+    get queue(){return cloneForTest(queue);},
+    setOrder(value){order=cloneForTest(value);}
   };
 }
 
@@ -1648,16 +1649,18 @@ test('wrong Delivery payment acknowledgement cannot clear the saved payment oper
   assert.equal(harness.order.syncStatus,'syncing');
 });
 
-test('Delivery collection is refused before Rider Delivered or when the saved balance changes',async()=>{
-  const beforeDelivered=createDeliveryCollectHarness(deliveryCollectionOrder({
-    status:'Pending',serverStatus:'new'
-  }));
+test('Delivery collection is refused when Delivered status or the saved balance drifts before dispatch',async()=>{
+  const beforeDelivered=createDeliveryCollectHarness(deliveryCollectionOrder());
+  beforeDelivered.setOrder({...beforeDelivered.order,status:'Pending',serverStatus:'new'});
   await assert.rejects(beforeDelivered.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH'});
   assert.equal(beforeDelivered.sends.length,0);
+  assert.equal(beforeDelivered.queue.operations[0].operationId,DELIVERY_PAYMENT_ID);
 
-  const changedBalance=createDeliveryCollectHarness(deliveryCollectionOrder({serverBalanceDue:75}));
+  const changedBalance=createDeliveryCollectHarness(deliveryCollectionOrder());
+  changedBalance.setOrder({...changedBalance.order,serverBalanceDue:75});
   await assert.rejects(changedBalance.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH'});
   assert.equal(changedBalance.sends.length,0);
+  assert.equal(changedBalance.queue.operations[0].operationId,DELIVERY_PAYMENT_ID);
 });
 
 
