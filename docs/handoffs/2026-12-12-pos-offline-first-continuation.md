@@ -7,9 +7,21 @@
 **Latest transactional outbox handoff:** [Transactional IndexedDB outbox adapter](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)  
 **Latest operation map:** [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md)
 
+## December 16, 2026 — replay-safe cross-fulfillment outbox checkpoint
+
+Latest tested source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120. PR #61 remains open, Draft and unmerged on fix/pos-dinein-table-amendments-2026-12-09.
+
+- Takeaway/Delivery create and Dine-in initial create/append retry now reuse the exact frozen request; the POS does not re-price an accepted request against a newer catalog before retry.
+- Delivery V3 requests carry the original configured fee snapshot (pre-waiver for Free Delivery). An unaccepted stale receipt is rejected for cashier confirmation; an already-accepted exact request replays the saved database acknowledgement and original total.
+- A new migration stores the exact POS client request hash on initial create, later revision and Dine-in append. The Order API can verify exact accepted order, append audit and payment ledger records before repairing a lost/malformed response. Changed details at the same revision remain conflicts.
+- POS-origin Delivery payment collection after Rider Delivered now uses durable delivery_collect: same request ID/amount/method survives reload; local pending payment and operation are stored atomically; exact Production order/payment-ledger acknowledgement clears it and advances the outbox watermark. Website-origin payment remains on the existing direct Online Orders route.
+- Four required PR workflows passed on this head: Promotion 49769490199, Offline History 49769490246, Arrival/Layout 49769490312, disposable local-Supabase regression 49769490270. Push Promotion 49769477637 also passed. The local DB run used a disposable stack without log services and stopped it after completion.
+- Remaining: supervised offline/reload/reconnect/manual acceptance for all fulfilments; status_command is still unmapped; Production-linked table transfer remains blocked pending a dedicated server command; staff offline access remains deferred.
+- No Production writes, hosted migrations, deploy, Worker upload/promotion, merge or review upload occurred. Supabase Logs / Logs Explorer / Log Query / Log Ingestion remain strictly prohibited.
+
 ## December 16, 2026 — latest continuation checkpoint (supersedes older resume points)
 
-**Latest tested code/test head:** `1dbe8d92995c37410ce379d9cc1f69201965cca7`.  
+**Latest tested code/test head:** c9ebf2d44a9263eed4f4e3085c737b220849e120.  
 **Current PR #61:** open, Draft, unmerged; branch `fix/pos-dinein-table-amendments-2026-12-09`; base `release/pos-rider-delivery-optimization-2026-11-28`.  
 **Current documentation branch head:** see the live PR; later commits updated handoffs only.
 
