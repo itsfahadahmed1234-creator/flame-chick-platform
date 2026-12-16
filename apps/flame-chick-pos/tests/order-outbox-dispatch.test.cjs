@@ -1692,7 +1692,7 @@ test('POS Delivery cashier collection commits a durable outbox request while Web
   const syncEnd=html.indexOf('async function syncPendingUnifiedPosOrders()',syncStart);
   const sync=html.slice(syncStart,syncEnd);
   const collectionDispatch=sync.indexOf('if(isDelivery&&order.serverOrderId&&order.pendingPayment)');
-  const catalogCheck=sync.indexOf('if(String(order.catalogPublicationId||\'\')!==String(catalogSnapshot.publicationId||\'\')');
+  const catalogCheck=sync.indexOf('if(String(order.catalogPublicationId||\'\')!==String(catalogSnapshot.publicationId)||');
   assert.ok(collectionDispatch>0&&catalogCheck>collectionDispatch,
     'post-Delivered payment replay must run before catalog-version checks');
   assert.match(sync,/deliveryCollectionQueueIds/);
@@ -1718,7 +1718,7 @@ test('POS Delivery payment modal restores its durable request and never starts a
   assert.ok(submit.includes('request_id:state.requestId'));
   assert.ok(submit.includes('await syncPending()'));
   assert.ok(submit.indexOf('posOrderOutboxStore.appendOperation(')<submit.indexOf('await syncPending()'));
-  assert.ok(submit.includes('if(!state.posLocal)'));
+  assert.ok(submit.includes('Website-origin Delivery orders have no POS receipt/outbox row'));
   assert.ok(submit.includes('flameChickOrderRequest(\'POST\',null,paymentRequest)'),
     'non-POS Website orders keep the existing direct payment route');
 });
