@@ -240,15 +240,40 @@
         }
       }
     }
+    let pendingAppendPayment = null;
+    if (order.localDineInClosedPendingSync === true && isRecord(order.pendingPayment)) {
+      const pending = order.pendingPayment;
+      const requestId = String(pending.requestId || pending.request_id || '');
+      const amount = Number(pending.amount);
+      const method = String(pending.method || pending.payment_method || '').trim().toLowerCase();
+      if (!outbox.UUID_RE.test(requestId) || !Number.isFinite(amount) || amount <= 0 ||
+          Math.round(amount * 100) !== amount * 100 || amount !== Number(order.total) ||
+          amount !== Number(order.localDineInPaidAmount ?? order.paidAmount) ||
+          amount !== Number(order.paidAmount) || Number(order.balanceDue) !== 0 ||
+          String(order.paymentStatus || '').trim().toLowerCase() !== 'paid' ||
+          String(order.status || '').trim().toLowerCase() !== 'completed' ||
+          !['cash','card','bank','wallet','other'].includes(method)) {
+        throw fail('A locally closed Dine-in table has an invalid full-balance payment for its final append.', 'POS_OUTBOX_DINEIN_APPEND_PAYMENT_INVALID');
+      }
+      pendingAppendPayment = { request_id: requestId, amount, payment_method: method };
+    }
     let next = envelope;
     for (let index = appendOperations.length; index < rows.length; index++) {
       const row = rows[index];
+      const payload = clone(row);
+      // Payment is coupled to the last not-yet-created append at the same
+      // transaction boundary. If the final append operation already exists,
+      // it is immutable and the payment will use the dedicated settlement
+      // route after that append is acknowledged.
+      if (pendingAppendPayment && index === rows.length - 1) {
+        payload.payment = clone(pendingAppendPayment);
+      }
       next = outbox.appendOperation(next, {
         operationId: row.requestId,
         kind: 'dinein_append',
         baseRevision: row.baseServerRevision,
         targetRevision: row.localRevision,
-        payload: row,
+        payload,
         createdAt: row.createdAt
       });
     }
