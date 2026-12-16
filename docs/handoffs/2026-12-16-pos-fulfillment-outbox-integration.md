@@ -7,10 +7,43 @@
 - Repository: itsfahadahmed1234-creator/flame-chick-platform
 - Existing working branch: fix/pos-dinein-table-amendments-2026-12-09
 - Existing PR: #61, open, Draft, unmerged
-- Latest fully tested source/test head: `1dbe8d92995c37410ce379d9cc1f69201965cca7`.
+- Latest fully tested source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120.
 - Base branch remains `release/pos-rider-delivery-optimization-2026-11-28`.
 - A documentation-only commit will advance the branch head; re-read the PR head before further edits.
 
+
+
+## December 16 update — replay-safe sync and POS Delivery collection
+
+Validated source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120. PR #61 remains open, Draft and unmerged.
+
+### Reliability changes
+
+- Frozen request replay: Takeaway and Delivery create retries no longer rebuild a prepared request against a newer V3 catalog. Dine-in initial create and append reuse the durable request body. Local order snapshot checks still reject real cashier edits after freezing.
+- Delivery fee snapshots: every new V3 POS Delivery request carries the original configured fee (the pre-waiver fee for Free Delivery). A never-accepted stale receipt is rejected with a fee-change response; an already-accepted identical request can recover its original database acknowledgement and original saved total.
+- Database request proof: migration 20261216100000_flame_chick_pos_frozen_request_replay_v1.sql stores a 64-character raw-client-request hash on POS create, later revision and Dine-in append updates. The Order API uses this hash plus the saved order, exact append audit event and/or payment ledger to repair a lost or malformed acknowledgement. Different details at the same revision remain conflicts. Legacy clients fall back to their canonical request hash.
+- Delivery collection outbox: POS-origin Delivery payment collection after Rider Delivered now uses the reserved delivery_collect operation. The Cashier modal recovers the same request ID, amount and method from the local order after reload. The pending payment and operation are committed in one IndexedDB transaction; the exact frozen request is sent; only an exact order/request/amount/method/payment-ledger acknowledgement atomically clears the pending payment and advances the outbox watermark. Wrong acknowledgements preserve the same payment operation. A collection is refused if the order is not Delivered or the outstanding balance no longer matches.
+- Website-origin Delivery payment remains on the existing direct Online Orders payment route. Rider delivery/status behavior is unchanged. Delivery create stays unpaid.
+
+### Current validation on c9ebf2d
+
+All four required PR workflows passed:
+
+- POS Session and Dine-in Production Promotion Checks — run 49769490199: success; includes full POS regression, native Chromium IndexedDB, asset build and non-deploying Worker-bundle validation.
+- POS Offline History Reconciliation Regression — run 49769490246: success.
+- POS Arrival Chime and Compact Inbox Status — run 49769490312: success.
+- QA POS Dine-in Revision and Payment Recovery on Local Supabase — run 49769490270: success; applied full migration history on a disposable local stack without log services, ran Dine-in revision/payment/idempotent replay/table-release SQL checks and stopped the stack.
+- Push Promotion — run 49769477637: success.
+
+Additional focused regressions cover exact Delivery payment acknowledgement, lost-response retry with the same frozen request, invalid state/balance, idempotent IndexedDB enqueue, no duplicate operation IDs, and preservation of the Website payment flow.
+
+### Remaining work and safety
+
+- Complete supervised manual acceptance across Dine-in, Takeaway and Delivery (offline save, refresh/reopen, reconnect, lost response after server acceptance, exact replay, correct status/fees/payments/history). No hosted Production test writes are authorized.
+- status_command remains unmapped. Do not connect generic status/cancel actions until stable command IDs, permissions, durable retries and exact server acknowledgement are specified.
+- Production-linked Dine-in table transfer stays blocked until a dedicated server transfer command exists.
+- Staff offline access remains deferred.
+- No hosted Production order/payment/table write, hosted migration, deployment, Worker upload/promotion, merge or review upload occurred. Supabase Logs / Logs Explorer / Log Query / Log Ingestion were not accessed.
 
 
 ## December 16 update — scheduled Dine-in removed; current PR validation
@@ -34,19 +67,19 @@ All four required PR workflows passed:
 
 ### Updated unresolved work — no scheduled-order feature is to be reintroduced
 
-1. Continue Phase 4 catalog-publication and Delivery-area configuration acceptance. The V3 API/server remains authoritative for item prices, active area and fee; SQL rechecks the fee under lock and returns `POS_DELIVERY_FEE_CHANGED` if configuration changes between API read and database commit. However, the original fee shown on an offline local Delivery draft is not yet compared to the fee at later sync. A fee change while offline can therefore result in the authoritative server total updating after the local receipt was printed. Design any snapshot guard so an exact retry of an order already accepted by Production can still retrieve/replay its original acknowledgement; do not add a naive pre-RPC stale-fee rejection.
-2. `status_command` remains an intentionally unmapped outbox kind. Keep order-status/cancel command work separate from order create snapshots and give each command a stable request identity plus canonical acknowledgement before connecting it to the outbox.
+1. Delivery configuration snapshot and exact replay are implemented and covered by API/dispatcher/SQL regression tests. New POS Delivery receipts carry their original fee; an unaccepted stale receipt is rejected for cashier confirmation, while an already-accepted exact request can recover its original acknowledgement.
+2. status_command remains an intentionally unmapped outbox kind. Keep order-status/cancel command work separate from order create snapshots and give each command a stable request identity plus canonical acknowledgement before connecting it to the outbox.
 3. Production-linked Dine-in table transfer remains blocked locally until a dedicated server transfer command exists. Do not retarget a frozen initial-create request.
-4. Complete manual/local acceptance for Dine-in, Takeaway and Delivery: offline save, refresh/reopen, reconnect, server-accepted/lost-response replay, retry, duplicate prevention, correct fees/status/payments and history reconciliation. User testing must not use the hosted Production site without explicit approval.
+4. Complete supervised manual/local acceptance for Dine-in, Takeaway and Delivery: offline save, refresh/reopen, reconnect, server-accepted/lost-response replay, retry, duplicate prevention, correct fees/status/payments and history reconciliation. User testing must not use the hosted Production site without explicit approval.
 5. Staff offline access remains deferred.
 
 ### Next implementation step
 
-Continue Phase 4 with a narrowly scoped Delivery configuration snapshot/idempotency design and tests, then extend the cross-fulfillment acceptance matrix. Preserve current create/append/settlement dispatchers; do not revive scheduled Dine-in or use raw queue writes. Re-read the actual PR head before every write.
+Next: perform the supervised cross-fulfillment acceptance matrix. Preserve current create/append/settlement/Delivery-collection dispatchers; do not revive scheduled Dine-in or use raw queue writes. Then define the separate status_command contract and server-backed table transfer only as independent, reviewed operations. Re-read the actual PR head before every write.
 
 ## What is implemented in this checkpoint
 
-The POS has not been rebuilt. Phase 3 work continues on the existing order and queue IndexedDB stores, with the existing versioned operation envelope and transactional adapter.
+The POS has not been rebuilt. Phase 3 work continues on the existing order and queue IndexedDB stores, with the existing versioned operation envelope and transactional adapter. The newest December 16 update below supersedes the earlier Delivery collection and fee-snapshot boundary notes.
 
 ### Create routes
 
@@ -118,14 +151,14 @@ The following still need a deliberate audit or separately defined operation cont
 3. Server-linked Dine-in table transfer is now blocked locally until a dedicated Production transfer command exists. Pre-Production rebasing is also blocked once the initial create is versioned/in-flight.
 4. The legacy `statusQueue` compaction and exact-intent acknowledgement are transactional, but this queue remains a separate command stream. It is not evidence that a normal POS status/cancel command has been migrated to the shared order outbox.
 5. The current POS index and shared outbox modules have had a direct order/queue IndexedDB write inventory; any newly discovered/manual recovery path must still use the transactional adapter. Do not bypass it with raw writes or deletes.
-6. Phase 4 catalog/Delivery-area acceptance remains incomplete. Server-side V3 pricing and active-area/fee validation are authoritative; SQL also checks the current delivery fee under lock. However, the original fee on an offline local Delivery draft is not yet compared to the fee when it later syncs. A config change may update the canonical server total after an offline receipt was printed. Design any snapshot guard to preserve exact idempotent replay for an order already accepted by Production; a naive pre-RPC stale-fee check is unsafe.
+6. Delivery fee snapshot validation and accepted-request replay are implemented and covered by tests. Server-side V3 pricing and active-area/fee validation remain authoritative; a never-accepted stale snapshot is rejected, while an exact already-accepted request recovers its original order/fee/total/payment acknowledgement.
 7. Keep the full cross-fulfillment acceptance matrix: offline save, refresh/reopen, network interruption after server acceptance, exact idempotent replay, reload, retry, server history match, payment state, no duplicate orders/payments, and catalog/Delivery configuration changes between save and sync.
 
 ## Business rules that must remain unchanged
 
 - Dine-in: save/open a table without sending amendments to the kitchen; add-ons are append-only; payment-only close is a dedicated same-revision settlement; table release does not falsely imply server payment confirmation.
 - Takeaway: local receipt and immutable create request must survive offline/reload and exact retry.
-- Delivery: create as unpaid; Rider marks Delivered; Cashier/authorized staff collects payment afterward through Online Orders. Never collect at create time.
+- Delivery: create as unpaid; Rider marks Delivered; Cashier/authorized staff collects payment afterward from Online Orders. POS-origin collections now use a durable delivery_collect outbox operation with exact payment-ledger acknowledgement and same-ID retry; Website-origin collections keep the direct Online Orders route. Never collect at create time.
 - Server V3 catalog pricing, modifier/deal validation, branch permissions and delivery-area pricing remain authoritative.
 - Preserve one-terminal behavior. Do not introduce multi-device leases/device IDs as a shortcut.
 - Staff offline access remains deferred.
