@@ -344,6 +344,256 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           takeawayPersisted.order.serverOrderId === 'a2000000-0000-4000-8000-000000000003',
           'The real Takeaway dispatcher did not atomically persist order acknowledgement and sequence watermark.');
 
+
+        // Exercise the Delivery create dispatcher against native IndexedDB.
+        // The server response is mocked; no Production request is possible.
+        const localIdDelivery = 'LOCAL-NATIVE-DELIVERY-3';
+        const syncIdDelivery = 'a1000000-0000-4000-8000-000000000013';
+        const deliveryAreaId = 'a3000000-0000-4000-8000-000000000013';
+        const deliveryOrder = {
+          ...order(localIdDelivery, syncIdDelivery),
+          fulfillmentType: 'Delivery',
+          status: 'Pending',
+          syncStatus: 'pending',
+          checkoutPending: false,
+          customerName: 'Native Delivery',
+          phone: '03001234567',
+          address: '100 QA Road, Karachi',
+          area: 'Native QA Area',
+          areaId: deliveryAreaId,
+          deliveryAreaId,
+          deliveryInstructions: 'Ring the bell',
+          proposedPaymentMethod: 'cod',
+          catalogPublicationId: 'publication-browser-test',
+          catalogVersion: 47,
+          total: 650
+        };
+        await store.persistOrderAndQueue(deliveryOrder, true);
+        let deliverySends = 0;
+        const deliveryDispatch = globalThis.FlameChickPosOrderOutboxDispatch.createDeliveryCreateDispatcher({
+          outbox: Outbox,
+          store,
+          readOrder: async localOrderId => (await store.read(localOrderId)).order,
+          buildSyncPayload: savedOrder => ({
+            action: 'sync_pos_order',
+            local_order_id: savedOrder.syncOrderId,
+            local_revision: savedOrder.localRevision,
+            publication_id: savedOrder.catalogPublicationId,
+            version_id: 'version-browser-test',
+            fulfillment_type: 'delivery',
+            customer: { name: savedOrder.customerName, phone: savedOrder.phone || null },
+            notes: savedOrder.notes || '',
+            proposed_payment_method: 'cod',
+            delivery: {
+              selection_type: 'listed_area',
+              area_id: savedOrder.deliveryAreaId,
+              other_locality: null,
+              address: savedOrder.address,
+              instructions: savedOrder.deliveryInstructions,
+              free_delivery: false
+            },
+            items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+          }),
+          syncPayloadContentSignature: payload => {
+            const copy = { ...payload };
+            delete copy.action; delete copy.local_order_id; delete copy.local_revision; delete copy.payment;
+            return JSON.stringify(copy);
+          },
+          sendRequest: async request => {
+            deliverySends++;
+            check(request.endpoint === 'flame-chick-order-api' &&
+              request.body.fulfillment_type === 'delivery' &&
+              request.body.delivery.selection_type === 'listed_area' &&
+              request.body.delivery.area_id === deliveryAreaId &&
+              request.body.delivery.address === deliveryOrder.address &&
+              request.body.payment === undefined,
+              'The native Delivery dispatcher did not send the server-authoritative Delivery create shape.');
+            return {
+              ok: true,
+              order_id: 'a2000000-0000-4000-8000-000000000013',
+              order_number: 'FC-NATIVE-DELIVERY',
+              local_order_id: syncIdDelivery,
+              local_revision: 1,
+              fulfillment_type: 'delivery',
+              status: 'new',
+              payment_status: 'unpaid',
+              total: 650,
+              paid_amount: 0,
+              balance_due: 650
+            };
+          },
+          acknowledgementMatches: (request, response) => response.ok === true &&
+            response.local_order_id === request.local_order_id &&
+            Number(response.local_revision) === Number(request.local_revision) &&
+            Outbox.UUID_RE.test(String(response.order_id || '')),
+          paymentIntentAcknowledged: () => true,
+          applyServerState: (savedOrder, response) => ({
+            ...savedOrder,
+            serverOrderId: response.order_id,
+            serverOrderNumber: response.order_number,
+            serverLocalOrderId: response.local_order_id,
+            serverLocalRevision: response.local_revision,
+            serverStatus: response.status,
+            serverPaymentStatus: response.payment_status,
+            serverPaidAmount: response.paid_amount,
+            serverBalanceDue: response.balance_due,
+            status: 'Pending',
+            checkoutPending: false,
+            syncStatus: 'synced'
+          }),
+          snapshot: { schemaVersion: 3, publicationId: 'publication-browser-test', versionId: 'version-browser-test' },
+          branchId: 'branch-browser-test',
+          buildOptions: {},
+          now: () => new Date('2026-12-15T10:05:30.000Z')
+        });
+        const deliveryResult = await deliveryDispatch.dispatch(localIdDelivery);
+        check(deliveryResult.handled === true && deliverySends === 1,
+          'The native Delivery dispatcher did not make exactly one mocked request.');
+        const deliveryPersisted = await store.read(localIdDelivery);
+        check(deliveryPersisted.queue.operations.length === 0 &&
+          deliveryPersisted.queue.lastAcknowledgedSequence === 1 &&
+          deliveryPersisted.queue.lastAcknowledgedOperationId === syncIdDelivery &&
+          deliveryPersisted.order.serverOrderId === 'a2000000-0000-4000-8000-000000000013' &&
+          deliveryPersisted.order.syncStatus === 'synced',
+          'The native Delivery create acknowledgement and order projection were not committed atomically.');
+
+        // Exercise the initial Dine-in create and its offline additions.
+        // The first network response is mocked; follow-on append is persisted
+        // in the same IndexedDB acknowledgement transaction.
+        const localIdCreate = 'LOCAL-NATIVE-DINEIN-CREATE-5';
+        const syncIdCreate = 'a1000000-0000-4000-8000-000000000015';
+        const appendIdCreate = 'a3000000-0000-4000-8000-000000000015';
+        const originalDineItems = [
+          { productId: 'product-base', variantId: 'variant-base', quantity: 1, price: 400, modifiers: [], note: '' }
+        ];
+        const addedDineItem = {
+          productId: 'product-added', variantId: 'variant-added', quantity: 1, price: 300, modifiers: [], note: ''
+        };
+        const initialDineSnapshot = {
+          ...order(localIdCreate, syncIdCreate),
+          fulfillmentType: 'Dine-in',
+          localRevision: 1,
+          status: 'Open',
+          syncStatus: 'pending',
+          customerName: 'Native Dine-in Create',
+          phone: '',
+          notes: '',
+          tableId: 'table-5',
+          tableNumber: 'Table 5',
+          catalogPublicationId: 'publication-browser-test',
+          catalogVersion: 47,
+          subtotal: 400,
+          total: 400,
+          items: originalDineItems
+        };
+        const dineCreateOrder = {
+          ...initialDineSnapshot,
+          localRevision: 2,
+          subtotal: 700,
+          total: 700,
+          items: [...originalDineItems, addedDineItem],
+          initialDineInSyncSnapshot: JSON.parse(JSON.stringify(initialDineSnapshot))
+        };
+        await store.persistOrderAndQueue(dineCreateOrder, true);
+        let dineCreateSends = 0;
+        const buildInitialDinePayload = savedOrder => ({
+          action: 'sync_pos_order',
+          local_order_id: savedOrder.syncOrderId,
+          local_revision: savedOrder.localRevision,
+          publication_id: savedOrder.catalogPublicationId,
+          version_id: 'version-browser-test',
+          fulfillment_type: 'dine_in',
+          customer: { name: savedOrder.customerName, phone: savedOrder.phone || null },
+          notes: savedOrder.notes || '',
+          table_reference: savedOrder.tableId,
+          table_label_snapshot: savedOrder.tableNumber,
+          items: (savedOrder.items || []).map(line => ({
+            kind: 'product',
+            product_id: line.productId,
+            product_variant_id: line.variantId,
+            quantity: line.quantity,
+            modifiers: []
+          }))
+        });
+        const dineCreateDispatch = globalThis.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
+          outbox: Outbox,
+          store,
+          readOrder: async localOrderId => (await store.read(localOrderId)).order,
+          buildSyncPayload: buildInitialDinePayload,
+          syncPayloadContentSignature: payload => {
+            const copy = { ...payload };
+            delete copy.action; delete copy.local_order_id; delete copy.local_revision; delete copy.payment;
+            return JSON.stringify(copy);
+          },
+          sendRequest: async request => {
+            dineCreateSends++;
+            check(request.body.local_revision === 1 &&
+              request.body.fulfillment_type === 'dine_in' &&
+              request.body.items.length === 1 &&
+              request.body.items[0].product_id === 'product-base',
+              'The initial Dine-in dispatcher did not send only the original saved snapshot.');
+            return {
+              ok: true,
+              order_id: 'a2000000-0000-4000-8000-000000000015',
+              order_number: 'FC-NATIVE-DINEIN-CREATE',
+              local_order_id: syncIdCreate,
+              local_revision: 1,
+              fulfillment_type: 'dine_in',
+              status: 'new',
+              payment_status: 'unpaid',
+              total: 400,
+              paid_amount: 0,
+              balance_due: 400
+            };
+          },
+          acknowledgementMatches: (request, response) => response.ok === true &&
+            response.local_order_id === request.local_order_id &&
+            Number(response.local_revision) === Number(request.local_revision) &&
+            Outbox.UUID_RE.test(String(response.order_id || '')),
+          paymentIntentAcknowledged: () => true,
+          acknowledgeLocalPayment: OfflineQueue.acknowledgeLocalPayment,
+          getInitialDineInCoreChanges: OfflineQueue.getInitialDineInCoreChanges,
+          buildDineInAppendItems: OfflineQueue.buildDineInAppendItemsFromRemote,
+          enqueueAppend: OfflineQueue.enqueueAppend,
+          applyServerState: (savedOrder, response) => ({
+            ...savedOrder,
+            serverOrderId: response.order_id,
+            serverOrderNumber: response.order_number,
+            serverLocalOrderId: response.local_order_id,
+            serverLocalRevision: response.local_revision,
+            serverStatus: response.status,
+            serverPaymentStatus: response.payment_status,
+            serverPaidAmount: response.paid_amount,
+            serverBalanceDue: response.balance_due,
+            status: 'Open',
+            paymentStatus: 'Unpaid',
+            paidAmount: 0,
+            balanceDue: 400,
+            checkoutPending: false,
+            syncStatus: 'pending'
+          }),
+          snapshot: { schemaVersion: 3, publicationId: 'publication-browser-test', versionId: 'version-browser-test' },
+          branchId: 'branch-browser-test',
+          buildOptions: {},
+          createAppendRequestId: () => appendIdCreate,
+          now: () => new Date('2026-12-15T10:05:45.000Z')
+        });
+        const dineCreateResult = await dineCreateDispatch.dispatch(localIdCreate);
+        check(dineCreateResult.handled === true && dineCreateSends === 1,
+          'The native initial Dine-in create dispatcher did not complete exactly one mocked create.');
+        const dineCreatePersisted = await store.read(localIdCreate);
+        check(dineCreatePersisted.queue.lastAcknowledgedSequence === 1 &&
+          dineCreatePersisted.queue.lastAcknowledgedOperationId === syncIdCreate &&
+          dineCreatePersisted.queue.operations.length === 1 &&
+          dineCreatePersisted.queue.operations[0].kind === 'dinein_append' &&
+          dineCreatePersisted.queue.operations[0].operationId === appendIdCreate &&
+          dineCreatePersisted.queue.operations[0].sequence === 2 &&
+          dineCreatePersisted.queue.operations[0].baseRevision === 1 &&
+          dineCreatePersisted.queue.operations[0].targetRevision === 2 &&
+          dineCreatePersisted.order.serverLocalRevision === 1 &&
+          dineCreatePersisted.order.localRevision === 2,
+          'The initial Dine-in create acknowledgement did not atomically expose the next append after its create watermark.');
+
         // Exercise the Dine-in append dispatcher against native IndexedDB.
         // The request sender below is a local mock; it cannot reach Production.
         const localId4 = 'LOCAL-NATIVE-DINEIN-4';
@@ -566,7 +816,9 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           acknowledgementWatermarkSurvivedReopen: true,
           invalidRequestTransactionAborted: true,
           dineInAppendAcknowledgementPersisted: true,
-          dineInSettlementAcknowledgementPersisted: true
+          dineInSettlementAcknowledgementPersisted: true,
+          deliveryCreateAcknowledgementPersisted: true,
+          dineInCreateAppendHandoffPersisted: true
         };
       })()`
     }, sessionId);
