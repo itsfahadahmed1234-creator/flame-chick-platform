@@ -882,7 +882,7 @@ test('legacy Scheduled Dine-in create is preserved for Manager review and never 
   assert.equal(harness.order.status, 'Scheduled');
   assert.equal(harness.queue.operations.length, 1);
   assert.equal(harness.queue.operations[0].state, 'pending');
-  assert.equal(harness.queue.operations[0].request, undefined);
+  assert.equal(harness.queue.operations[0].request, null);
 });
 
 test('initial Dine-in create freezes the original snapshot and acknowledges the exact Production revision', async () => {
