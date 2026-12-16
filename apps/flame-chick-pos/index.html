@@ -4887,6 +4887,18 @@ async function transferActiveDineCheckToTable(tableId){
   }
   let order=await get(STORES.orders,activeDineCheckId);
   if(!order){showToast('Open check could not be found');return;}
+  if(order.serverOrderId||order.serverLocalOrderId){
+    showToast('This Dine-in check is already linked to Production. A table transfer needs a dedicated Production command; no local table change was made.');
+    return;
+  }
+  const transferQueue=await get(STORES.queue,order.localOrderId);
+  const hasVersionedCreatePending=Number(transferQueue?.outboxSchemaVersion)>0&&
+    Array.isArray(transferQueue.operations)&&transferQueue.operations.length>0;
+  const createSyncInFlight=String(order.syncStatus||transferQueue?.syncStatus||'').toLowerCase()==='syncing';
+  if(hasVersionedCreatePending||createSyncInFlight){
+    showToast('The initial Dine-in create is already prepared or syncing. Wait for its exact Production acknowledgement before transferring the table.');
+    return;
+  }
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   const hasPendingAppendRows=!!order.pendingDineInAppend||
     (Array.isArray(order.pendingDineInAppends)&&order.pendingDineInAppends.length>0)||

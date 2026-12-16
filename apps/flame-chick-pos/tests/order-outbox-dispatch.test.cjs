@@ -1401,3 +1401,22 @@ test('legacy status queue compaction and acknowledgement are atomic per intent',
   assert.ok(sync.includes('acknowledgeStatusQueueIntent(orderKey,sentIntent,sentStatus)'));
   assert.ok(!sync.includes('await del(STORES.statusQueue,orderKey)'));
 });
+
+
+test('Dine-in table transfer cannot mutate a Production-linked or frozen initial create', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const start = html.indexOf('async function transferActiveDineCheckToTable(');
+  const end = html.indexOf('async function ', start + 20);
+  assert.ok(start >= 0 && end > start, 'table transfer function must exist');
+  const body = html.slice(start, end);
+  const productionGuard = body.indexOf('if(order.serverOrderId||order.serverLocalOrderId)');
+  const queueRead = body.indexOf('const transferQueue=await get(STORES.queue,order.localOrderId)');
+  const frozenGuard = body.indexOf('if(hasVersionedCreatePending||createSyncInFlight)');
+  const tableMutation = body.indexOf('order.tableId=target.id');
+  assert.ok(productionGuard > 0 && queueRead > productionGuard && frozenGuard > queueRead,
+    'Production identity and prepared-create checks must run before rebase or local changes');
+  assert.ok(tableMutation > frozenGuard,
+    'A table mutation must only happen after the transfer safety guards pass');
+  assert.ok(body.includes('rebaseInitialDineInTable'),
+    'The safe pre-create local rebase path should remain available');
+});
