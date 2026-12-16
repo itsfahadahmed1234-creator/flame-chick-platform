@@ -113,6 +113,16 @@ test('legacy Takeaway queue snapshot wraps as a create operation with the existi
 });
 
 
+test('unlinked Delivery create cannot contain cashier collection payment before Rider Delivered', () => {
+  const delivery = legacyOrder({
+    fulfillmentType: 'Delivery',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 599, method: 'cash' }
+  });
+  assert.throws(() => Outbox.wrapLegacyQueueRow(delivery), {
+    code: 'POS_OUTBOX_DELIVERY_CREATE_PAYMENT_FORBIDDEN'
+  });
+});
+
 test('legacy converter rejects unknown fulfillment types instead of guessing an order contract', () => {
   assert.throws(() => Outbox.wrapLegacyQueueRow(legacyOrder({ fulfillmentType: 'shipping' })), {
     code: 'POS_OUTBOX_FULFILLMENT_INVALID'
