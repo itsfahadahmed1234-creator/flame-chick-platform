@@ -367,6 +367,46 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     }
     if (pathName.endsWith("/restaurants")) return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
     if (pathName.endsWith("/branches")) return json([{id:branchId,branch_code:"main",name:"Main Branch",is_active:true}]);
+    if (pathName.endsWith("/orders") && method==="GET") {
+      return json([{
+        id:"99000000-0000-4000-8000-000000000077",
+        order_number:"FC-261209-0077",
+        local_order_id:localOrderId,
+        local_revision:2,
+        fulfillment_type:"dine_in",
+        status:"completed",
+        payment_status:"paid",
+        subtotal:Number(standaloneVariant.price)*2,
+        delivery_fee:0,
+        delivery_fee_waived:false,
+        delivery_fee_before_waiver:null,
+        total:Number(standaloneVariant.price)*2,
+        paid_amount:Number(standaloneVariant.price)*2,
+        balance_due:0,
+        currency_code:"PKR",
+        created_at:databaseNow,
+        pos_client_request_hash:clientRequestHash
+      }]);
+    }
+    if (pathName.endsWith("/order_status_history") && method==="GET") {
+      return json([{
+        request_id:amendmentId,
+        metadata:{
+          local_order_id:localOrderId,
+          local_revision:2,
+          base_server_revision:1
+        }
+      }]);
+    }
+    if (pathName.endsWith("/payments") && method==="GET") {
+      return json([{
+        id:"ee000000-0000-4000-8000-000000000077",
+        amount:Number(standaloneVariant.price)*2,
+        payment_method:"cash",
+        status:"succeeded",
+        idempotency_key:requestId
+      }]);
+    }
     if (pathName.endsWith("/rpc/flame_chick_sync_pos_order") && method==="POST") {
       const payload=JSON.parse(String(init?.body||"{}")).p_payload;
       syncPayloads.push(payload);
@@ -410,6 +450,16 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
       full_order_items:[line,line],
       payment:{request_id:requestId,amount:Number(standaloneVariant.price)*2,payment_method:"cash"}
     };
+    const stable=(value:unknown):string=>{
+      if(Array.isArray(value))return "["+value.map(stable).join(",")+"]";
+      if(value&&typeof value==="object"){
+        const record=value as Record<string,unknown>;
+        return "{"+Object.keys(record).sort().map(key=>JSON.stringify(key)+":"+stable(record[key])).join(",")+"}";
+      }
+      return JSON.stringify(value)??"null";
+    };
+    const hashBytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stable(body)));
+    const clientRequestHash=Array.from(new Uint8Array(hashBytes),byte=>byte.toString(16).padStart(2,"0")).join("");
     async function invokePos(requestBody:Record<string,unknown>){
       const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
         method:"POST",headers:{...headers,authorization:"Bearer synthetic-staff-token"},
@@ -446,15 +496,29 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     }
     mismatchAppendAcknowledgement=true;
     const wrongAppendAck=await invokePos(body);
-    if(wrongAppendAck.status!==503||wrongAppendAck.body.error?.code!=="POS_DINE_IN_APPEND_ACK_MISMATCH"){
-      throw new Error("A wrong Dine-in append UUID was accepted as an acknowledgement: "+JSON.stringify(wrongAppendAck));
+    if(wrongAppendAck.status!==200||wrongAppendAck.body.ok!==true||
+       wrongAppendAck.body.already_processed!==true||
+       wrongAppendAck.body.amendment_request_id!==amendmentId||
+       wrongAppendAck.body.request_id!==requestId||
+       wrongAppendAck.body.payment_id!=="ee000000-0000-4000-8000-000000000077"){
+      throw new Error("The exact accepted Dine-in append/payment was not recovered from its database audit records after a wrong response echo: "+JSON.stringify(wrongAppendAck));
     }
     mismatchAppendAcknowledgement=false;
 
     mismatchPaymentAcknowledgement=true;
     const wrongPaymentAck=await invokePos(body);
-    if(wrongPaymentAck.status!==503||wrongPaymentAck.body.error?.code!=="POS_PAYMENT_ACK_MISMATCH"){
-      throw new Error("A wrong payment request UUID was accepted as an acknowledgement: "+JSON.stringify(wrongPaymentAck));
+    if(wrongPaymentAck.status!==200||wrongPaymentAck.body.ok!==true||
+       wrongPaymentAck.body.already_processed!==true||
+       wrongPaymentAck.body.request_id!==requestId||
+       wrongPaymentAck.body.payment_id!=="ee000000-0000-4000-8000-000000000077"){
+      throw new Error("The exact accepted payment was not recovered from its database ledger after a wrong response echo: "+JSON.stringify(wrongPaymentAck));
+    }
+    mismatchPaymentAcknowledgement=false;
+
+    const changedSameRevision=await invokePos({...body,notes:"changed details using the same local revision"});
+    if(changedSameRevision.status!==409||
+       changedSameRevision.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"){
+      throw new Error("Changed Dine-in details at an already-accepted revision were not left in conflict: "+JSON.stringify(changedSameRevision));
     }
 
     console.log("Authenticated POS Dine-in append: final-cart V3 pricing, exact append UUID, exact payment UUID/amount/method/payment ID and mismatch rejection passed.");
