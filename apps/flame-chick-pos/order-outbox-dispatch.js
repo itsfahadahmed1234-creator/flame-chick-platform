@@ -1214,5 +1214,237 @@
     return Object.freeze({ dispatch });
   }
 
-  return Object.freeze({ createTakeawayCreateDispatcher, createDeliveryCreateDispatcher, createDineInCreateDispatcher, createDineInAppendDispatcher, createDineInSettleDispatcher });
+  function createDeliveryCollectDispatcher(options) {
+    const config = options || {};
+    const outbox = config.outbox;
+    const store = config.store;
+    const sendRequest = config.sendRequest;
+    const now = typeof config.now === 'function' ? config.now : () => new Date();
+
+    if (!outbox || typeof outbox.normalizeEnvelope !== 'function' ||
+        typeof outbox.selectNextOperation !== 'function' ||
+        typeof outbox.stableStringify !== 'function' ||
+        !store || typeof store.read !== 'function' ||
+        typeof store.ensureEnvelope !== 'function' ||
+        typeof store.attachRequest !== 'function' ||
+        typeof store.updateOperation !== 'function' ||
+        typeof store.acknowledgeOperation !== 'function' ||
+        typeof sendRequest !== 'function') {
+      throw fail('The Delivery collection outbox dispatcher dependencies are incomplete.', 'POS_OUTBOX_DISPATCH_CONFIG_INVALID');
+    }
+
+    function paymentFor(order) {
+      const payment = order?.pendingPayment || {};
+      return {
+        request_id: String(payment.requestId || payment.request_id || '').trim(),
+        amount: Number(payment.amount),
+        payment_method: paymentMethod(payment)
+      };
+    }
+
+    function validateLocalOrder(order, operation) {
+      const payment = paymentFor(order);
+      const expected = operation?.payload?.payment;
+      const balance = Number(order?.serverBalanceDue);
+      const serverPaymentStatus = String(order?.serverPaymentStatus || 'unpaid').trim().toLowerCase();
+      if (!isRecord(order) ||
+          String(order.orderSource || '').toUpperCase() !== 'POS' ||
+          String(order.fulfillmentType || '').trim().toLowerCase() !== 'delivery' ||
+          !outbox.UUID_RE.test(String(order.serverOrderId || '')) ||
+          !outbox.UUID_RE.test(String(order.syncOrderId || '')) ||
+          String(order.serverStatus || '').trim().toLowerCase() !== 'delivered' ||
+          String(order.status || '').trim().toLowerCase() !== 'delivered' ||
+          !['unpaid','partially_paid'].includes(serverPaymentStatus) ||
+          !Number.isFinite(balance) || balance <= 0 ||
+          !outbox.UUID_RE.test(payment.request_id) ||
+          !Number.isFinite(payment.amount) || payment.amount <= 0 ||
+          Math.round(payment.amount * 100) !== payment.amount * 100 ||
+          payment.amount !== balance ||
+          !['cash','card','bank','wallet','other'].includes(payment.payment_method) ||
+          !isRecord(expected) ||
+          payment.request_id !== String(expected.request_id || '') ||
+          payment.amount !== Number(expected.amount) ||
+          payment.payment_method !== String(expected.payment_method || '').toLowerCase() ||
+          operation.kind !== 'delivery_collect' ||
+          operation.operationId !== payment.request_id ||
+          String(operation.localOrderId || '') !== String(order.localOrderId || '') ||
+          String(operation.syncOrderId || '') !== String(order.syncOrderId || '') ||
+          String(operation.payload.orderId || '') !== String(order.serverOrderId || '') ||
+          String(operation.payload.localOrderId || '') !== String(order.localOrderId || '') ||
+          String(operation.payload.syncOrderId || '') !== String(order.syncOrderId || '') ||
+          operation.baseRevision !== null || operation.targetRevision !== null) {
+        throw fail('The saved Delivery payment no longer matches its exact Delivered Production order and outstanding balance. Keep the same payment request for Manager review.', 'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH', 409);
+      }
+      return payment;
+    }
+
+    function buildRequest(operation) {
+      const payment = operation?.payload?.payment || {};
+      return {
+        endpoint: 'flame-chick-order-api',
+        method: 'POST',
+        query: null,
+        body: {
+          action: 'collect_payment',
+          order_id: String(operation.payload.orderId || ''),
+          amount: Number(payment.amount),
+          payment_method: String(payment.payment_method || '').toLowerCase(),
+          request_id: String(payment.request_id || '')
+        }
+      };
+    }
+
+    function exactPaymentResponse(request, response) {
+      const body = request?.body || {};
+      return isRecord(response) &&
+        response.ok === true &&
+        String(response.order_id || '') === String(body.order_id || '') &&
+        String(response.request_id || '') === String(body.request_id || '') &&
+        Number(response.amount) === Number(body.amount) &&
+        String(response.payment_method || '').toLowerCase() === String(body.payment_method || '').toLowerCase() &&
+        outbox.UUID_RE.test(String(response.payment_id || '')) &&
+        response.completed === true &&
+        String(response.order_status || '').toLowerCase() === 'completed' &&
+        String(response.payment_status || '').toLowerCase() === 'paid' &&
+        Number(response.balance_due) === 0 &&
+        Number.isFinite(Number(response.paid_amount)) &&
+        Number(response.paid_amount) >= Number(body.amount);
+    }
+
+    async function dispatch(localOrderId, onAttemptCounted) {
+      const id = String(localOrderId || '').trim();
+      if (!id) throw fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED', 400);
+      let state = await store.read(id);
+      let order = state?.order;
+      if (!isRecord(order) ||
+          String(order.orderSource || '').toUpperCase() !== 'POS' ||
+          String(order.fulfillmentType || '').trim().toLowerCase() !== 'delivery' ||
+          !order.serverOrderId || !order.pendingPayment) {
+        return { handled: false, notEligible: true, sent: 0 };
+      }
+      if (String(order.syncStatus || '').toLowerCase() === 'needs_review') {
+        return { handled: false, needsReview: true, sent: 0 };
+      }
+
+      await store.ensureEnvelope(id);
+      state = await store.read(id);
+      order = state?.order;
+      const envelope = outbox.normalizeEnvelope(state?.queue);
+      const operation = envelope.operations[0] || null;
+      if (!operation) {
+        throw fail('The locally queued Delivery payment has no immutable collection operation.', 'POS_OUTBOX_DELIVERY_COLLECT_OPERATION_MISSING', 409);
+      }
+      if (operation.state === 'needs_review') return { handled: false, needsReview: true, sent: 0 };
+      if (operation.kind !== 'delivery_collect') {
+        return { handled: false, blocked: true, sent: 0 };
+      }
+
+      validateLocalOrder(order, operation);
+      let request = operation.request;
+      let requestFingerprint = operation.requestFingerprint;
+      if (!request) {
+        const prepared = buildRequest(operation);
+        const attached = await store.attachRequest(id, operation.operationId, prepared);
+        request = attached.operation?.request;
+        requestFingerprint = attached.operation?.requestFingerprint;
+      }
+      if (!isRecord(request) || !isRecord(request.body) ||
+          request.endpoint !== 'flame-chick-order-api' ||
+          String(request.method || '').toUpperCase() !== 'POST' ||
+          request.query !== null ||
+          request.body.action !== 'collect_payment' ||
+          String(request.body.order_id || '') !== String(operation.payload.orderId || '') ||
+          String(request.body.request_id || '') !== operation.operationId ||
+          !requestFingerprint ||
+          requestFingerprint !== outbox.stableStringify(request)) {
+        throw fail('The exact Delivery collection request was not durably prepared for retry.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
+      }
+
+      state = await store.read(id);
+      const latest = state?.order;
+      const latestEnvelope = outbox.normalizeEnvelope(state?.queue);
+      const latestOperation = outbox.selectNextOperation(latestEnvelope);
+      if (!isRecord(latest) || !latestOperation ||
+          latestOperation.operationId !== operation.operationId ||
+          !outbox.sameOperationPayload(latestOperation.request, request)) {
+        throw fail('The first Delivery collection operation changed after its request was prepared.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+      }
+      validateLocalOrder(latest, latestOperation);
+
+      const attemptedAt = now();
+      const attemptedAtIso = attemptedAt instanceof Date ? attemptedAt.toISOString() : new Date(attemptedAt).toISOString();
+      const updated = await store.updateOperation(id, operation.operationId, {
+        state: 'syncing',
+        attempts: (Number(operation.attempts) || 0) + 1,
+        nextAttemptAt: 0,
+        lastAttemptAt: attemptedAtIso,
+        lastError: ''
+      }, {
+        syncStatus: 'syncing',
+        syncAttempts: (Number(latest.syncAttempts) || 0) + 1,
+        lastSyncAttemptAt: attemptedAtIso,
+        lastSyncError: '',
+        nextSyncAt: 0
+      });
+      if (typeof onAttemptCounted === 'function') onAttemptCounted();
+      const dispatchable = outbox.selectNextOperation(updated.queue);
+      if (!dispatchable?.request || dispatchable.operationId !== operation.operationId) {
+        throw fail('The first Delivery collection operation was not dispatchable after request preparation.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
+      }
+
+      const response = await sendRequest(dispatchable.request);
+      if (!exactPaymentResponse(dispatchable.request, response)) {
+        throw fail('Production did not confirm this exact Delivered order and payment ledger entry. The same request remains queued; do not collect again.', 'POS_DELIVERY_PAYMENT_ACK_MISMATCH', 503);
+      }
+
+      const acknowledgement = {
+        operationId: operation.operationId,
+        sequence: operation.sequence,
+        localOrderId: operation.localOrderId,
+        syncOrderId: operation.syncOrderId
+      };
+      const committed = await store.acknowledgeOperation(id, acknowledgement, (latestOrder, acknowledged) => {
+        if (!isRecord(latestOrder) ||
+            acknowledged.kind !== 'delivery_collect' ||
+            acknowledged.operationId !== operation.operationId ||
+            !outbox.sameOperationPayload(acknowledged.request, dispatchable.request)) {
+          throw fail('The Delivery collection acknowledgement does not match the same frozen payment request.', 'POS_DELIVERY_PAYMENT_ACK_MISMATCH', 503);
+        }
+        validateLocalOrder(latestOrder, acknowledged);
+        const completedAt = now();
+        const completedIso = completedAt instanceof Date ? completedAt.toISOString() : new Date(completedAt).toISOString();
+        return {
+          ...latestOrder,
+          pendingPayment: null,
+          status: 'Completed',
+          paymentStatus: 'Paid',
+          paidAmount: Number(response.paid_amount) || 0,
+          balanceDue: 0,
+          serverStatus: 'completed',
+          serverPaymentStatus: 'paid',
+          serverPaidAmount: Number(response.paid_amount) || 0,
+          serverBalanceDue: 0,
+          paymentMethodSummary: response.payment_method_summary || response.payment_method,
+          syncStatus: 'synced',
+          syncAttempts: 0,
+          lastSyncError: '',
+          nextSyncAt: 0,
+          lastSyncAttemptAt: attemptedAtIso,
+          syncedAt: completedIso
+        };
+      });
+      return {
+        handled: true,
+        sent: 1,
+        response,
+        order: committed.order,
+        queue: committed.queue,
+        acknowledgedOperation: committed.acknowledgedOperation
+      };
+    }
+
+    return Object.freeze({ dispatch });
+  }
+
+  return Object.freeze({ createTakeawayCreateDispatcher, createDeliveryCreateDispatcher, createDeliveryCollectDispatcher, createDineInCreateDispatcher, createDineInAppendDispatcher, createDineInSettleDispatcher });
 });
