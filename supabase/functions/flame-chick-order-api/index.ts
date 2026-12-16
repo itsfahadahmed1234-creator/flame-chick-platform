@@ -179,8 +179,13 @@ async function lookupCommittedPosSyncReplay(
     historyQuery.set("action","eq.pos_dine_in_items_added");
     historyQuery.set("limit","2");
     const history=await readAsService("order_status_history?"+historyQuery.toString());
-    if(!history.ok||!Array.isArray(history.data)||
-       history.data.filter(isObject).length!==1){
+    const historyRows=history.ok&&Array.isArray(history.data)?history.data.filter(isObject):[];
+    const historyMetadata=historyRows.length===1&&isObject(historyRows[0].metadata)?historyRows[0].metadata:{};
+    if(historyRows.length!==1||
+       String(historyRows[0].request_id||"")!==amendmentRequestId||
+       String(historyMetadata.local_order_id||"")!==localOrderId||
+       Number(historyMetadata.local_revision)!==Number(revision)||
+       Number(historyMetadata.base_server_revision)!==Number(body.base_server_revision)){
       return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_APPEND_ACK_MISSING",message:"Production has the saved revision but could not verify its exact Dine-in append acknowledgement. The operation remains queued."}}};
     }
   }
@@ -1599,7 +1604,12 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       if(replay.found)return response(replay.body,200);
       return response(result.body,result.status);
     }
-    if (!isObject(result.data)) return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database did not return a verifiable POS order result."}},503);
+    if (!isObject(result.data)) {
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
+      return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database did not return a verifiable POS order result."}},503);
+    }
     if (result.data.ok === false) {
       const replay=await lookupCommittedPosSyncReplay(body,context);
       if(!replay.ok)return response(replay.body,replay.status);
@@ -1616,11 +1626,17 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
     if (result.data.ok !== true || !POS_ID_RE.test(String(result.data.order_id||"")) ||
         result.data.local_order_id !== prepared.payload.local_order_id ||
         !Number.isSafeInteger(result.data.local_revision)) {
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
       return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database response did not confirm the requested local order identity and revision."}},503);
     }
     const expectedAmendmentRequestId=prepared.payload.amendment_mode==="append"
       ?String(prepared.payload.amendment_request_id||""):null;
     if(expectedAmendmentRequestId && result.data.amendment_request_id!==expectedAmendmentRequestId){
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
       return response({ok:false,error:{code:"POS_DINE_IN_APPEND_ACK_MISMATCH",message:"Production did not confirm the exact Dine-in append request ID. The saved operation must be retained for retry or Manager review."}},503);
     }
     const expectedPayment=isObject(prepared.payload.payment)?prepared.payload.payment:null;
@@ -1630,6 +1646,9 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       String(result.data.payment_method||"").toLowerCase()!==String(expectedPayment.payment_method||"").toLowerCase() ||
       !POS_ID_RE.test(String(result.data.payment_id||""))
     )){
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
       return response({ok:false,error:{code:"POS_PAYMENT_ACK_MISMATCH",message:"Production did not confirm the exact payment request attached to this POS operation. Keep the saved order and payment intent; do not collect again."}},503);
     }
     return response({
