@@ -5,6 +5,19 @@
 **PR:** #61 (open, Draft, unmerged)  
 **December 15 tested implementation head:** `1f9e83e2f0cf62e56dd50ba5e75ea23a97dae616` (frozen request descriptors, transactional request persistence, acknowledgement gating, and native-browser IndexedDB CI).
 
+## December 16, 2026 — current operation mapping and route status
+
+**Validated source/test head:** 5c0b21b510f8436bdfe04fe7866ac952f337fa31 on Draft PR #61.
+
+- create_order: Takeaway → API pickup; Delivery → API delivery (no payment at create); initial Dine-in → API dine_in from initialDineInSyncSnapshot. All three use frozen V3 requests, stable syncOrderId, exact response/fulfillment/revision checks and atomic order + watermark acknowledgement.
+- Dine-in create with later local additions: after create ack, enqueue the next append revision in the same transaction; preserve append request UUID and exact base/target revision.
+- Dine-in append-plus-payment: only the final append carries the exact full-balance local payment intent and it must be echoed by the API.
+- dinein_settle: payment-only linked Dine-in close remains same-revision and uses the dedicated settlement endpoint when no append tail is present.
+- delivery_collect: not a local-order outbox operation. Rider Delivered precedes Cashier collection in Online Orders. Delivery create cannot contain a pre-delivery payment.
+- Scheduled cancellation/send-now, server-linked table transfer/cancellation and statusQueue remain separate command surfaces pending explicit command/acknowledgement contracts. They must not be inferred from a general create/append response.
+
+Scheduled-order and legacy paid-order recovery paths were also changed to preserve versioned queue rows using the transactional adapter. All four PR workflows passed on this head: 49719169934, 49719169987, 49719169997 and 49719170010. See the [December 16 fulfillment handoff](2026-12-16-pos-fulfillment-outbox-integration.md).
+
 ## December 15, 2026 — operation dispatch status after first runtime slices
 
 **Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`.
