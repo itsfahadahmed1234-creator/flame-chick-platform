@@ -585,7 +585,7 @@ test('Dine-in payment-only request must preserve the dedicated settlement route 
   }), { code: 'POS_OUTBOX_REQUEST_MISMATCH' });
 });
 
-test('Delivery collection and undefined status commands remain outside the local order dispatcher', () => {
+test('Delivery collection has an exact frozen route while undefined status commands remain blocked', () => {
   const delivery = legacyOrder({
     fulfillmentType: 'Delivery',
     serverOrderId: '94000000-0000-4000-8000-000000000008',
@@ -593,9 +593,47 @@ test('Delivery collection and undefined status commands remain outside the local
     pendingPayment: { requestId: PAYMENT_ID, amount: 699, method: 'cash' }
   });
   const envelope = Outbox.wrapLegacyQueueRow(delivery);
+  const operation = envelope.operations[0];
+  assert.equal(operation.kind, 'delivery_collect');
+  assert.equal(operation.operationId, PAYMENT_ID);
+  assert.equal(operation.baseRevision, null);
+  assert.equal(operation.targetRevision, null);
+  const frozen = Outbox.attachRequest(envelope, PAYMENT_ID, {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: {
+      action: 'collect_payment',
+      order_id: delivery.serverOrderId,
+      amount: 699,
+      payment_method: 'cash',
+      request_id: PAYMENT_ID
+    }
+  });
+  assert.equal(Outbox.selectNextOperation(frozen).request.body.request_id, PAYMENT_ID);
   assert.throws(() => Outbox.attachRequest(envelope, PAYMENT_ID, {
     endpoint: 'flame-chick-order-api', method: 'POST', query: null,
-    body: { action: 'collect_payment' }
-  }), { code: 'POS_OUTBOX_DELIVERY_COLLECTION_ROUTE_FORBIDDEN' });
+    body: {
+      action: 'collect_payment',
+      order_id: delivery.serverOrderId,
+      amount: 700,
+      payment_method: 'cash',
+      request_id: PAYMENT_ID
+    }
+  }), { code: 'POS_OUTBOX_REQUEST_MISMATCH' });
+
+  const status = Outbox.createOperation({
+    operationId: '95000000-0000-4000-8000-000000000008',
+    localOrderId: delivery.localOrderId,
+    syncOrderId: delivery.syncOrderId,
+    sequence: 2,
+    kind: 'status_command',
+    baseRevision: null,
+    targetRevision: null,
+    payload: { orderId: delivery.serverOrderId, status: 'cancelled' }
+  });
+  const withStatus = Outbox.appendOperation(frozen, status);
+  assert.throws(() => Outbox.attachRequest(withStatus, status.operationId, {
+    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+    body: { action: 'cancel', order_id: delivery.serverOrderId }
+  }), { code: 'POS_OUTBOX_OPERATION_ROUTE_UNDEFINED' });
 });
 
