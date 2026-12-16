@@ -259,6 +259,10 @@
       if (isDineIn && createRevision > localRevision) {
         throw fail('The original Dine-in create snapshot is newer than the current local order.', 'POS_OUTBOX_DINEIN_CREATE_REVISION_INVALID');
       }
+      if (isDelivery && payment) {
+        throw fail('A POS Delivery create must remain unpaid until Rider Delivered; collect its balance through the existing Online Orders workflow.',
+          'POS_OUTBOX_DELIVERY_CREATE_PAYMENT_FORBIDDEN');
+      }
       // A locally collected payment belongs on the initial create only when
       // that create snapshot still represents the entire current table. If
       // later items exist, payment is attached to the final append instead.
