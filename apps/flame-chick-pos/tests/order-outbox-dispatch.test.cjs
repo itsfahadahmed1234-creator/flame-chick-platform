@@ -747,10 +747,13 @@ function createDineInCreateHarness(initialOrder, options = {}) {
       serverPaymentStatus: String(server.payment_status || 'unpaid').toLowerCase(),
       serverPaidAmount: Number(server.paid_amount) || 0,
       serverBalanceDue: Number(server.balance_due) || 0,
-      status: String(server.status || '').toLowerCase() === 'completed' ? 'Completed' : 'Open',
-      paymentStatus: String(server.payment_status || 'unpaid').toLowerCase() === 'paid' ? 'Paid' : 'Unpaid',
-      paidAmount: Number(server.paid_amount) || 0,
-      balanceDue: Number(server.balance_due) || 0,
+      status: latest.localDineInClosedPendingSync === true
+        ? 'Completed' : (String(server.status || '').toLowerCase() === 'completed' ? 'Completed' : 'Open'),
+      paymentStatus: latest.localDineInClosedPendingSync === true
+        ? 'Paid' : (String(server.payment_status || 'unpaid').toLowerCase() === 'paid' ? 'Paid' : 'Unpaid'),
+      paidAmount: latest.localDineInClosedPendingSync === true
+        ? Number(latest.localDineInPaidAmount || latest.paidAmount) : (Number(server.paid_amount) || 0),
+      balanceDue: latest.localDineInClosedPendingSync === true ? 0 : (Number(server.balance_due) || 0),
       checkoutPending: false,
       syncAttempts: 0,
       lastSyncError: '',
@@ -800,13 +803,23 @@ test('initial Dine-in create sends the original revision, then turns later offli
         localRevision: 2,
         items: [...context.order.items, added],
         subtotal: 700,
-        total: 700
+        total: 700,
+        status: 'Completed',
+        paymentStatus: 'Paid',
+        paidAmount: 700,
+        balanceDue: 0,
+        localDineInPaidAmount: 700,
+        localDineInClosedPendingSync: true,
+        localDineInPaymentSyncState: 'pending',
+        pendingPayment: { requestId: PAYMENT_ID, amount: 700, method: 'cash' }
       };
     }
   });
   const result = await harness.dispatcher.dispatch(order.localOrderId);
   assert.equal(result.handled, true);
   assert.equal(harness.sends[0].body.local_revision, 1);
+  assert.equal(harness.sends[0].body.payment, undefined,
+    'the current offline payment must not be applied to the older create snapshot');
   assert.deepEqual(harness.sends[0].body.items, buildDineInPayload(order).items);
   assert.equal(harness.order.serverOrderId, DINEIN_SERVER_ID);
   assert.equal(harness.order.serverLocalRevision, 1);
