@@ -1665,6 +1665,7 @@ html,body{background:var(--bg);overflow:hidden}
 <script src="./order-outbox.js"></script>
 <script src="./order-outbox-store.js"></script>
 <script src="./order-outbox-dispatch.js"></script>
+<script src="./backup-restore.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0"></script>
 <script>
 'use strict';
@@ -2634,14 +2635,14 @@ function isActivePosQueueRow(row){
   }
   return !!row;
 }
-async function persistPosOrderAndQueue(order,queued=true){
+async function persistPosOrderAndQueue(order,queued=true,options={}){
   if(!db||!order?.localOrderId)throw new Error('The local POS database or order identity is unavailable.');
   if(posOrderOutboxStore){
     // The adapter decides legacy-vs-versioned queue handling after reading
     // both stores inside the same readwrite IndexedDB transaction. Any
     // existing versioned operation and acknowledgement watermark remain
     // protected across local status changes for every POS fulfillment type.
-    return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true});
+    return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:options?.preserveLegacy!==false});
   }
   return new Promise((resolve,reject)=>{
     let transaction;
@@ -4966,7 +4967,7 @@ async function openOrStartTable(tableId){
         showToast(t.name+' is no longer an editable unpaid check. Payment or Production status has already changed.');
         return;
       }
-      await put(STORES.orders,existing);
+      await persistPosOrderAndQueue(existing,true);
     }catch(error){
       console.warn('Exact Production Dine-in check verification failed before table edit.',error);
       if(window.FlameChickPosDineInOfflineQueue?.isTemporaryNetworkFailure(error)&&
@@ -5372,7 +5373,7 @@ async function saveLocalOrder(){
     order.deliveryLocality=isNotListedDelivery?deliveryLocality:'';
   }
   window.editingLocalOrderId=order.localOrderId;
-  await put(STORES.orders,order);
+  await persistPosOrderAndQueue(order,false,{preserveLegacy:false});
   if(type==='Delivery'){
     await updateSyncBox();
     renderCart();
@@ -5382,7 +5383,6 @@ async function saveLocalOrder(){
   }
   // Takeaway waits for cashier receipt confirmation; confirmation records any
   // selected payment in the same idempotent server command as the order.
-  await del(STORES.queue,order.localOrderId);
   renderCart();await updateSyncBox();
   openLocalReceipt(order,{editable:true});
   showToast('Takeaway draft saved locally — confirm the receipt to commit and sync it to Production');
@@ -6416,12 +6416,33 @@ async function editQueuedDineInOrder(localOrderId){
 
 
 async function exportBackup(){
-  const payload={format:'FLAME-CHICK-POS-backup-v1',exportedAt:new Date().toISOString(),menu:await all(STORES.menu),categories:await all(STORES.categories),orders:await all(STORES.orders),queue:await all(STORES.queue),statusQueue:await all(STORES.statusQueue),settings:await all(STORES.settings),deliveryAreas:await all(STORES.deliveryAreas),tables:await all(STORES.tables),catalog:await all(STORES.catalog)};
-  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download='FLAME-CHICK-POS-Backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);showToast('Backup downloaded');
+  try{
+    if(!db)throw new Error('The local POS database is not ready.');
+    const backupStore=window.FlameChickPosBackupRestoreStore.createBackupRestoreStore({db,stores:STORES,outbox:window.FlameChickPosOrderOutbox});
+    const payload=await backupStore.snapshot();
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    const a=document.createElement('a'),url=URL.createObjectURL(blob);
+    a.href=url;a.download='FLAME-CHICK-POS-Backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);showToast('Backup downloaded');
+  }catch(error){showToast('Backup failed: '+String(error?.message||'Could not read local POS data.'));}
 }
 function importBackup(){
   const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
-  input.onchange=async()=>{const f=input.files?.[0];if(!f)return;try{const data=JSON.parse(await f.text());if(data.format!=='FLAME-CHICK-POS-backup-v1')throw new Error('Invalid Flame Chick backup file');if(!confirm('Restore this backup? Existing local menu, orders and sync queue will be replaced.'))return;await clearStore(STORES.menu);await clearStore(STORES.categories);await clearStore(STORES.orders);await clearStore(STORES.queue);await clearStore(STORES.settings);await clearStore(STORES.deliveryAreas);await clearStore(STORES.statusQueue);await clearStore(STORES.catalog);for(const r of(data.catalog||[]))await put(STORES.catalog,r);for(const r of(data.menu||[]))await put(STORES.menu,r);for(const r of(data.categories||[]))await put(STORES.categories,r);for(const r of(data.orders||[]))await put(STORES.orders,r);for(const r of(data.queue||[]))await put(STORES.queue,r);for(const r of(data.statusQueue||[]))await put(STORES.statusQueue,r);for(const r of(data.settings||[]))await put(STORES.settings,r);for(const r of(data.deliveryAreas||[]))await put(STORES.deliveryAreas,r);await clearStore(STORES.tables);for(const r of(data.tables||[]))await put(STORES.tables,r);await loadTables();await loadLocal();render();updateSyncBox();showToast('Backup restored');}catch(e){showToast('Restore failed: '+e.message)}};input.click();
+  input.onchange=async()=>{
+    const file=input.files?.[0];if(!file)return;
+    let backupStore;
+    try{
+      if(!db)throw new Error('The local POS database is not ready.');
+      const data=JSON.parse(await file.text());
+      backupStore=window.FlameChickPosBackupRestoreStore.createBackupRestoreStore({db,stores:STORES,outbox:window.FlameChickPosOrderOutbox});
+      backupStore.validateBackup(data);
+      if(!confirm('Restore this backup? It will replace all local POS menu/catalog data, tables, orders, pending sync operations, payment intents and status updates on this browser. Keep a separate copy of any data created since this backup was made.'))return;
+      await backupStore.restore(data);
+    }catch(error){showToast('Restore failed · current local data was preserved: '+String(error?.message||'Invalid backup.'));return;}
+    try{await loadTables();await loadLocal();render();await updateSyncBox();showToast('Backup restored successfully');}
+    catch(error){showToast('Backup restored, but the POS screen could not refresh. Reload this POS page. '+String(error?.message||''));}
+  };
+  input.click();
 }
 
 
@@ -7310,7 +7331,7 @@ async function openRemoteDineInCheck(remote,table,existingLocalOrder=null){
     });
     order.serverSyncContentSignature=window.FlameChickPosSyncV3.syncPayloadContentSignature(payload);
   }catch(error){showToast(error?.message||'The current catalog cannot safely verify these saved table items.');return;}
-  await put(STORES.orders,order);
+  await persistPosOrderAndQueue(order,true);
   await openOrStartTable(table.id);
 }
 

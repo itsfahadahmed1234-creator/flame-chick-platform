@@ -6,7 +6,7 @@ const outputRoot = path.join(appRoot, 'dist');
 const PUBLIC_FILES = [
   'index.html','catalog-v3.js','catalog-v3-deal-view.js','catalog-v3-adapter.js',
   'sync-v3.js','payment-collection.js','sync-coordinator.js','dinein-offline-queue.js',
-  'order-outbox.js','order-outbox-store.js','order-outbox-dispatch.js',
+  'order-outbox.js','order-outbox-store.js','order-outbox-dispatch.js','backup-restore.js',
   'qz-printing.js','media-url.js','qz/digital-certificate.txt',
   'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg'
 ];

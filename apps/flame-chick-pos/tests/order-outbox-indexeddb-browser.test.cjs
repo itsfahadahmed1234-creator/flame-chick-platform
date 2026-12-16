@@ -126,8 +126,9 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     const storeSource = readFileSync(join(__dirname, '..', 'order-outbox-store.js'), 'utf8');
     const dispatchSource = readFileSync(join(__dirname, '..', 'order-outbox-dispatch.js'), 'utf8');
     const offlineQueueSource = readFileSync(join(__dirname, '..', 'dinein-offline-queue.js'), 'utf8');
+    const backupRestoreSource = readFileSync(join(__dirname, '..', 'backup-restore.js'), 'utf8');
     const loaded = await cdp.send('Runtime.evaluate', {
-      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\n' + offlineQueueSource + '\ntrue',
+      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\n' + offlineQueueSource + '\n' + backupRestoreSource + '\ntrue',
       returnByValue: true
     }, sessionId);
     assert.equal(loaded.result?.value, true, 'The production outbox modules must load in the real browser.');
@@ -804,6 +805,78 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           settledPersisted.order.serverLocalRevision === 6,
           'The native settlement dispatcher did not atomically preserve and advance the existing sequence watermark.');
 
+
+        const restoreDbName='flame-chick-pos-native-backup-restore-acceptance';
+        const restoreDefs=[
+          {field:'menu',name:'menu',keyPath:'ID'},{field:'categories',name:'categories',keyPath:'ID'},
+          {field:'orders',name:'orders',keyPath:'localOrderId'},{field:'queue',name:'queue',keyPath:'localOrderId'},
+          {field:'statusQueue',name:'statusQueue',keyPath:'key'},{field:'settings',name:'settings',keyPath:'key'},
+          {field:'deliveryAreas',name:'deliveryAreas',keyPath:'ID'},{field:'tables',name:'tables',keyPath:'id'},
+          {field:'catalog',name:'catalog',keyPath:'key'}
+        ];
+        const restoreNames=restoreDefs.map(item=>item.name);
+        const restoreDb=await new Promise((resolve,reject)=>{
+          const request=indexedDB.open(restoreDbName,1);
+          request.onupgradeneeded=()=>{for(const item of restoreDefs)request.result.createObjectStore(item.name,{keyPath:item.keyPath});};
+          request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error('Backup IndexedDB open failed.'));
+        });
+        const oldRows={menu:[{ID:'old-menu'}],categories:[{ID:'old-category'}],orders:[{localOrderId:'LOCAL-OLD'}],
+          queue:[{localOrderId:'LOCAL-OLD'}],statusQueue:[{key:'old-status'}],settings:[{key:'old-setting'}],
+          deliveryAreas:[{ID:'old-area'}],tables:[{id:'T-OLD'}],catalog:[{key:'old-catalog'}]};
+        const seedRestore=restoreDb.transaction(restoreNames,'readwrite');
+        for(const item of restoreDefs)for(const row of oldRows[item.field])seedRestore.objectStore(item.name).put(row);
+        await transactionDone(seedRestore);
+        const BackupRestore=globalThis.FlameChickPosBackupRestoreStore;check(!!BackupRestore,'Backup helper failed to load.');
+        const restoreOrder={orderSource:'POS',localOrderId:'LOCAL-BACKUP-NATIVE',syncOrderId:'a1000000-0000-4000-8000-000000000091',
+          fulfillmentType:'Takeaway',localRevision:1,status:'Pending',checkoutPending:false,syncStatus:'pending',
+          receiptConfirmedAt:'2026-12-15T09:00:00.000Z',items:[{productId:'p1',variantId:'v1',quantity:1}],total:100};
+        let restoreQueue=Outbox.wrapLegacyQueueRow(restoreOrder);
+        restoreQueue=Outbox.updateOperation(restoreQueue,restoreOrder.syncOrderId,{state:'needs_review'});
+        restoreQueue.syncStatus='needs_review';restoreQueue.lastSyncError='Preserve manager review';
+        const restorePayload={format:BackupRestore.FORMAT,exportedAt:'2026-12-16T09:00:00.000Z',
+          menu:[{ID:'new-menu'}],categories:[{ID:'new-category'}],orders:[restoreOrder],queue:[restoreQueue],
+          statusQueue:[{key:'new-status',orderId:'remote-1',status:'ready'}],settings:[{key:'new-setting',value:1}],
+          deliveryAreas:[{ID:'new-area'}],tables:[{id:'T-9'}],catalog:[{key:'snapshot',value:{schemaVersion:3}}]};
+        const backupStore=BackupRestore.createBackupRestoreStore({db:restoreDb,
+          stores:{settings:'settings',menu:'menu',categories:'categories',deliveryAreas:'deliveryAreas',
+            orders:'orders',queue:'queue',statusQueue:'statusQueue',tables:'tables',catalog:'catalog'},outbox:Outbox});
+        const fields=restoreDefs.map(item=>item.field);
+        const comparable=snapshot=>JSON.stringify(Object.fromEntries(fields.map(field=>[field,snapshot[field]])));
+        const beforeRestore=await backupStore.snapshot();
+        check(fields.every(field=>Array.isArray(beforeRestore[field])&&beforeRestore[field].length===1),'Snapshot missed a local store.');
+        let invalidRejected=false;
+        try{await backupStore.restore({...restorePayload,orders:[{orderSource:'POS'}]});}catch(_){invalidRejected=true;}
+        check(invalidRejected&&comparable(await backupStore.snapshot())===comparable(beforeRestore),'Invalid restore changed local data.');
+        const abortingDb={transaction(names,mode){
+          const transaction=restoreDb.transaction(names,mode);
+          return new Proxy(transaction,{get(target,property){
+            if(property==='objectStore')return name=>{
+              const objectStore=target.objectStore(name);
+              return {clear:()=>objectStore.clear(),getAll:()=>objectStore.getAll(),put:value=>{
+                const request=objectStore.put(value);
+                if(name==='orders'&&value.localOrderId===restoreOrder.localOrderId)request.addEventListener('success',()=>{try{target.abort();}catch(_){}},{once:true});
+                return request;
+              }};
+            };
+            const value=Reflect.get(target,property,target);return typeof value==='function'?value.bind(target):value;
+          },set(target,property,value){target[property]=value;return true;}});
+        }};
+        const abortStore=BackupRestore.createBackupRestoreStore({db:abortingDb,
+          stores:{settings:'settings',menu:'menu',categories:'categories',deliveryAreas:'deliveryAreas',
+            orders:'orders',queue:'queue',statusQueue:'statusQueue',tables:'tables',catalog:'catalog'},outbox:Outbox});
+        let aborted=false;try{await abortStore.restore(restorePayload);}catch(_){aborted=true;}
+        check(aborted&&comparable(await backupStore.snapshot())===comparable(beforeRestore),'Native IDB abort did not roll back the restore.');
+        await backupStore.restore(restorePayload);
+        const afterRestore=await backupStore.snapshot();
+        check(comparable(afterRestore)===comparable(restorePayload),'Restore did not replace all nine stores.');
+        check(afterRestore.queue[0].operations[0].state==='needs_review'&&
+          afterRestore.queue[0].lastAcknowledgedSequence===restoreQueue.lastAcknowledgedSequence,'Needs Review or watermark was changed.');
+        restoreDb.close();
+        await new Promise((resolve,reject)=>{
+          const deletion=indexedDB.deleteDatabase(restoreDbName);deletion.onsuccess=resolve;
+          deletion.onerror=()=>reject(deletion.error||new Error('Restore test DB cleanup failed.'));
+          deletion.onblocked=()=>reject(new Error('Restore test DB deletion blocked.'));
+        });
         db.close();
         await new Promise((resolve, reject) => {
           const deletion = indexedDB.deleteDatabase(dbName);
@@ -818,7 +891,11 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           dineInAppendAcknowledgementPersisted: true,
           dineInSettlementAcknowledgementPersisted: true,
           deliveryCreateAcknowledgementPersisted: true,
-          dineInCreateAppendHandoffPersisted: true
+          dineInCreateAppendHandoffPersisted: true,
+          backupSnapshotIncludesAllStores: true,
+          backupValidationPreventsEarlyWrites: true,
+          backupRestoreAbortRollsBackAllStores: true,
+          backupRestorePreservesReviewOutbox: true
         };
       })()`
     }, sessionId);
@@ -834,7 +911,11 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
       dineInAppendAcknowledgementPersisted: true,
       dineInSettlementAcknowledgementPersisted: true,
       deliveryCreateAcknowledgementPersisted: true,
-      dineInCreateAppendHandoffPersisted: true
+      dineInCreateAppendHandoffPersisted: true,
+      backupSnapshotIncludesAllStores: true,
+      backupValidationPreventsEarlyWrites: true,
+      backupRestoreAbortRollsBackAllStores: true,
+      backupRestorePreservesReviewOutbox: true
     });
   } finally {
     try { cdp?.close(); } catch (_) {}
