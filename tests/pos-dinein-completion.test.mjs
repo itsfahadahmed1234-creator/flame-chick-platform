@@ -508,7 +508,7 @@ test("recovered initial Dine-in payload comparison supports normal products and 
 test("initial Dine-in create response loss recovers only when the original snapshot exists and uses exact local UUID",()=>{
   const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
   assert.match(html,/async function fetchServerOrderByLocalId\(syncOrderId\)/);
-  assert.match(syncPass,/if\(isDineIn&&!order\.serverOrderId&&order\.initialDineInSyncSnapshot\)/);
+  assert.match(syncPass,/if\(isDineIn&&!order\.serverOrderId&&order\.initialDineInSyncSnapshot&&!versionedInitialDineInCreate\)/);
   assert.match(syncPass,/serverOrderMatchesSyncPayload\(baseline,baselinePayload,recovered\)/);
   assert.match(syncPass,/buildDineInAppendItemsFromRemote\(remoteItems,latest\.items\|\|\[\]\)/);
   assert.match(syncPass,/POS_DINE_IN_RECOVERY_CONFLICT/);
@@ -732,3 +732,27 @@ test("confirmed Takeaway and Delivery receipts missing an outbox row are recover
   assert.ok(predicate.includes("!order.serverOrderId"));
   assert.ok(receiptFinalizer.includes("receiptConfirmedAt"));
 });;;
+
+
+test("initial Dine-in create is frozen as an outbox operation and atomically exposes later append or settlement work",()=>{
+  const syncPass=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
+  const createDispatcher=sourceBetween(
+    orderOutboxDispatch,
+    "function createDineInCreateDispatcher(options) {",
+    "function createDineInAppendDispatcher(options) {"
+  );
+  const outbox=readFileSync("apps/flame-chick-pos/order-outbox.js","utf8");
+  const store=readFileSync("apps/flame-chick-pos/order-outbox-store.js","utf8");
+  assert.match(syncPass,/createDineInCreateDispatcher/);
+  assert.match(syncPass,/dineInCreateDispatcher\\.dispatch\\(order\\.localOrderId/);
+  assert.match(syncPass,/versionedInitialDineInCreate/);
+  assert.match(createDispatcher,/initialDineInSyncSnapshot/);
+  assert.match(createDispatcher,/store\\.attachRequest\\(id,operation\\.operationId,prepared\\)/);
+  assert.match(createDispatcher,/getInitialDineInCoreChanges\\(order,source\\)/);
+  assert.match(createDispatcher,/buildDineInAppendItems\\(source\\.items\\s*\\|\\|\\s*\\[\\],order\\.items\\s*\\|\\|\\s*\\[\\]\\)/);
+  assert.match(createDispatcher,/enqueueAppend\\(nextOrder/);
+  assert.match(outbox,/initialSnapshot = isDineIn && isRecord\\(row\\.initialDineInSyncSnapshot\\)/);
+  assert.match(outbox,/targetRevision: createRevision/);
+  assert.match(store,/reconcileDineInAppendOperations\\(nextEnvelope,nextOrder,outbox\\)/);
+  assert.match(store,/payload\\.payment = clone\\(pendingAppendPayment\\)/);
+});
