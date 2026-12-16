@@ -31,6 +31,14 @@ The current sources and validated response-correlation migration establish:
 
 **Runtime gate:** do not connect the storage adapter to the old dispatcher. The old dispatcher still consumes queue snapshots and deletes rows without updating the operation sequence watermark. In addition, the legacy-to-envelope converter retains an order projection rather than a frozen, replay-ready V3 request. Response correlation, immutable payload design, and adapter/dispatcher migration must be implemented and tested together before any versioned operation is dispatched.
 
+## December 16, 2026 — fulfillment create routes and shared outbox status
+
+The existing branch now has three create wrappers over the immutable POS create dispatcher: Dine-in initial create, Takeaway (API pickup), and Delivery (API delivery). Dine-in create is built from the saved initial snapshot; additions made before or during the first POST are exposed as append revisions only after exact create acknowledgement. Delivery create rejects premature payment; Rider Delivered and Cashier payment collection remain on the separate Online Orders path.
+
+Linked Dine-in append and same-revision payment-only settlement remain operation-specific. All create/append/settlement requests are durably attached before send, retried unchanged, and acknowledged with an atomic local order + sequence watermark update. Scheduled-order transitions and paid-order recovery now preserve existing versioned queue envelopes via the same persistence adapter.
+
+Validated source/test head 5c0b21b510f8436bdfe04fe7866ac952f337fa31 passed PR Promotion 49719169934 (including native Chromium IndexedDB), Offline History 49719169987, Arrival/Layout 49719169997 and disposable local-Supabase 49719170010. No hosted Production writes or deployment. See [December 16 fulfillment handoff](2026-12-16-pos-fulfillment-outbox-integration.md).
+
 ## December 15, 2026 — first operation-specific runtime slices are live in branch source
 
 **Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`. See the current [continuation handoff](2026-12-12-pos-offline-first-continuation.md), [transactional adapter handoff](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md), and [operation map](2026-12-14-pos-operation-acknowledgement-map.md).
