@@ -5685,6 +5685,26 @@ async function syncPendingUnifiedPosOrderPass(){
     buildOptions
   });
 
+  const dineInCreateDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    readOrder:localOrderId=>get(STORES.orders,localOrderId),
+    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
+    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
+    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
+    paymentIntentAcknowledged:window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged,
+    acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment,
+    getInitialDineInCoreChanges:offlineQueue.getInitialDineInCoreChanges,
+    buildDineInAppendItems,
+    enqueueAppend:offlineQueue.enqueueAppend,
+    applyServerState,
+    snapshot:catalogSnapshot,
+    branchId:flameChickStaffProfile.branch_id,
+    buildOptions,
+    createAppendRequestId:()=>crypto.randomUUID()
+  });
+
   const dineInAppendDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInAppendDispatcher({
     outbox:window.FlameChickPosOrderOutbox,
     store:posOrderOutboxStore,
@@ -5750,7 +5770,10 @@ async function syncPendingUnifiedPosOrderPass(){
       // Recover a first save whose server response was lost. This lookup is
       // used only when the initial immutable create snapshot proves that a POST
       // was already attempted; new offline drafts do not trigger extra reads.
-      if(isDineIn&&!order.serverOrderId&&order.initialDineInSyncSnapshot){
+      const queueAtStart=await get(STORES.queue,candidate.id);
+      const versionedInitialDineInCreate=!!(queueAtStart&&Number(queueAtStart.outboxSchemaVersion)>0&&
+        Array.isArray(queueAtStart.operations)&&queueAtStart.operations[0]?.kind==='create_order');
+      if(isDineIn&&!order.serverOrderId&&order.initialDineInSyncSnapshot&&!versionedInitialDineInCreate){
         const recovered=await fetchServerOrderByLocalId(order.syncOrderId);
         if(recovered){
           let latest=await get(STORES.orders,candidate.id)||order;
@@ -5860,6 +5883,16 @@ async function syncPendingUnifiedPosOrderPass(){
             }
           }
           order=latest;
+        }
+      }
+
+      if(isDineIn&&!order.serverOrderId){
+        const dispatched=await dineInCreateDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
+        if(dispatched.handled){sent++;continue;}
+        if(dispatched.needsReview){review++;continue;}
+        if(dispatched.notEligible){
+          const error=new Error('The unlinked Dine-in check is not eligible for the initial-create dispatcher. Its saved order and queue were preserved for Manager review.');
+          error.code='POS_OUTBOX_DINEIN_CREATE_NOT_ELIGIBLE';error.status=409;throw error;
         }
       }
 
