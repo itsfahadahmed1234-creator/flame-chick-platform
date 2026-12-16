@@ -228,11 +228,19 @@
       const address = String(identity.address || '').trim();
       if (address.length < 5 || address.length > 1000) throw fail('Enter a complete delivery address.', 'POS_DELIVERY_ADDRESS_INVALID');
       const areaChoice = String(identity.area || '').trim();
+      const configuredFeeSnapshot = identity.deliveryFeeWaived === true
+        ? identity.deliveryFeeBeforeWaiver
+        : identity.deliveryFee;
+      const deliveryFeeSnapshot = Number(configuredFeeSnapshot);
+      if (!Number.isFinite(deliveryFeeSnapshot) || deliveryFeeSnapshot < 0 ||
+          Math.round(deliveryFeeSnapshot * 100) !== deliveryFeeSnapshot * 100) {
+        throw fail('The saved Delivery fee snapshot is missing or invalid. Reopen the receipt and ask a Manager to review it before syncing.', 'POS_DELIVERY_FEE_SNAPSHOT_INVALID');
+      }
       const notListed = areaChoice.toLowerCase() === 'not listed' || areaChoice.toLowerCase() === 'not listed / other';
       if (notListed) {
         const locality = String(identity.deliveryLocality || identity.otherLocality || '').trim();
         if (!locality || locality.length > 120) throw fail('Enter the locality for a Not Listed delivery before saving it.', 'POS_DELIVERY_LOCALITY_REQUIRED');
-        delivery = { selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '', free_delivery: identity.deliveryFeeWaived === true };
+        delivery = { selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '', free_delivery: identity.deliveryFeeWaived === true, fee_snapshot: deliveryFeeSnapshot };
       } else {
         const areaId = String(identity.deliveryAreaId || identity.areaId || '').trim();
         if (!UUID_RE.test(areaId)) {
@@ -244,7 +252,8 @@
           other_locality: null,
           address,
           instructions: String(identity.deliveryInstructions || '').trim(),
-          free_delivery: identity.deliveryFeeWaived === true
+          free_delivery: identity.deliveryFeeWaived === true,
+          fee_snapshot: deliveryFeeSnapshot
         };
       }
     }
