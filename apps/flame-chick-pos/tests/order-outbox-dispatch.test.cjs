@@ -171,6 +171,7 @@ function createHarness(initialOrder, options = {}) {
     get order() { return JSON.parse(JSON.stringify(order)); },
     get envelope() { return envelope; },
     setEnvelope(value) { envelope = value; },
+    setOrder(value) { order = JSON.parse(JSON.stringify(value)); },
     get ackCalls() { return ackCalls; },
     get sendCalls() { return sendCalls; },
     get buildCalls() { return buildCalls; },
@@ -422,23 +423,16 @@ test('wrong payment acknowledgement never consumes the frozen Takeaway create', 
 });
 
 test('same-revision local content drift blocks send and preserves the original request', async () => {
-  const harness = createHarness(legacyTakeaway());
-  harness.store.readOrderForTest = true;
-  const originalEnsure = harness.store.ensureEnvelope;
-  harness.store.ensureEnvelope = async localOrderId => {
-    const result = await originalEnsure(localOrderId);
-    return result;
-  };
-  const originalRead = harness.dispatcher;
-  assert.ok(originalRead);
-  const other = createHarness(legacyTakeaway({ notes: 'changed after the frozen receipt' }));
+  const original = legacyTakeaway();
+  const other = createHarness(original);
   const prepared = Outbox.attachRequest(other.envelope, SYNC_ID, {
     endpoint: 'flame-chick-order-api',
     method: 'POST',
     query: null,
-    body: buildPayload(legacyTakeaway())
+    body: buildPayload(original)
   });
-  other.store.ensureEnvelope = async () => ({ order: other.order, queue: prepared });
+  other.setEnvelope(prepared);
+  other.setOrder({ ...original, notes: 'changed after the frozen receipt' });
   await assert.rejects(other.dispatcher.dispatch(LOCAL_ID), { code: 'POS_OUTBOX_LOCAL_CONTENT_DRIFT' });
   assert.equal(other.sendCalls.length, 0);
   assert.equal(other.ackCalls, 0);
