@@ -5430,12 +5430,30 @@ async function syncPendingUnifiedPosOrderPass(){
     acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment
   });
 
+  const deliveryCollectDispatcher=window.FlameChickPosOrderOutboxDispatch.createDeliveryCollectDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body)
+  });
+
   for(let index=0;index<candidates.length;index++){
     const candidate=candidates[index];
     let attemptCounted=false;
     let order=await get(STORES.orders,candidate.id)||candidate.order;
     if(order.syncStatus==='needs_review')continue;
     const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
+    const isDelivery=String(order.fulfillmentType||'').toLowerCase()==='delivery';
+    if(isDelivery&&order.serverOrderId&&order.pendingPayment){
+      // A cashier's post-Delivered collection is its own frozen financial
+      // operation. Dispatch it before catalog checks or any order-create path.
+      const collection=await deliveryCollectDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
+      if(collection.handled){sent++;continue;}
+      if(collection.needsReview){review++;continue;}
+      if(collection.notEligible||collection.blocked){
+        const error=new Error('The saved Delivery payment is waiting behind another POS operation or no longer matches the Delivered Production balance. Its original payment ID and local record are preserved for Manager review.');
+        error.code='POS_OUTBOX_DELIVERY_COLLECT_BLOCKED';error.status=409;throw error;
+      }
+    }
     if(isDineIn){
       const latestOrders=await all(STORES.orders);
       if(offlineQueue.hasEarlierLocalClosePending(order,latestOrders)){
