@@ -3,6 +3,16 @@
 **Status:** Updated December 15. The Takeaway create-only and server-linked Dine-in append outbox dispatchers are wired as separate operation-specific slices. Initial/unlinked Dine-in create, payment-only settlement and Delivery collection remain separate/legacy paths.  
 **Read this after the current continuation handoff when resuming this work.**
 
+## December 16, 2026 — current operation integration update
+
+The storage adapter is now used by all normal create routes as an operation store, not just a storage-only Takeaway/append foundation. Dedicated Dine-in initial-create, Takeaway create and Delivery create dispatchers now freeze requests before POST and atomically acknowledge the order projection plus sequence watermark. Dine-in append and payment-only settlement remain separate operation-specific dispatchers. The adapter's acknowledgement transaction also exposes the next Dine-in append or settlement when a create finishes while the table has newer local work.
+
+Delivery create uses the V3 Delivery payload and remains unpaid until Rider Delivered; Cashier collection stays in Online Orders. Scheduled order transitions and paid-order recovery use the same adapter helper to avoid replacing a versioned queue envelope with an order snapshot or splitting an order update and queue delete.
+
+**Validated source/test head:** 5c0b21b510f8436bdfe04fe7866ac952f337fa31. All four PR workflows passed: Promotion 49719169934 (native Chromium IndexedDB and non-deploying Worker validation), Offline History 49719169987, Arrival/Layout 49719169997 and local-Supabase 49719170010. The local workflow excluded log services, used a disposable stack and stopped it.
+
+Remaining separate audit: backup restore, scheduled cancellation/send-now semantics, server-linked table transfer/cancel, statusQueue and any remaining direct IndexedDB mutation. Do not assume these are generic outbox commands. See [December 16 fulfillment integration handoff](2026-12-16-pos-fulfillment-outbox-integration.md).
+
 ## December 15, 2026 — first Dine-in append runtime slice integrated
 
 **Current tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b`. PR #61 remains open, Draft and unmerged.
