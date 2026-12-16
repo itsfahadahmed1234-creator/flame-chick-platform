@@ -5372,13 +5372,20 @@ async function syncPendingUnifiedPosOrderPass(){
   if(!flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id){
     await updateSyncBox();if($('syncText'))$('syncText').textContent='Sign in to Flame Chick staff access to synchronize POS orders.';return;
   }
-  if(!catalogSnapshot||catalogSnapshot.schemaVersion!==3){
-    await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required. Local orders are preserved until the catalog is available.';return;
-  }
+  const catalogReady=!!(catalogSnapshot&&catalogSnapshot.schemaVersion===3);
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   if(!offlineQueue){await updateSyncBox();if($('syncText'))$('syncText').textContent='Dine-in offline queue module unavailable. All local orders are preserved.';return;}
   let sent=0,failed=0,review=0,blockedByEarlierTableClose=0;
   const [orders,queueRows]=await Promise.all([all(STORES.orders),all(STORES.queue)]);
+  const deliveryCollectionQueueIds=new Set(queueRows.filter(row=>
+    (Number(row?.outboxSchemaVersion)>0&&Array.isArray(row.operations)&&
+      row.operations.some(operation=>operation?.kind==='delivery_collect'))||
+    (String(row?.fulfillmentType||'').toLowerCase()==='delivery'&&
+      !!row?.serverOrderId&&!!row?.pendingPayment)
+  ).map(row=>String(row.localOrderId||'')).filter(Boolean));
+  if(!catalogReady&&!deliveryCollectionQueueIds.size){
+    await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required. Local orders are preserved until the catalog is available.';return;
+  }
   const byId=new Map();
   for(const row of orders)if(row?.localOrderId)byId.set(String(row.localOrderId),row);
   for(const row of queueRows)if(row?.localOrderId&&!byId.has(String(row.localOrderId)))byId.set(String(row.localOrderId),row);
@@ -5415,7 +5422,7 @@ async function syncPendingUnifiedPosOrderPass(){
   if(recoveredReceiptOutboxes>0){
     await updateSyncBox();
   }
-  const candidates=[];
+  let candidates=[];
   for(const [id,row] of byId){
     if(!queuedIds.has(id))continue;
     const retryAt=window.FlameChickPosSyncCoordinator.getPosOrderRetryAt(row,Date.now(),180000);
@@ -5423,6 +5430,12 @@ async function syncPendingUnifiedPosOrderPass(){
     candidates.push({id,order:row});
   }
   candidates.sort((a,b)=>String(a.order.createdAt||'').localeCompare(String(b.order.createdAt||'')));
+  if(!catalogReady){
+    candidates=candidates.filter(candidate=>deliveryCollectionQueueIds.has(String(candidate.id)));
+    if(!candidates.length){
+      await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required for order creation; saved Delivery payments remain queued.';return;
+    }
+  }
   if(!candidates.length){
     if($('syncText'))$('syncText').textContent=queueRows.some(x=>x.syncStatus==='needs_review')
       ?'Some saved orders need staff review before they can sync.'
