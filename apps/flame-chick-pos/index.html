@@ -5685,6 +5685,21 @@ async function syncPendingUnifiedPosOrderPass(){
     buildOptions
   });
 
+  const deliveryCreateDispatcher=window.FlameChickPosOrderOutboxDispatch.createDeliveryCreateDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    readOrder:localOrderId=>get(STORES.orders,localOrderId),
+    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
+    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
+    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
+    paymentIntentAcknowledged:window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged,
+    applyServerState,
+    snapshot:catalogSnapshot,
+    branchId:flameChickStaffProfile.branch_id,
+    buildOptions
+  });
+
   const dineInCreateDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
     outbox:window.FlameChickPosOrderOutbox,
     store:posOrderOutboxStore,
@@ -5765,6 +5780,16 @@ async function syncPendingUnifiedPosOrderPass(){
         if(dispatched.handled){sent++;continue;}
         if(dispatched.needsReview){review++;continue;}
         if(dispatched.notEligible){continue;}
+      }
+
+      if(!isDineIn&&String(order.fulfillmentType||'').trim().toLowerCase()==='delivery'&&!order.serverOrderId){
+        const dispatched=await deliveryCreateDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
+        if(dispatched.handled){sent++;continue;}
+        if(dispatched.needsReview){review++;continue;}
+        if(dispatched.notEligible){
+          const error=new Error('The local Delivery order is not eligible for the immutable create route. Its saved order and outbox were preserved for review.');
+          error.code='POS_OUTBOX_DELIVERY_CREATE_NOT_ELIGIBLE';error.status=409;throw error;
+        }
       }
 
       // Recover a first save whose server response was lost. This lookup is
