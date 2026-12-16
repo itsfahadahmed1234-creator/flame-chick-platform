@@ -2155,6 +2155,19 @@ function renderDeliveryDispatchAction(order){
   return `<span class="pill pending">${esc(dispatchStatusLabel(task.status))}</span>`;
 }
 let paymentCollectionState=null;
+async function findLocalPosDeliveryOrder(serverOrderId){
+  const key=String(serverOrderId||'').trim();
+  if(!key)return null;
+  const rows=await all(STORES.orders);
+  const matches=rows.filter(row=>
+    String(row?.orderSource||'').toUpperCase()==='POS'&&
+    String(row?.fulfillmentType||'').toLowerCase()==='delivery'&&
+    String(row?.serverOrderId||'')===key
+  );
+  if(matches.length>1)throw new Error('More than one local POS receipt is linked to this Delivery order. A Manager must review the duplicate local identity.');
+  return matches[0]||null;
+}
+
 async function openPaymentCollection(orderId){
   const role=String(flameChickStaffProfile?.role||'').toLowerCase();
   if(!['owner','admin','manager','cashier'].includes(role)){showToast('An authorized Cashier, Manager, Admin or Owner role is required to collect payment.');return;}
@@ -2164,13 +2177,40 @@ async function openPaymentCollection(orderId){
   if(!order||order.Status!=='Delivered'){showToast('Only a delivered order can be settled from this screen.');return;}
   const balance=Number(order.BalanceDue);
   if(!Number.isFinite(balance)||balance<=0){showToast('This order has no outstanding balance. Refresh the order board.');return;}
-  paymentCollectionState={orderId:key,requestId:crypto.randomUUID(),method:'cash',sent:false};
+  let local=null;
+  try{local=await findLocalPosDeliveryOrder(key);}
+  catch(error){showToast(error?.message||'The local Delivery identity could not be verified.');return;}
+  if(local?.syncStatus==='needs_review'){
+    showToast('This POS Delivery payment needs Manager review. The saved payment request has not been changed.');
+    return;
+  }
+  const pending=local?.pendingPayment||null;
+  const pendingMethod=String(pending?.method||pending?.payment_method||'').toLowerCase();
+  const pendingAmount=Number(pending?.amount);
+  const pendingRequestId=String(pending?.requestId||pending?.request_id||'');
+  if(pending&&(
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(pendingRequestId)||
+    pendingAmount!==balance||
+    !['cash','card','bank','wallet','other'].includes(pendingMethod)
+  )){
+    showToast('A Delivery payment request is already saved locally but no longer matches the current outstanding balance. Do not create another payment; ask a Manager to reconcile it.');
+    return;
+  }
+  paymentCollectionState={
+    orderId:key,
+    localOrderId:local?.localOrderId||'',
+    posLocal:Boolean(local),
+    requestId:pendingRequestId||crypto.randomUUID(),
+    method:pendingMethod||'cash',
+    amount:pending?pendingAmount:balance,
+    sent:Boolean(pending)
+  };
   $('paymentCollectionTitle').textContent='Collect Payment · '+(order.OrderNumber||'Flame Chick order');
   $('paymentCollectionSubtitle').textContent=(order.CustomerName||'Customer')+' · '+(order.Phone||'');
   $('paymentCollectionBalance').textContent='Collect full outstanding balance: Rs. '+money(balance);
-  $('paymentCollectionMethod').value='cash';
+  $('paymentCollectionMethod').value=paymentCollectionState.method;
   $('submitPaymentCollectionBtn').disabled=false;
-  $('submitPaymentCollectionBtn').textContent='Confirm method & collect payment';
+  $('submitPaymentCollectionBtn').textContent=pending?'Retry saved payment request':'Confirm method & collect payment';
   openModal('paymentCollectionModal');
   $('paymentCollectionMethod').focus();
 }
@@ -2182,11 +2222,97 @@ async function submitOrderPaymentCollection(){
   const amount=Number(order.BalanceDue);
   const method=String($('paymentCollectionMethod').value||'').toLowerCase();
   if(!['cash','card','bank'].includes(method)){showToast('Choose COD, Card or Online/bank transfer.');return;}
-  if(state.sent&&state.method!==method){showToast('This payment may already have reached the database. Retry the same method, or refresh and reopen the order.');return;}
-  if(!state.sent){state.method=method;state.sent=true;}
+  if(state.sent&&(state.method!==method||Number(state.amount)!==amount)){
+    showToast('This payment may already have reached Production. Retry the same saved amount and method; do not create a new payment request.');
+    return;
+  }
+  if(!state.sent){state.method=method;state.amount=amount;state.sent=true;}
   const button=$('submitPaymentCollectionBtn');
   button.disabled=true;button.textContent='Collecting payment…';
   try{
+    if(state.posLocal&&state.localOrderId){
+      const local=await get(STORES.orders,state.localOrderId);
+      if(!local||
+         String(local.serverOrderId||'')!==state.orderId||
+         String(local.syncOrderId||'')===''||
+         String(local.orderSource||'').toUpperCase()!=='POS'||
+         String(local.fulfillmentType||'').toLowerCase()!=='delivery'){
+        throw new Error('The local POS Delivery receipt no longer matches this Production order. No payment was submitted; Manager review is required.');
+      }
+      const existing=local.pendingPayment||null;
+      if(existing){
+        const existingRequest=String(existing.requestId||existing.request_id||'');
+        const existingMethod=String(existing.method||existing.payment_method||'').toLowerCase();
+        if(existingRequest!==state.requestId||
+           Number(existing.amount)!==amount||
+           existingMethod!==method){
+          throw new Error('A different Delivery payment request is already saved locally. Its original ID and amount were preserved; do not collect again.');
+        }
+      }
+      const savedPayment={
+        requestId:state.requestId,
+        amount,
+        method
+      };
+      const nextOrder={
+        ...local,
+        status:'Delivered',
+        serverStatus:'delivered',
+        serverPaymentStatus:String(order.PaymentStatus||local.serverPaymentStatus||'unpaid').toLowerCase(),
+        serverPaidAmount:Number(order.PaidAmount??local.serverPaidAmount)||0,
+        serverBalanceDue:amount,
+        balanceDue:amount,
+        paymentStatus:String(order.PaymentStatus||local.paymentStatus||'Unpaid'),
+        pendingPayment:savedPayment,
+        syncStatus:'pending',
+        lastSyncError:'',
+        nextSyncAt:0,
+        updatedAt:new Date().toISOString()
+      };
+      const operation=window.FlameChickPosOrderOutbox.createOperation({
+        operationId:state.requestId,
+        localOrderId:local.localOrderId,
+        syncOrderId:local.syncOrderId,
+        sequence:1,
+        kind:'delivery_collect',
+        baseRevision:null,
+        targetRevision:null,
+        payload:{
+          orderId:state.orderId,
+          localOrderId:local.localOrderId,
+          syncOrderId:local.syncOrderId,
+          payment:{request_id:state.requestId,amount,payment_method:method}
+        },
+        createdAt:nextOrder.updatedAt
+      });
+      // This single IndexedDB transaction writes both the pending payment
+      // intent and its sequenced outbox operation. A reload can resume the
+      // same UUID; a duplicate click cannot create a second collection command.
+      await posOrderOutboxStore.appendOperation(local.localOrderId,nextOrder,operation);
+      const result=await syncPending();
+      const latest=await get(STORES.orders,local.localOrderId)||nextOrder;
+      if(latest.pendingPayment==null&&
+         String(latest.serverStatus||'').toLowerCase()==='completed'&&
+         String(latest.serverPaymentStatus||'').toLowerCase()==='paid'&&
+         Number(latest.serverBalanceDue)===0){
+        closeModal('paymentCollectionModal');
+        paymentCollectionState=null;
+        await loadInitialOnlineInbox();
+        await refreshHistoryData();
+        showToast('Payment confirmed by Production. Order completed and moved to Order History.');
+        return;
+      }
+      const notice=latest.syncStatus==='needs_review'
+        ?'Payment remains saved locally and needs Manager review: '+String(latest.lastSyncError||'')
+        :'Payment request saved locally with its original ID. Production acknowledgement is pending; do not collect again.';
+      button.disabled=false;button.textContent='Retry same payment request';
+      showToast(latest.lastSyncError||notice);
+      return;
+    }
+
+    // Website-origin Delivery orders have no POS receipt/outbox row. Keep the
+    // existing Online Orders payment flow, which still uses the same exact
+    // idempotency and server acknowledgement contract.
     const paymentRequest=window.FlameChickPosPaymentCollection
       ? window.FlameChickPosPaymentCollection.createFullBalanceRequest({
           orderId:state.orderId,requestId:state.requestId,balance:amount,method
@@ -2213,7 +2339,7 @@ async function submitOrderPaymentCollection(){
     showToast('Payment collected. Order completed and moved to Order History.');
   }catch(error){
     showToast(error?.message||'Payment collection failed. Retry the same method safely.');
-    button.disabled=false;button.textContent='Retry collection';
+    button.disabled=false;button.textContent=state.posLocal?'Retry same payment request':'Retry collection';
   }
 }
 
