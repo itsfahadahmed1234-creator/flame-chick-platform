@@ -530,7 +530,13 @@
           nextOrder = { ...clone(context.order), ...clone(orderChanges || {}) };
         }
         assertOrderIdentity(nextOrder, localOrderId, outbox);
-        const nextQueue = mergeOrderMirror(nextEnvelope, nextOrder, localOrderId, outbox);
+        // A create acknowledgement can atomically establish the Production
+        // identity and expose append/payment work that accumulated locally
+        // while the original request was in flight. Reconcile those Dine-in
+        // operations before either store is committed, never in a later
+        // read/write transaction with a crash window.
+        const reconciledEnvelope = reconcileDineInAppendOperations(nextEnvelope, nextOrder, outbox);
+        const nextQueue = mergeOrderMirror(reconciledEnvelope, nextOrder, localOrderId, outbox);
         context.orderStore.put(nextOrder);
         // Deliberately retain an empty envelope; its acknowledgement watermark
         // is needed when a later local action appends the next operation.
