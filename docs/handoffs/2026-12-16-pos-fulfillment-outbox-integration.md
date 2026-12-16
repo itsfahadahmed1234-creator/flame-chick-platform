@@ -68,7 +68,7 @@ For each create, the exact HTTP request body is frozen in the outbox before netw
 
 ### Queue and recovery protection
 
-- Scheduled-order state transitions (auto-open, cancel, assign table and send now) now call `persistPosOrderAndQueue` rather than writing a raw order snapshot directly into the queue store. This preserves the operation envelope and acknowledgement watermark, but **does not** mean those state changes have their own server command; see the unresolved command semantics below.
+- The former POS scheduled Dine-in state transitions/list/timer were removed in the December 16 schedule-removal update above. Do not implement or restore scheduled Dine-in ordering. The separate product/deal availability scheduler remains supported.
 - The paid-order recovery path now uses the same persistence helper instead of writing the order and deleting its queue row in separate transactions.
 - The POS index and shared outbox modules were scanned for direct `orders`/`queue` writes. Remaining writes in the index are the pre-adapter fallback transaction (orders and queue changed atomically) and the dedicated `statusQueue` command writer. Queue/order projection writes otherwise use the transactional adapter.
 - The ordinary sync catch path updates the first versioned operation state through the transactional adapter; transient failures keep the same frozen request, and permanent failures remain Needs Review.
@@ -94,7 +94,7 @@ For each create, the exact HTTP request body is frozen in the outbox before netw
 - It also refuses a versioned/in-flight initial create, so a saved/frozen create request cannot keep an old table while the visible local order is silently rebased to another table.
 - The pre-Production initial Dine-in table rebase remains available when no server identity or pending versioned create operation exists.
 
-## Validation on tested source/test head `de50a87a0165a4d9e5ebb4a604b9fec54e474748`
+## Earlier validation baseline on source/test head `de50a87a0165a4d9e5ebb4a604b9fec54e474748`
 
 All four required PR workflows passed:
 
@@ -114,11 +114,11 @@ This is a meaningful reliability milestone, not permission to call the POS fully
 The following still need a deliberate audit or separately defined operation contract:
 
 1. Explicit local backup/restore is now atomic and covered by native IndexedDB tests. This does not validate a backup against Production data or authorize restoring over another terminal/browser's current data.
-2. Scheduled cancellation, assign-table, auto-open and send-now still need dedicated operation semantics. Their local projection persistence now preserves the outbox envelope, but a frozen initial create payload remains immutable; a changed local schedule/status/table must not be mistaken for a server update.
+2. The POS scheduled Dine-in workflow has been removed; no cancel/assign/auto-open/send-now work for that feature should be implemented. The distinct `status_command` outbox kind still has no approved route mapping. If normal POS status/cancel actions are later moved to the shared outbox, define their request IDs, permissions, idempotent server response and exact acknowledgement first.
 3. Server-linked Dine-in table transfer is now blocked locally until a dedicated Production transfer command exists. Pre-Production rebasing is also blocked once the initial create is versioned/in-flight.
-4. The legacy `statusQueue` compaction and exact-intent acknowledgement are now transactional, but this queue remains a separate command stream. Scheduled cancellation has not yet been wired end-to-end to a durable command and canonical acknowledgement.
+4. The legacy `statusQueue` compaction and exact-intent acknowledgement are transactional, but this queue remains a separate command stream. It is not evidence that a normal POS status/cancel command has been migrated to the shared order outbox.
 5. The current POS index and shared outbox modules have had a direct order/queue IndexedDB write inventory; any newly discovered/manual recovery path must still use the transactional adapter. Do not bypass it with raw writes or deletes.
-6. Phase 4 historical catalog-publication and Delivery-area configuration validation remains separate and unstarted. Never trust a client-provided total or fee.
+6. Phase 4 catalog/Delivery-area acceptance remains incomplete. Server-side V3 pricing and active-area/fee validation are authoritative; SQL also checks the current delivery fee under lock. However, the original fee on an offline local Delivery draft is not yet compared to the fee when it later syncs. A config change may update the canonical server total after an offline receipt was printed. Design any snapshot guard to preserve exact idempotent replay for an order already accepted by Production; a naive pre-RPC stale-fee check is unsafe.
 7. Keep the full cross-fulfillment acceptance matrix: offline save, refresh/reopen, network interruption after server acceptance, exact idempotent replay, reload, retry, server history match, payment state, no duplicate orders/payments, and catalog/Delivery configuration changes between save and sync.
 
 ## Business rules that must remain unchanged
@@ -133,10 +133,10 @@ The following still need a deliberate audit or separately defined operation cont
 ## Immediate next work
 
 1. Continue from PR #61 and this branch only; re-read the actual head before changing files.
-2. Define and test scheduled cancellation as a status command with stable request identity, role/branch enforcement, offline behavior, and canonical status reconciliation. The API/SQL cancellation route already exists, but the POS scheduled-order flow does not use it end-to-end.
-3. Define server-backed schedule update/send-now and table-assignment/transfer operations. Do not reuse the create/append request, overwrite a frozen descriptor, or silently mutate only the local projection.
-4. Continue Phase 4 catalog-publication and Delivery-area configuration snapshot/trust validation, then run cross-fulfillment offline/replay tests.
-5. Re-run all four PR workflows on the final source/test head before asking for review deployment or merge approval.
+2. Continue Phase 4 with a Delivery-area fee/name/configuration snapshot and exact-retry design. The check must distinguish an unaccepted stale draft from an already accepted order whose original acknowledgement was lost; do not block the latter before idempotent recovery.
+3. Keep `status_command` separate from create/append/settlement. Add normal POS status/cancel commands only after defining durable request identity, server permissions, offline retry and exact acknowledgement.
+4. Keep Production-linked Dine-in table transfer blocked until a dedicated server transfer contract exists.
+5. Re-run the four required PR workflows on the final source/test head before asking for review deployment or merge approval.
 
 ## Absolute constraints
 
