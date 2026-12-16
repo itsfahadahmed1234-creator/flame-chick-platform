@@ -1303,3 +1303,70 @@ test('asynchronous acknowledgement updater aborts without changing the order or 
   assert.equal(db.get('queue', order.localOrderId).operations[0].operationId, APPEND_1);
 });
 
+
+
+test('Delivery collection enqueue is atomic and idempotent for the same payment request ID', async () => {
+  const requestId='a5000000-0000-4000-8000-000000000001';
+  const serverOrderId='a6000000-0000-4000-8000-000000000001';
+  const order=baseOrder({
+    fulfillmentType:'Delivery',
+    serverOrderId,
+    serverLocalOrderId:SYNC_ID,
+    status:'Pending',
+    syncStatus:'synced',
+    serverStatus:'new',
+    serverPaymentStatus:'unpaid',
+    serverBalanceDue:50
+  });
+  const db=new FakeDatabase({
+    orders:{[order.localOrderId]:order},
+    queue:{[order.localOrderId]:order}
+  });
+  const store=createStore(db);
+  const saved={
+    ...order,
+    status:'Delivered',
+    serverStatus:'delivered',
+    serverBalanceDue:50,
+    pendingPayment:{requestId,amount:50,method:'bank'},
+    syncStatus:'pending'
+  };
+  const operation={
+    operationId:requestId,
+    kind:'delivery_collect',
+    baseRevision:null,
+    targetRevision:null,
+    payload:{
+      orderId:serverOrderId,
+      localOrderId:order.localOrderId,
+      syncOrderId:SYNC_ID,
+      localRevision:null,
+      payment:{request_id:requestId,amount:50,payment_method:'bank'}
+    },
+    createdAt:'2026-12-16T10:00:00.000Z'
+  };
+  const first=await store.appendOperation(order.localOrderId,saved,operation);
+  assert.equal(first.queue.operations.length,1);
+  assert.equal(first.queue.operations[0].kind,'delivery_collect');
+  assert.equal(first.queue.operations[0].operationId,requestId);
+  assert.equal(db.get('orders',order.localOrderId).pendingPayment.requestId,requestId);
+  assert.equal(db.get('queue',order.localOrderId).operations.length,1);
+
+  const second=await store.appendOperation(order.localOrderId,saved,operation);
+  assert.equal(second.queue.operations.length,1,'retrying the same UI submission must not append a duplicate payment operation');
+  assert.equal(second.queue.operations[0].operationId,requestId);
+  assert.equal(db.get('queue',order.localOrderId).operations.length,1);
+
+  const changed={
+    ...operation,
+    payload:{
+      ...operation.payload,
+      payment:{request_id:requestId,amount:75,payment_method:'bank'}
+    }
+  };
+  await assert.rejects(store.appendOperation(order.localOrderId,{...saved,serverBalanceDue:75,pendingPayment:{requestId,amount:75,method:'bank'}},changed),{
+    code:'POS_OUTBOX_OPERATION_PAYLOAD_CONFLICT'
+  });
+  assert.equal(db.get('orders',order.localOrderId).pendingPayment.amount,50);
+  assert.equal(db.get('queue',order.localOrderId).operations[0].payload.payment.amount,50);
+});
