@@ -13,6 +13,15 @@
 
 
 
+
+## December 16, 2026 — review preview refreshed
+
+- Updated the existing POS review alias to Worker version **63** (`0b9f9338-6080-4a11-b8a9-424d25623c81`). Preview URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Upload workflow: [run 49778252551](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49778252551), source commit `d0ad1cb4cbb9eb5312c3f9a1e42240df7740d716`. It completed the full POS regression suite, allowlisted asset build and Wrangler dry-run before uploading 6 changed assets as a version-only review candidate.
+- Cloudflare version metadata confirms alias `dinein-review` points to version 63. The live Production deployment remains on its existing version at 100%; no Worker deployment or traffic percentage was changed.
+- **Important backend boundary:** this review version uses the existing live Production Supabase resources. Use it for visual/read-only inspection only. Do not submit test orders, payments, table saves, cancellations or other writes from the preview.
+- The one-time push trigger used to run this upload has been reverted. The review workflow is back to its manual approval input; routine pushes do not upload a review version.
+
 ## December 16 update — replay-safe sync and POS Delivery collection
 
 Validated source/test head: 807005951be7380b06b68df586af88790d61afbb. PR #61 remains open, Draft and unmerged.
@@ -42,7 +51,7 @@ Additional focused regressions cover exact Delivery payment acknowledgement, los
 - status_command remains unmapped. Do not connect generic status/cancel actions until stable command IDs, permissions, durable retries and exact server acknowledgement are specified.
 - Production-linked Dine-in table transfer stays blocked until a dedicated server transfer command exists.
 - Staff offline access remains deferred.
-- No hosted Production order/payment/table write, hosted migration, deployment, Worker upload/promotion, merge or review upload occurred. Supabase Logs / Logs Explorer / Log Query / Log Ingestion were not accessed.
+- No hosted Production order/payment/table write, hosted migration, live deployment, traffic promotion or merge occurred. The version-only review upload above is the sole Worker upload; the existing 100% Production deployment was not changed. Supabase Logs / Logs Explorer / Log Query / Log Ingestion were not accessed.
 
 
 ## December 16 update — scheduled Dine-in removed; current PR validation
