@@ -763,36 +763,46 @@ test("Dine-in order scheduling is removed while normal immediate checks remain t
 
   const saveStart = html.indexOf("async function saveLocalOrder(){");
   const dineStart = html.indexOf("if(type==='Dine-in'){", saveStart);
-  const dineEnd = html.indexOf("\\n  const existingEditId", dineStart);
+  const dineEnd = html.indexOf("\n  const existingEditId", dineStart);
   assert.ok(saveStart >= 0 && dineStart > saveStart && dineEnd > dineStart);
   const dineInSave = html.slice(dineStart, dineEnd);
-  assert.match(dineInSave, /if\\(!table\\)/);
-  assert.match(dineInSave, /order\\.status='Open'/);
+  assert.match(dineInSave, /if\(!table\)/);
+  assert.match(dineInSave, /order\.status='Open'/);
   assert.match(dineInSave, /status:'Open'/);
-  assert.doesNotMatch(dineInSave, /isPreorder|Scheduled|arrivalTime\\s*=|prepareAt\\s*=|kitchenTiming\\s*=/);
+  assert.doesNotMatch(dineInSave, /isPreorder|Scheduled|arrivalTime\s*=|prepareAt\s*=|kitchenTiming\s*=/);
 
   const tableLookup = sourceBetween(html, "async function getOpenDineCheckForTable_", "async function renderTablesModal");
   assert.match(tableLookup, /scheduled/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.doesNotMatch(tables, /renderScheduledOrders/);
-  assert.match(html, /bindPosSettingsControls\\(\\);/);
+  assert.match(html, /bindPosSettingsControls\(\);/);
 
   // Preserve the unrelated published-product/deal availability schedule (including Flame Hour).
   assert.match(html, /posDealScheduleOverrideAvailable/);
-  assert.match(syncV3, /const kitchenTiming = fulfillment_type === 'dine_in' \\? 'now' : null/);
-  assert.match(syncV3, /payload\\.kitchen_timing = kitchenTiming/);
+  assert.match(syncV3, /const kitchenTiming = fulfillment_type === 'dine_in' \? 'now' : null/);
+  assert.match(syncV3, /payload\.kitchen_timing = kitchenTiming/);
   assert.doesNotMatch(syncV3, /scheduled_for|prepare_at/);
 });
 
 test("retired Scheduled Dine-in snapshots are guarded before an outbox create can send", () => {
+  const syncPass = sourceBetween(html, "async function syncPendingUnifiedPosOrderPass()", "async function syncPendingUnifiedPosOrders()");
+  const scheduledGuard = syncPass.indexOf("POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED");
+  const dispatchPositions = [
+    "takeawayCreateDispatcher.dispatch", "deliveryCreateDispatcher.dispatch",
+    "dineInCreateDispatcher.dispatch", "dineInAppendDispatcher.dispatch",
+    "dineInSettleDispatcher.dispatch"
+  ].map(name => syncPass.indexOf(name)).filter(position => position >= 0);
+  assert.ok(scheduledGuard >= 0 && dispatchPositions.every(position => position > scheduledGuard),
+    "legacy Scheduled Dine-in rows must be blocked before any fulfillment dispatcher");
+
   const createDispatcher = sourceBetween(
     orderOutboxDispatch,
     "function createDineInCreateDispatcher(options) {",
     "function createDineInAppendDispatcher(options) {"
   );
   assert.match(createDispatcher, /POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED/);
-  assert.match(createDispatcher, /order\\?\\.status/);
-  assert.match(createDispatcher, /source\\?\\.status/);
+  assert.match(createDispatcher, /order\?\.status/);
+  assert.match(createDispatcher, /source\?\.status/);
 });
 
 test("paid-order recovery still persists through the shared outbox transaction", () => {

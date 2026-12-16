@@ -5455,6 +5455,10 @@ async function syncPendingUnifiedPosOrderPass(){
       await persistPosOrderAndQueue(order,true);
     }
     try{
+      if(isDineIn&&String(order.status||'').trim().toLowerCase()==='scheduled'){
+        const error=new Error('Scheduled Dine-in orders are no longer supported by this POS. The saved local check and its outbox operation are preserved for Manager review.');
+        error.code='POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED';error.status=409;throw error;
+      }
       if(String(order.catalogPublicationId||'')!==String(catalogSnapshot.publicationId)||
          Number(order.catalogVersion)!==Number(catalogSnapshot.publicationNumber)){
         const error=new Error('This order was saved against a different catalog publication. Refresh and review the items before syncing.');
