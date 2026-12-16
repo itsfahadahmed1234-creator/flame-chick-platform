@@ -85,21 +85,26 @@ BEGIN
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_UPDATE_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
-  v_old:=$old$    INSERT INTO public.orders(restaurant_id,branch_id,order_number,local_order_id,idempotency_key,request_hash,source,fulfillment_type,status,$old$;
-  v_new:=$new$    INSERT INTO public.orders(restaurant_id,branch_id,order_number,local_order_id,idempotency_key,request_hash,pos_client_request_hash,source,fulfillment_type,status,$new$;
-  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  SELECT pg_catalog.count(*) INTO v_count
+  FROM pg_catalog.regexp_matches(v_definition,'request_hash,[[:space:]]*source','g');
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_INSERT_COLUMNS_PATCH_MISMATCH'; END IF;
-  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+  v_definition:=pg_catalog.regexp_replace(
+    v_definition,'request_hash,[[:space:]]*source',
+    'request_hash,pos_client_request_hash,source'
+  );
 
-  v_old:=$old$    VALUES(v_restaurant_id,v_branch_id,v_order_number,v_local_order_id,v_idempotency_key,v_request_hash,'pos',v_fulfillment,'new',$old$;
-  v_new:=$new$    VALUES(v_restaurant_id,v_branch_id,v_order_number,v_local_order_id,v_idempotency_key,v_request_hash,v_client_request_hash,'pos',v_fulfillment,'new',$new$;
-  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  SELECT pg_catalog.count(*) INTO v_count
+  FROM pg_catalog.regexp_matches(v_definition,'v_request_hash,[[:space:]]*''pos''','g');
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_INSERT_VALUES_PATCH_MISMATCH'; END IF;
-  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+  v_definition:=pg_catalog.regexp_replace(
+    v_definition,'v_request_hash,[[:space:]]*''pos''',
+    'v_request_hash,v_client_request_hash,''pos'''
+  );
 
   IF pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
      OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'','''')')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
+     OR pg_catalog.strpos(v_definition,'request_hash,pos_client_request_hash,source')=0
      OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,''pos''')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_PATCH_INCOMPLETE';
   END IF;
