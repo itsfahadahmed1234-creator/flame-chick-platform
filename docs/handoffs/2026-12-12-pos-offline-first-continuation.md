@@ -1,26 +1,49 @@
 # Flame Chick POS — current continuation handoff
 **Last updated:** December 16, 2026  
-**Read this document first when starting a new chat on the POS offline-first reliability work.**  
+**Read the latest December 16 implementation handoff first; this document is the continuity overview and earlier plan context.**  
+**Latest implementation handoff:** [December 16 fulfillment outbox integration and schedule removal](2026-12-16-pos-fulfillment-outbox-integration.md)  
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)  
 **Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)  
 **Latest transactional outbox handoff:** [Transactional IndexedDB outbox adapter](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)  
 **Latest operation map:** [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md)
 
-## December 16, 2026 — latest continuation checkpoint
+## December 16, 2026 — latest continuation checkpoint (supersedes older resume points)
 
-**Validated source/test head:** 5c0b21b510f8436bdfe04fe7866ac952f337fa31. PR #61 remains open, Draft and unmerged on the existing POS branch.
+**Latest tested code/test head:** `1dbe8d92995c37410ce379d9cc1f69201965cca7`.  
+**Current PR #61:** open, Draft, unmerged; branch `fix/pos-dinein-table-amendments-2026-12-09`; base `release/pos-rider-delivery-optimization-2026-11-28`.  
+**Current documentation branch head:** see the live PR; later commits updated handoffs only.
 
-The December 16 implementation adds dedicated immutable create dispatch for Dine-in, Takeaway and Delivery; Dine-in create hands later additions/payment into append or same-revision settlement operations in the acknowledgement transaction. The existing Takeaway dispatcher is now shared internally with a separate Delivery wrapper, while preserving local Takeaway → API pickup and Delivery → API delivery mappings. Delivery create remains unpaid until Rider Delivered and Cashier collection remains in Online Orders. Scheduled-order transitions and legacy paid-order recovery now persist through the shared adapter so raw snapshots do not overwrite versioned queue envelopes.
+### Current implementation status
 
-**Four PR checks passed on the validated source/test head:**
-- Promotion 49719169934 — success (full POS regression, native Chromium IndexedDB, asset build, non-deploying Worker bundle validation).
-- Offline History 49719169987 — success.
-- Arrival/Layout 49719169997 — success.
-- Disposable local-Supabase 49719170010 — success (local migration history, POS revision/payment/replay/table-release checks; no log services).
+- The existing Flame Chick POS project and PR #61 continue in place; no rebuild or new application/branch.
+- Dine-in initial create, append-only additions and same-revision payment-only settlement use the existing operation-specific outbox and transactional IndexedDB adapter. Takeaway create uses API fulfilment `pickup`; Delivery create uses `delivery`, remains unpaid, and Rider Delivered/Cashier collection stays on the Online Orders path.
+- The user directed that POS scheduled ordering not be used. There was no separate `schedule-order` Edge Function/route; it was an embedded scheduled Dine-in/preorder feature. Its order-entry controls, Tables scheduled list/actions, prep-time settings, auto-open timer and helpers have been removed. New Dine-in saves require a table, save as `Open`, and use immediate `kitchen_timing='now'`. Product/deal availability scheduling (including Flame Hour) remains.
+- Legacy locally stored Scheduled Dine-in checks are not deleted or silently converted. A pre-dispatch guard stops them before all fulfillment dispatchers, including if they already have a Production order ID, preserving the local order and outbox row for Manager review. API parsing of old schedule fields remains for backward compatibility with an already-running older POS build; the new POS does not send those fields.
 
-Read [December 16 fulfillment outbox integration](2026-12-16-pos-fulfillment-outbox-integration.md) for file-level detail and the exact next audit. The older December 15 section below is historical, not the current resume point.
+### Latest validation on code/test head `1dbe8d9`
 
-No hosted Production order/payment/table writes, hosted DB changes, migration, merge, deployment or live traffic change. Staff offline access remains deferred. NEVER access Supabase Logs, Logs Explorer, Log Query or Log Ingestion.
+All four required PR workflows passed:
+- POS Session and Dine-in Production Promotion Checks: run `49740970922` — success; full regression, native Chromium IndexedDB, allowlisted POS asset build and Worker bundle validation without deployment.
+- POS Offline History Reconciliation Regression: run `49740970505` — success.
+- POS Arrival Chime and Compact Inbox Status: run `49740970477` — success.
+- QA POS Dine-in Revision and Payment Recovery on Local Supabase: run `49740970672` — success; disposable local stack, explicitly without log services, stopped after the revision/payment/replay/table-release regression.
+- Additional push promotion: run `49740964766` — success.
+
+Current branch head advanced afterward with documentation-only commits. Re-read PR #61 for the exact head before every change. No hosted Production order/payment/table writes, hosted Supabase changes, merge, deployment, Worker upload or review upload occurred.
+
+### Remaining tasks — do not restore scheduled ordering
+
+1. Phase 4 catalog-publication and Delivery-area configuration acceptance. The server recalculates product/deal prices and current delivery fees; the SQL transaction also rechecks the fee under lock. What remains is comparing the cashier's original offline Delivery-fee snapshot at later sync. Any check must preserve exact idempotent replay when the order was already accepted and the acknowledgement was lost; do not add a naive pre-RPC stale-fee rejection.
+2. The shared outbox has a `status_command` kind but no approved route mapping. Keep normal order status/cancel command integration separate from immutable create/append requests; define stable request identity, branch/role permissions and exact canonical acknowledgement before wiring it.
+3. Production-linked Dine-in table transfer remains blocked locally until a dedicated server transfer command exists.
+4. Complete local/manual cross-fulfillment acceptance: offline save, reload/reopen, reconnect, lost response after server acceptance, exact replay, retries, no duplicate orders/payments, correct server history/status/fees and catalog/config changes between save and sync. Do not test through live Production without explicit approval.
+5. Staff offline access remains deferred.
+
+### Safety boundaries
+
+- NEVER access Supabase Logs, Logs Explorer, Log Query or Log Ingestion (zero usage).
+- No hosted Production order/payment/table writes, hosted migrations or other hosted DB changes; no merge, deployment, review upload, Worker promotion or live traffic changes without separate explicit approval.
+- Continue only on the existing POS branch/PR #61. No Website/Admin/Rider/main/release edits, no Vercel, paid upgrade, staging Supabase, rebuild, or multi-device conflict architecture.
 
 ## December 15, 2026 — current implementation and exact resume point
 
