@@ -770,10 +770,10 @@ test("scheduled Dine-in transitions and paid-order recovery preserve the shared 
   assert.ok(assign.includes("persistPosOrderAndQueue(order,true)"));
   assert.ok(sendNow.includes("persistPosOrderAndQueue(order,true)"));
   assert.ok(paidRecovery.includes("persistPosOrderAndQueue(latest,false)"));
-  assert.doesNotMatch(scheduled,/put\\(STORES\\.queue/);
-  assert.doesNotMatch(cancel,/put\\(STORES\\.queue/);
-  assert.doesNotMatch(assign,/put\\(STORES\\.queue/);
-  assert.doesNotMatch(sendNow,/put\\(STORES\\.queue/);
-  assert.doesNotMatch(paidRecovery,/del\\(STORES\\.queue/);
+  assert.equal(scheduled.includes('put(STORES.queue'),false);
+  assert.equal(cancel.includes('put(STORES.queue'),false);
+  assert.equal(assign.includes('put(STORES.queue'),false);
+  assert.equal(sendNow.includes('put(STORES.queue'),false);
+  assert.equal(paidRecovery.includes('del(STORES.queue'),false);
   assert.ok(persistence.includes("posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true})"));
 });
