@@ -311,6 +311,82 @@ test('initial Dine-in create acknowledgement atomically advances the watermark a
   });
 });
 
+
+test('payment taken after the frozen initial Dine-in create becomes a same-revision settlement in the acknowledgement transaction', async () => {
+  const baseline = baseOrder({
+    fulfillmentType: 'Dine-in',
+    status: 'Open',
+    tableId: 'table-4',
+    tableNumber: 'Table 4',
+    localRevision: 1
+  });
+  const db = new FakeDatabase({
+    orders: { [baseline.localOrderId]: baseline },
+    queue: { [baseline.localOrderId]: baseline }
+  });
+  const store = createStore(db);
+  await store.ensureEnvelope(baseline.localOrderId);
+  const prepared = await store.attachRequest(baseline.localOrderId, SYNC_ID, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 1,
+      publication_id: 'publication-47',
+      version_id: 'version-47',
+      fulfillment_type: 'dine_in',
+      customer: { name: 'POS customer', phone: null },
+      notes: '',
+      table_reference: 'table-4',
+      table_label: 'Table 4',
+      items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+    }
+  });
+  assert.equal(prepared.operation.request.body.payment, undefined);
+  const paidLocally = {
+    ...baseline,
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    paidAmount: 599,
+    balanceDue: 0,
+    localDineInPaidAmount: 599,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    pendingPayment: { requestId: SETTLE_ID, amount: 599, method: 'cash' }
+  };
+  await store.persistOrderAndQueue(paidLocally, true);
+  const committed = await store.acknowledgeOperation(baseline.localOrderId, {
+    operationId: SYNC_ID,
+    sequence: 1,
+    localOrderId: baseline.localOrderId,
+    syncOrderId: SYNC_ID,
+    localRevision: 1
+  }, (current, acknowledged) => {
+    assert.equal(acknowledged.kind, 'create_order');
+    return {
+      ...current,
+      serverOrderId: SERVER_ID,
+      serverLocalOrderId: SYNC_ID,
+      serverLocalRevision: 1,
+      localRevision: 1,
+      syncStatus: 'pending'
+    };
+  });
+  assert.equal(committed.queue.lastAcknowledgedSequence, 1);
+  assert.equal(committed.queue.operations.length, 1);
+  assert.equal(committed.queue.operations[0].kind, 'dinein_settle');
+  assert.equal(committed.queue.operations[0].operationId, SETTLE_ID);
+  assert.equal(committed.queue.operations[0].baseRevision, 1);
+  assert.equal(committed.queue.operations[0].targetRevision, 1);
+  assert.deepEqual(committed.queue.operations[0].payload.payment, {
+    request_id: SETTLE_ID,
+    amount: 599,
+    payment_method: 'cash'
+  });
+});
+
 test('a transaction abort after staging both stores commits neither order nor outbox', async () => {
   const order = baseOrder();
   const oldOrder = { ...order, customerName: 'Before' };
