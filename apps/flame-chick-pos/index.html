@@ -5575,8 +5575,17 @@ async function syncPendingUnifiedPosOrderPass(){
       const collection=await deliveryCollectDispatcher.dispatch(order.localOrderId,()=>{attemptCounted=true;});
       if(collection.handled){sent++;continue;}
       if(collection.needsReview){review++;continue;}
-      if(collection.notEligible||collection.blocked){
-        const error=new Error('The saved Delivery payment is waiting behind another POS operation or no longer matches the Delivered Production balance. Its original payment ID and local record are preserved for Manager review.');
+      if(collection.blocked){
+        // A financial operation never jumps ahead of an earlier order command.
+        // Keep it pending for the next pass rather than converting sequencing
+        // into a false Manager conflict.
+        order.syncStatus='pending';
+        order.nextSyncAt=new Date(Date.now()+SYNC_RETRY_BASE_MS).toISOString();
+        await persistPosOrderAndQueue(order,true);
+        continue;
+      }
+      if(collection.notEligible){
+        const error=new Error('The saved Delivery payment no longer matches its Delivered Production order or outstanding balance. Its original payment ID and local record are preserved for Manager review.');
         error.code='POS_OUTBOX_DELIVERY_COLLECT_BLOCKED';error.status=409;throw error;
       }
     }
