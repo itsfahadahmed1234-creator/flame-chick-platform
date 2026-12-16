@@ -312,9 +312,53 @@ test('a retry reuses the previously frozen request without rebuilding or changin
     query: null,
     body: buildPayload(legacyTakeaway())
   });
-  assert.equal(harness.buildCalls, 2,
-    'pre-send and post-send drift checks rebuild comparison payloads, while the HTTP request itself remains the frozen descriptor');
+  assert.equal(harness.buildCalls, 0,
+    'an already-frozen request is validated against its saved local snapshot without repricing against the current catalog');
   assert.equal(harness.ackCalls, 1);
+});
+
+test('an accepted create with a lost response retries the exact frozen request without re-reading the current catalog', async () => {
+  let attempts = 0;
+  const response = {
+    ok: true,
+    order_id: ORDER_ID,
+    order_number: 'FC-TAKEAWAY-REPLAY',
+    local_order_id: SYNC_ID,
+    local_revision: 1,
+    fulfillment_type: 'pickup',
+    status: 'new',
+    payment_status: 'unpaid',
+    total: 599,
+    paid_amount: 0,
+    balance_due: 599
+  };
+  const harness = createHarness(legacyTakeaway(), {
+    sendRequest: async () => {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error('response lost after server accepted the request'), { name: 'TypeError' });
+      return response;
+    }
+  });
+  const frozen = Outbox.attachRequest(harness.envelope, SYNC_ID, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: buildPayload(legacyTakeaway())
+  });
+  harness.setEnvelope(frozen);
+
+  await assert.rejects(harness.dispatcher.dispatch(LOCAL_ID), { name: 'TypeError' });
+  const savedRequest = harness.envelope.operations[0].request;
+  assert.ok(savedRequest, 'the exact request must remain durable after a lost response');
+
+  const retried = await harness.dispatcher.dispatch(LOCAL_ID);
+  assert.equal(retried.handled, true);
+  assert.equal(attempts, 2);
+  assert.deepEqual(harness.sendCalls[0], harness.sendCalls[1]);
+  assert.deepEqual(harness.sendCalls[1], savedRequest);
+  assert.equal(harness.buildCalls, 0, 'retry must not rebuild an accepted request against a newer catalog');
+  assert.equal(harness.ackCalls, 1);
+  assert.equal(harness.envelope.operations.length, 0);
 });
 
 test('Takeaway create with payment requires exact payment request, amount, method and ledger identity', async () => {
