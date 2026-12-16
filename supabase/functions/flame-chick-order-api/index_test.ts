@@ -1106,14 +1106,14 @@ Deno.test("POS Delivery exact accepted request replays after the configured fee 
        replay.body.local_revision!==1||replay.body.fulfillment_type!=="delivery"||
        Number(replay.body.delivery_fee)!==oldFee||
        Number(replay.body.total)!==Number(standaloneVariant.price)+oldFee||
-       orderLookupCount!==1||syncRpcCount!==0){
+       Number(orderLookupCount)!==1||Number(syncRpcCount)!==0){
       throw new Error("An exact Delivery request accepted before a fee change was not acknowledged from its saved database revision: "+JSON.stringify(replay));
     }
 
     const changedBody={...requestBody,notes:"cashier changed the order after the server accepted revision one"};
     const conflict=await invoke(changedBody);
     if(conflict.status!==409||conflict.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"||
-       orderLookupCount!==2||syncRpcCount!==0){
+       Number(orderLookupCount)!==2||Number(syncRpcCount)!==0){
       throw new Error("A different request at the already-used Delivery revision was not rejected safely: "+JSON.stringify(conflict));
     }
 
