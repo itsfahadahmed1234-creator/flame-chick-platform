@@ -343,6 +343,10 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
   const readSyncPayloadCount=()=>syncPayloads.length;
   let mismatchAppendAcknowledgement=false;
   let mismatchPaymentAcknowledgement=false;
+  let replayLocalOrderId="";
+  let replayAmendmentId="";
+  let replayRequestId="";
+  let replayClientRequestHash="";
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl);
@@ -371,7 +375,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
       return json([{
         id:"99000000-0000-4000-8000-000000000077",
         order_number:"FC-261209-0077",
-        local_order_id:localOrderId,
+        local_order_id:replayLocalOrderId,
         local_revision:2,
         fulfillment_type:"dine_in",
         status:"completed",
@@ -385,14 +389,14 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
         balance_due:0,
         currency_code:"PKR",
         created_at:databaseNow,
-        pos_client_request_hash:clientRequestHash
+        pos_client_request_hash:replayClientRequestHash
       }]);
     }
     if (pathName.endsWith("/order_status_history") && method==="GET") {
       return json([{
-        request_id:amendmentId,
+        request_id:replayAmendmentId,
         metadata:{
-          local_order_id:localOrderId,
+          local_order_id:replayLocalOrderId,
           local_revision:2,
           base_server_revision:1
         }
@@ -404,7 +408,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
         amount:Number(standaloneVariant.price)*2,
         payment_method:"cash",
         status:"succeeded",
-        idempotency_key:requestId
+        idempotency_key:replayRequestId
       }]);
     }
     if (pathName.endsWith("/rpc/flame_chick_sync_pos_order") && method==="POST") {
@@ -460,6 +464,10 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
     };
     const hashBytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stable(body)));
     const clientRequestHash=Array.from(new Uint8Array(hashBytes),byte=>byte.toString(16).padStart(2,"0")).join("");
+    replayLocalOrderId=localOrderId;
+    replayAmendmentId=amendmentId;
+    replayRequestId=requestId;
+    replayClientRequestHash=clientRequestHash;
     async function invokePos(requestBody:Record<string,unknown>){
       const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
         method:"POST",headers:{...headers,authorization:"Bearer synthetic-staff-token"},
