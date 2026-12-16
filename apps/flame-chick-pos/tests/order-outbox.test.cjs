@@ -620,7 +620,7 @@ test('Delivery collection has an exact frozen route while undefined status comma
     }
   }), { code: 'POS_OUTBOX_REQUEST_MISMATCH' });
 
-  const status = Outbox.createOperation({
+  assert.throws(() => Outbox.createOperation({
     operationId: '95000000-0000-4000-8000-000000000008',
     localOrderId: delivery.localOrderId,
     syncOrderId: delivery.syncOrderId,
@@ -628,12 +628,11 @@ test('Delivery collection has an exact frozen route while undefined status comma
     kind: 'status_command',
     baseRevision: null,
     targetRevision: null,
-    payload: { orderId: delivery.serverOrderId, status: 'cancelled' }
-  });
-  const withStatus = Outbox.appendOperation(frozen, status);
-  assert.throws(() => Outbox.attachRequest(withStatus, status.operationId, {
-    endpoint: 'flame-chick-order-api', method: 'POST', query: null,
-    body: { action: 'cancel', order_id: delivery.serverOrderId }
+    payload: { orderId: delivery.serverOrderId, status: 'cancelled' },
+    request: {
+      endpoint: 'flame-chick-order-api', method: 'POST', query: null,
+      body: { action: 'cancel', order_id: delivery.serverOrderId }
+    }
   }), { code: 'POS_OUTBOX_OPERATION_ROUTE_UNDEFINED' });
 });
 
