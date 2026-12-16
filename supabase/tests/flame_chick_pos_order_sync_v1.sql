@@ -157,7 +157,7 @@ BEGIN
   payload:=jsonb_build_object(
     'source','pos','restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
     'local_order_id',dine_local::text,'idempotency_key','flame-chick-pos-'||dine_local::text,
-    'request_hash',repeat('1',64),'local_revision',2,
+    'request_hash',repeat('1',64),'client_request_hash',repeat('a',64),'local_revision',2,
     'pos_created_at',pos_created_at,
     'fulfillment_type','dine_in','customer_name','Dine-in Walk-in','customer_phone',NULL,
     'table_reference','TABLE-01','table_label_snapshot','Table 1',
@@ -175,6 +175,7 @@ BEGIN
   IF result->>'ok'<>'true' OR result->>'status'<>'new' OR result->>'payment_status'<>'unpaid'
      OR result->>'local_revision'<>'2'
      OR (SELECT local_revision FROM public.orders WHERE local_order_id=dine_local::text)<>2
+     OR (SELECT pos_client_request_hash FROM public.orders WHERE local_order_id=dine_local::text)<>repeat('a',64)
      OR result->>'fulfillment_type'<>'dine_in' OR (result->>'balance_due')::numeric<>100
      OR (SELECT customer_phone FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
      OR (SELECT payment_method_summary FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
@@ -197,11 +198,13 @@ BEGIN
   -- The trusted Order API hashes its canonical payload. A changed payload at the
   -- same revision therefore arrives with a different server-computed fingerprint.
   changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('6',64)),true);
+  changed:=jsonb_set(changed,'{client_request_hash}',to_jsonb(repeat('b',64)),true);
   IF changed->>'request_hash'=payload->>'request_hash' THEN
     RAISE EXCEPTION 'POS_TEST_CHANGED_PAYLOAD_HASH_DID_NOT_CHANGE';
   END IF;
   result:=public.flame_chick_sync_pos_order(changed);
-  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_ORDER_REVISION_CONFLICT' THEN
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'POS_ORDER_REVISION_CONFLICT'
+     OR (SELECT pos_client_request_hash FROM public.orders WHERE local_order_id=dine_local::text)<>repeat('a',64) THEN
     RAISE EXCEPTION 'POS_SAME_REVISION_CHANGED_PAYLOAD_NOT_REJECTED: %',result;
   END IF;
 
@@ -210,10 +213,12 @@ BEGIN
     '{notes}',to_jsonb('valid later revision'::text),true
   );
   changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('2',64)),true);
+  changed:=jsonb_set(changed,'{client_request_hash}',to_jsonb(repeat('c',64)),true);
   result:=public.flame_chick_sync_pos_order(changed);
   IF result->>'ok'<>'true' OR (result->>'local_revision')::bigint<>3
      OR (SELECT local_revision FROM public.orders WHERE id=v_dine_order_id)<>3
      OR (SELECT notes FROM public.orders WHERE id=v_dine_order_id)<>'valid later revision'
+     OR (SELECT pos_client_request_hash FROM public.orders WHERE id=v_dine_order_id)<>repeat('c',64)
      OR (SELECT count(*) FROM public.order_items WHERE order_id=v_dine_order_id)<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_REVISION_UPDATE_FAILED: %',result;
   END IF;
@@ -276,6 +281,7 @@ BEGIN
     ),
     '{base_server_revision}',to_jsonb(3),true
   );
+  changed:=jsonb_set(changed,'{client_request_hash}',to_jsonb(repeat('d',64)),true);
   changed:=jsonb_set(changed,'{full_order_subtotal}',to_jsonb(200),true);
   changed:=jsonb_set(changed,'{full_order_total}',to_jsonb(200),true);
   changed:=jsonb_set(changed,'{amendment_request_id}',to_jsonb('e3333333-3333-4333-8333-333333333339'::text),true);
@@ -290,6 +296,7 @@ BEGIN
      OR result->>'status'<>'served' OR result->>'local_revision'<>'4'
      OR (SELECT subtotal FROM public.orders WHERE id=v_dine_order_id)<>200
      OR (SELECT total FROM public.orders WHERE id=v_dine_order_id)<>200
+     OR (SELECT pos_client_request_hash FROM public.orders WHERE id=v_dine_order_id)<>repeat('d',64)
      OR append_item_count<>2 OR append_first_item_id<>first_dine_item_id
      OR append_line_sum<>200 OR append_audit_count<>1 THEN
     RAISE EXCEPTION 'POS_DINE_IN_APPEND_FAILED: result %, item_count %, line_sum %, first_item %, expected_first %, audit_count %',
