@@ -245,12 +245,32 @@
       )) {
         throw fail('Only a receipt-confirmed pending Takeaway or Delivery order can become a create operation.', 'POS_OUTBOX_UNCONFIRMED_CREATE');
       }
-      const payload = { order };
-      if (payment) payload.payment = payment;
+      // A first Dine-in create is based on the original snapshot, not the
+      // mutable current table projection. Local additions made while the
+      // initial create is unresolved are appended only after this exact
+      // baseline create has been acknowledged.
+      const initialSnapshot = isDineIn && isRecord(row.initialDineInSyncSnapshot)
+        ? cloneProjection(row.initialDineInSyncSnapshot)
+        : order;
+      delete initialSnapshot.initialDineInSyncSnapshot;
+      const createRevision = isDineIn
+        ? normalizeRevision(initialSnapshot.localRevision, 'initial Dine-in create revision', false)
+        : localRevision;
+      if (isDineIn && createRevision > localRevision) {
+        throw fail('The original Dine-in create snapshot is newer than the current local order.', 'POS_OUTBOX_DINEIN_CREATE_REVISION_INVALID');
+      }
+      // A locally collected payment belongs on the initial create only when
+      // that create snapshot still represents the entire current table. If
+      // later items exist, payment is attached to the final append instead.
+      const createPayment = payment && (!isDineIn ||
+        (row.localDineInClosedPendingSync === true && createRevision === localRevision))
+        ? payment : null;
+      const payload = { order: initialSnapshot };
+      if (createPayment) payload.payment = createPayment;
       operations.push(legacyOperation({
         operationId: syncOrderId, localOrderId, syncOrderId, sequence: sequence++,
-        kind: 'create_order', baseRevision: null, targetRevision: localRevision,
-        payload, createdAt: row.receiptConfirmedAt || row.createdAt
+        kind: 'create_order', baseRevision: null, targetRevision: createRevision,
+        payload, createdAt: row.receiptConfirmedAt || initialSnapshot.createdAt || row.createdAt
       }));
     }
 
