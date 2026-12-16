@@ -200,6 +200,117 @@ test('receipt persistence atomically writes the order and a stable create operat
   assert.equal(db.transactions.at(-1).mode, 'readwrite');
 });
 
+
+test('initial Dine-in create acknowledgement atomically advances the watermark and queues the additive paid tail', async () => {
+  const baseline = baseOrder({
+    fulfillmentType: 'Dine-in',
+    status: 'Open',
+    tableId: 'table-4',
+    tableNumber: 'Table 4',
+    localRevision: 1
+  });
+  const fullItems = [
+    ...clone(baseline.items),
+    { productId: 'product-added', variantId: 'variant-added', quantity: 1, price: 101 }
+  ];
+  const latest = {
+    ...baseline,
+    localRevision: 2,
+    subtotal: 700,
+    total: 700,
+    items: fullItems,
+    initialDineInSyncSnapshot: clone(baseline),
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    paidAmount: 700,
+    balanceDue: 0,
+    localDineInPaidAmount: 700,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    pendingPayment: { requestId: SETTLE_ID, amount: 700, method: 'cash' }
+  };
+  const db = new FakeDatabase({
+    orders: { [latest.localOrderId]: latest },
+    queue: { [latest.localOrderId]: latest }
+  });
+  const store = createStore(db);
+  await store.ensureEnvelope(latest.localOrderId);
+  const prepared = await store.attachRequest(latest.localOrderId, SYNC_ID, {
+    endpoint: 'flame-chick-order-api',
+    method: 'POST',
+    query: null,
+    body: {
+      action: 'sync_pos_order',
+      local_order_id: SYNC_ID,
+      local_revision: 1,
+      publication_id: 'publication-47',
+      version_id: 'version-47',
+      fulfillment_type: 'dine_in',
+      customer: { name: 'POS customer', phone: null },
+      notes: '',
+      table_reference: 'table-4',
+      table_label: 'Table 4',
+      items: [{ kind: 'product', product_id: 'product-1', product_variant_id: 'variant-1', quantity: 1, modifiers: [] }]
+    }
+  });
+  assert.equal(prepared.operation.kind, 'create_order');
+  assert.equal(prepared.operation.targetRevision, 1);
+  const appendRow = {
+    requestId: APPEND_1,
+    baseServerRevision: 1,
+    localRevision: 2,
+    items: [{ productId: 'product-added', variantId: 'variant-added', quantity: 1, price: 101 }],
+    fullItems,
+    fullOrderSnapshot: {
+      ...baseline,
+      localRevision: 2,
+      items: fullItems
+    },
+    createdAt: '2026-12-15T09:04:00.000Z'
+  };
+  const acknowledgement = {
+    operationId: SYNC_ID,
+    sequence: 1,
+    localOrderId: latest.localOrderId,
+    syncOrderId: SYNC_ID,
+    localRevision: 1
+  };
+  const applyAck = (current, acknowledged) => {
+    assert.equal(acknowledged.kind, 'create_order');
+    return {
+      ...current,
+      serverOrderId: SERVER_ID,
+      serverLocalOrderId: SYNC_ID,
+      serverLocalRevision: 1,
+      localRevision: 2,
+      pendingDineInAppends: [appendRow],
+      syncStatus: 'pending'
+    };
+  };
+  db.abortNextCommit = true;
+  await assert.rejects(store.acknowledgeOperation(latest.localOrderId, acknowledgement, applyAck),
+    /simulated IndexedDB commit interruption/);
+  assert.equal(db.get('orders', latest.localOrderId).serverOrderId, undefined);
+  assert.equal(db.get('queue', latest.localOrderId).operations[0].kind, 'create_order');
+  assert.equal(db.get('queue', latest.localOrderId).lastAcknowledgedSequence, 0);
+
+  const committed = await store.acknowledgeOperation(latest.localOrderId, acknowledgement, applyAck);
+  assert.equal(committed.order.serverOrderId, SERVER_ID);
+  assert.equal(committed.queue.lastAcknowledgedSequence, 1);
+  assert.equal(committed.queue.lastAcknowledgedOperationId, SYNC_ID);
+  assert.equal(committed.queue.operations.length, 1);
+  assert.equal(committed.queue.operations[0].kind, 'dinein_append');
+  assert.equal(committed.queue.operations[0].operationId, APPEND_1);
+  assert.equal(committed.queue.operations[0].sequence, 2);
+  assert.equal(committed.queue.operations[0].baseRevision, 1);
+  assert.equal(committed.queue.operations[0].targetRevision, 2);
+  assert.deepEqual(committed.queue.operations[0].payload.payment, {
+    request_id: SETTLE_ID,
+    amount: 700,
+    payment_method: 'cash'
+  });
+});
+
 test('a transaction abort after staging both stores commits neither order nor outbox', async () => {
   const order = baseOrder();
   const oldOrder = { ...order, customerName: 'Before' };
