@@ -674,10 +674,10 @@ test("payment-only Dine-in closes use the dedicated settlement command and never
   const appendStart=sync.indexOf("if(appendRows.length||hasCommittedAppendReplay)");
   const paymentStart=sync.indexOf("if(isDineIn&&order.serverOrderId&&order.localDineInClosedPendingSync===true&&order.pendingPayment){");
   assert.ok(appendStart>=0&&paymentStart>appendStart,"append and committed-append replay remains ahead of the payment-only path");
-  assert.match(paymentOnly,/await persistPosOrderAndQueue\\(order,true\\)/);
-  assert.match(paymentOnly,/dineInSettleDispatcher\\.dispatch\\(order\\.localOrderId/);
+  assert.match(paymentOnly,/await persistPosOrderAndQueue\(order,true\)/);
+  assert.match(paymentOnly,/dineInSettleDispatcher\.dispatch\(order\.localOrderId/);
   assert.match(paymentOnly,/The dispatcher uses settle_dinein_payment and never resends order lines/);
-  assert.match(paymentOnly,/settlement\\.handled/);
+  assert.match(paymentOnly,/settlement\.handled/);
   assert.doesNotMatch(paymentOnly,/action:'sync_pos_order'/);
   assert.doesNotMatch(paymentOnly,/buildSyncPayload/);
 
@@ -686,10 +686,10 @@ test("payment-only Dine-in closes use the dedicated settlement command and never
     "function createDineInSettleDispatcher(options){",
     "return Object.freeze({ createTakeawayCreateDispatcher"
   );
-  assert.match(settlementDispatcher,/action:\\s*'settle_dinein_payment'/);
-  assert.match(settlementDispatcher,/order_id:\\s*String\\(source\\.orderId/);
-  assert.match(settlementDispatcher,/local_order_id:\\s*String\\(operation\\.syncOrderId/);
-  assert.match(settlementDispatcher,/request_id:\\s*String\\(source\\.payment/);
+  assert.match(settlementDispatcher,/action:\s*'settle_dinein_payment'/);
+  assert.match(settlementDispatcher,/order_id:\s*String\(source\.orderId/);
+  assert.match(settlementDispatcher,/local_order_id:\s*String\(operation\.syncOrderId/);
+  assert.match(settlementDispatcher,/request_id:\s*String\(source\.payment/);
   assert.match(settlementDispatcher,/function exactPaymentResponse/);
 });
 
@@ -705,16 +705,16 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
     "return Object.freeze({ createTakeawayCreateDispatcher"
   );
   const localValidation=sourceBetween(settlementDispatcher,"function validateLocalOrder(order, operation){","function buildRequest(operation){");
-  assert.match(localValidation,/Number\\(order\\.serverLocalRevision\\)\\s*!==\\s*revision/);
-  assert.match(localValidation,/Number\\(order\\.localRevision\\)\\s*!==\\s*revision/);
-  assert.match(localValidation,/Number\\(operation\\.baseRevision\\)\\s*!==\\s*revision/);
-  assert.match(localValidation,/payment\\.request_id!==String\\(expected\\.request_id/);
-  assert.match(localValidation,/payment\\.amount!==Number\\(expected\\.amount/);
-  assert.match(localValidation,/operation\\.operationId!==payment\\.request_id/);
-  assert.doesNotMatch(localValidation,/localRevision\\s*\\+\\s*1/);
+  assert.match(localValidation,/Number\(order\.serverLocalRevision\)\s*!==\s*revision/);
+  assert.match(localValidation,/Number\(order\.localRevision\)\s*!==\s*revision/);
+  assert.match(localValidation,/Number\(operation\.baseRevision\)\s*!==\s*revision/);
+  assert.match(localValidation,/payment\.request_id\s*!==\s*String\(expected\.request_id/);
+  assert.match(localValidation,/payment\.amount\s*!==\s*Number\(expected\.amount/);
+  assert.match(localValidation,/operation\.operationId\s*!==\s*payment\.request_id/);
+  assert.doesNotMatch(localValidation,/localRevision\s*\+\s*1/);
   const frozenRequest=sourceBetween(settlementDispatcher,"function buildRequest(operation){","function exactPaymentResponse");
-  assert.match(frozenRequest,/action:\\s*'settle_dinein_payment'/);
-  assert.match(frozenRequest,/local_revision:\\s*Number\\(operation\\.targetRevision\\)/);
+  assert.match(frozenRequest,/action:\s*'settle_dinein_payment'/);
+  assert.match(frozenRequest,/local_revision:\s*Number\(operation\.targetRevision\)/);
 });
 
 
