@@ -413,6 +413,9 @@ test('POS runtime imports and Cloudflare allowlist packages all outbox modules',
     assert.match(build, new RegExp("'" + file + "'"));
     assert.ok(fs.statSync(path.join(appRoot, file)).isFile(), file + ' must exist as a public POS asset');
   }
+  assert.match(html,/createDeliveryCreateDispatcher/);
+  assert.match(html,/deliveryCreateDispatcher\.dispatch\(order\.localOrderId/);
+  assert.match(Dispatch.toString(),/createDeliveryCreateDispatcher/);
 });
 
 test('manual retry preserves versioned outbox rows and does not reset Manager Review', () => {
