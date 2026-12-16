@@ -458,6 +458,105 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           deliveryPersisted.order.syncStatus === 'synced',
           'The native Delivery create acknowledgement and order projection were not committed atomically.');
 
+        // Exercise POS Delivery payment collection after Rider Delivered.
+        // The payment request must survive a real IndexedDB close/reopen before
+        // the mocked Production payment acknowledgement is applied.
+        const deliveryPaymentRequestId='a7000000-0000-4000-8000-000000000013';
+        const deliveryPaymentLedgerId='a8000000-0000-4000-8000-000000000013';
+        const deliveryPaymentOrder={
+          ...deliveryPersisted.order,
+          status:'Delivered',
+          serverStatus:'delivered',
+          serverPaymentStatus:'unpaid',
+          serverPaidAmount:600,
+          serverBalanceDue:50,
+          balanceDue:50,
+          pendingPayment:{requestId:deliveryPaymentRequestId,amount:50,method:'cash'},
+          syncStatus:'pending'
+        };
+        const deliveryCollectOperation=Outbox.createOperation({
+          operationId:deliveryPaymentRequestId,
+          localOrderId:localIdDelivery,
+          syncOrderId:syncIdDelivery,
+          sequence:2,
+          kind:'delivery_collect',
+          baseRevision:null,
+          targetRevision:null,
+          payload:{
+            orderId:'a2000000-0000-4000-8000-000000000013',
+            localOrderId:localIdDelivery,
+            syncOrderId:syncIdDelivery,
+            localRevision:null,
+            payment:{request_id:deliveryPaymentRequestId,amount:50,payment_method:'cash'}
+          },
+          createdAt:'2026-12-15T10:05:35.000Z'
+        });
+        const deliveryPaymentQueued=await store.appendOperation(localIdDelivery,deliveryPaymentOrder,deliveryCollectOperation);
+        check(deliveryPaymentQueued.queue.operations.length===1&&
+          deliveryPaymentQueued.queue.operations[0].kind==='delivery_collect'&&
+          deliveryPaymentQueued.queue.operations[0].operationId===deliveryPaymentRequestId&&
+          deliveryPaymentQueued.order.pendingPayment.requestId===deliveryPaymentRequestId,
+          'The POS Delivery payment intent and outbox operation were not stored atomically.');
+
+        db.close();
+        db=await openDatabase();
+        store=StoreModule.createOrderOutboxStore({
+          db,stores:{orders:'orders',queue:'queue'},outbox:Outbox
+        });
+        const deliveryPaymentReloaded=await store.read(localIdDelivery);
+        check(deliveryPaymentReloaded.queue.operations.length===1&&
+          deliveryPaymentReloaded.queue.lastAcknowledgedSequence===1&&
+          deliveryPaymentReloaded.queue.operations[0].operationId===deliveryPaymentRequestId&&
+          deliveryPaymentReloaded.order.pendingPayment.requestId===deliveryPaymentRequestId,
+          'The pending Delivery payment request did not survive a native IndexedDB close/reopen.');
+
+        let deliveryCollectionSends=0;
+        const deliveryCollectDispatch=globalThis.FlameChickPosOrderOutboxDispatch.createDeliveryCollectDispatcher({
+          outbox:Outbox,
+          store,
+          sendRequest:async request=>{
+            deliveryCollectionSends++;
+            check(request.endpoint==='flame-chick-order-api'&&
+              request.method==='POST'&&
+              request.body.action==='collect_payment'&&
+              request.body.order_id==='a2000000-0000-4000-8000-000000000013'&&
+              request.body.request_id===deliveryPaymentRequestId&&
+              Number(request.body.amount)===50&&
+              request.body.payment_method==='cash',
+              'The native Delivery payment dispatcher did not send the exact frozen payment request.');
+            return {
+              ok:true,already_processed:true,
+              order_id:'a2000000-0000-4000-8000-000000000013',
+              request_id:deliveryPaymentRequestId,
+              amount:50,
+              payment_method:'cash',
+              payment_id:deliveryPaymentLedgerId,
+              order_status:'completed',
+              payment_status:'paid',
+              paid_amount:650,
+              balance_due:0,
+              payment_method_summary:'mixed',
+              completed:true
+            };
+          },
+          now:()=>new Date('2026-12-15T10:05:40.000Z')
+        });
+        const deliveryCollectResult=await deliveryCollectDispatch.dispatch(localIdDelivery);
+        check(deliveryCollectResult.handled===true&&deliveryCollectionSends===1,
+          'The native Delivery collection dispatcher did not complete exactly one mocked payment acknowledgement.');
+        const deliveryPaymentAcknowledged=await store.read(localIdDelivery);
+        check(deliveryPaymentAcknowledged.queue.operations.length===0&&
+          deliveryPaymentAcknowledged.queue.lastAcknowledgedSequence===2&&
+          deliveryPaymentAcknowledged.queue.lastAcknowledgedOperationId===deliveryPaymentRequestId&&
+          deliveryPaymentAcknowledged.order.pendingPayment==null&&
+          deliveryPaymentAcknowledged.order.serverStatus==='completed'&&
+          deliveryPaymentAcknowledged.order.serverPaymentStatus==='paid'&&
+          deliveryPaymentAcknowledged.order.serverPaidAmount===650&&
+          deliveryPaymentAcknowledged.order.serverBalanceDue===0&&
+          deliveryPaymentAcknowledged.order.status==='Completed'&&
+          deliveryPaymentAcknowledged.order.syncStatus==='synced',
+          'The exact Delivery payment acknowledgement did not atomically commit the order and outbox watermark.');
+
         // Exercise the initial Dine-in create and its offline additions.
         // The first network response is mocked; follow-on append is persisted
         // in the same IndexedDB acknowledgement transaction.
