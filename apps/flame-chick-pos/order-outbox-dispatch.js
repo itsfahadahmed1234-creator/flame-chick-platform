@@ -34,8 +34,16 @@
       String(expected.payment_method || '').toLowerCase() === paymentMethod(actual);
   }
 
-  function createTakeawayCreateDispatcher(options) {
+  function createPosCreateDispatcher(options) {
     const config = options || {};
+    const fulfillmentType = String(config.fulfillmentType || 'takeaway').trim().toLowerCase();
+    const apiFulfillmentType = String(config.apiFulfillmentType ||
+      (fulfillmentType === 'takeaway' ? 'pickup' : fulfillmentType)).trim().toLowerCase();
+    const allowPayment = config.allowPayment !== false;
+    if (!['takeaway', 'delivery'].includes(fulfillmentType) ||
+        !['pickup', 'delivery'].includes(apiFulfillmentType)) {
+      throw fail('A supported POS create fulfillment route is required.', 'POS_OUTBOX_DISPATCH_CONFIG_INVALID');
+    }
     const outbox = config.outbox;
     const store = config.store;
     const readOrder = config.readOrder;
@@ -73,7 +81,7 @@
       const initialOrder = await readOrder(id);
       if (!isRecord(initialOrder) ||
           String(initialOrder.orderSource || '').toUpperCase() !== 'POS' ||
-          String(initialOrder.fulfillmentType || '').trim().toLowerCase() !== 'takeaway' ||
+          String(initialOrder.fulfillmentType || '').trim().toLowerCase() !== fulfillmentType ||
           initialOrder.checkoutPending !== false ||
           String(initialOrder.status || '').trim().toLowerCase() !== 'pending' ||
           !['pending', 'failed', 'syncing'].includes(String(initialOrder.syncStatus || '').trim().toLowerCase()) ||
@@ -94,7 +102,7 @@
         throw fail('The first queued command is not the expected initial Takeaway create.', 'POS_OUTBOX_OPERATION_ROUTE_UNDEFINED', 409);
       }
       const source = first.payload?.order;
-      if (!isRecord(source) || String(source.fulfillmentType || '').trim().toLowerCase() !== 'takeaway') {
+      if (!isRecord(source) || String(source.fulfillmentType || '').trim().toLowerCase() !== fulfillmentType) {
         throw fail('The Takeaway queue mirror and immutable create snapshot disagree. Keep the operation for Manager review.', 'POS_OUTBOX_SOURCE_SNAPSHOT_MISMATCH', 409);
       }
       if (Number(source.localRevision) !== Number(first.targetRevision)) {
@@ -102,6 +110,10 @@
       }
 
       let operation = first;
+      if (!allowPayment && operation.payload?.payment) {
+        throw fail('This Delivery create contains a payment that belongs to the post-delivery collection workflow. No create request was sent.',
+          'POS_OUTBOX_DELIVERY_CREATE_PAYMENT_FORBIDDEN', 409);
+      }
       if (!operation.request) {
         const immutableOrder = clone(source);
         if (operation.payload.payment) {
@@ -132,6 +144,10 @@
           String(current.syncOrderId || '') !== operation.syncOrderId ||
           Number(current.localRevision) !== Number(operation.targetRevision)) {
         throw fail('The local Takeaway order changed after its immutable create operation was saved. Keep the original request for Manager review.', 'POS_OUTBOX_LOCAL_REVISION_DRIFT', 409);
+      }
+      if (!allowPayment && current.pendingPayment) {
+        throw fail('A Delivery payment must not be collected or attached before Rider Delivered. The saved local intent was preserved.',
+          'POS_OUTBOX_DELIVERY_CREATE_PAYMENT_FORBIDDEN', 409);
       }
       if (!paymentMatches(operation.payload.payment, current.pendingPayment)) {
         throw fail('A different Takeaway payment intent is now saved locally than the one in the immutable create operation.', 'POS_OUTBOX_LOCAL_PAYMENT_DRIFT', 409);
@@ -168,7 +184,7 @@
       const body = operation.request.body;
       const response = await sendRequest(operation.request);
       if (!acknowledgementMatches(body, response) ||
-          String(response.fulfillment_type || '').toLowerCase() !== 'pickup') {
+          String(response.fulfillment_type || '').toLowerCase() !== apiFulfillmentType) {
         throw fail('The server did not confirm the exact Takeaway order identity, fulfillment and revision. The saved create request remains queued.', 'POS_SYNC_ACK_MISMATCH', 503);
       }
       if (operation.payload.payment) {
@@ -223,6 +239,24 @@
     }
 
     return Object.freeze({ dispatch });
+  }
+
+  function createTakeawayCreateDispatcher(options) {
+    return createPosCreateDispatcher({
+      ...(options || {}),
+      fulfillmentType: 'takeaway',
+      apiFulfillmentType: 'pickup',
+      allowPayment: true
+    });
+  }
+
+  function createDeliveryCreateDispatcher(options) {
+    return createPosCreateDispatcher({
+      ...(options || {}),
+      fulfillmentType: 'delivery',
+      apiFulfillmentType: 'delivery',
+      allowPayment: false
+    });
   }
 
   function createDineInCreateDispatcher(options) {
@@ -1137,5 +1171,5 @@
     return Object.freeze({ dispatch });
   }
 
-  return Object.freeze({ createTakeawayCreateDispatcher, createDineInCreateDispatcher, createDineInAppendDispatcher, createDineInSettleDispatcher });
+  return Object.freeze({ createTakeawayCreateDispatcher, createDeliveryCreateDispatcher, createDineInCreateDispatcher, createDineInAppendDispatcher, createDineInSettleDispatcher });
 });
