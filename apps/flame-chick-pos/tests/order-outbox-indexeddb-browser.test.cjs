@@ -832,7 +832,9 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
       acknowledgementWatermarkSurvivedReopen: true,
       invalidRequestTransactionAborted: true,
       dineInAppendAcknowledgementPersisted: true,
-      dineInSettlementAcknowledgementPersisted: true
+      dineInSettlementAcknowledgementPersisted: true,
+      deliveryCreateAcknowledgementPersisted: true,
+      dineInCreateAppendHandoffPersisted: true
     });
   } finally {
     try { cdp?.close(); } catch (_) {}
