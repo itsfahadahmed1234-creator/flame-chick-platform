@@ -117,7 +117,18 @@
         throw fail('The frozen Dine-in settlement request does not match its exact order, revision or payment intent.', 'POS_OUTBOX_REQUEST_MISMATCH');
       }
     } else if (operation.kind === 'delivery_collect') {
-      throw fail('Delivery payment collection stays in the Online Orders flow and cannot enter the local-order dispatcher.', 'POS_OUTBOX_DELIVERY_COLLECTION_ROUTE_FORBIDDEN');
+      const expectedPayment = operation.payload.payment;
+      if (!isRecord(expectedPayment) ||
+          body.action !== 'collect_payment' ||
+          String(body.order_id || '') !== String(operation.payload.orderId || '') ||
+          !UUID_RE.test(String(body.order_id || '')) ||
+          String(body.request_id || '') !== String(expectedPayment.request_id || '') ||
+          Number(body.amount) !== Number(expectedPayment.amount) ||
+          String(body.payment_method || '').toLowerCase() !== String(expectedPayment.payment_method || '').toLowerCase() ||
+          !Number.isFinite(Number(body.amount)) || Number(body.amount) <= 0 ||
+          !['cash','card','bank','wallet','other'].includes(String(body.payment_method || '').toLowerCase())) {
+        throw fail('The frozen Delivery collection request does not match its exact Production order and payment intent.', 'POS_OUTBOX_REQUEST_MISMATCH');
+      }
     } else {
       throw fail('This POS operation has no approved network route yet and cannot be dispatched.', 'POS_OUTBOX_OPERATION_ROUTE_UNDEFINED');
     }
