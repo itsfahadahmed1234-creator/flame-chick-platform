@@ -490,7 +490,7 @@ test('versioned queue mirror updates preserve immutable operations and the ackno
   assert.equal(saved.lastAcknowledgedOperationId, existing.lastAcknowledgedOperationId);
 });
 
-test('new operations append after the last acknowledged sequence and duplicate IDs are rejected', async () => {
+test('new operations append after the last acknowledged sequence and retries with the same ID are idempotent', async () => {
   const order = linkedDineIn();
   const emptyEnvelope = {
     ...order,
@@ -505,10 +505,8 @@ test('new operations append after the last acknowledged sequence and duplicate I
   const first = await store.appendOperation(order.localOrderId, nextOrder, appendOperation(APPEND_1, 5, 6));
   assert.equal(first.queue.operations[0].sequence, 2);
   assert.equal(first.queue.lastAcknowledgedSequence, 1);
-  await assert.rejects(
-    store.appendOperation(order.localOrderId, nextOrder, appendOperation(APPEND_1, 5, 6)),
-    { code: 'POS_OUTBOX_DUPLICATE_OPERATION' }
-  );
+  const retried = await store.appendOperation(order.localOrderId, nextOrder, appendOperation(APPEND_1, 5, 6));
+  assert.deepEqual(retried.queue.operations.map(operation => operation.operationId), [APPEND_1]);
   assert.equal(db.get('queue', order.localOrderId).operations.length, 1);
   assert.equal(db.get('queue', order.localOrderId).operations[0].operationId, APPEND_1);
 });
