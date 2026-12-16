@@ -704,7 +704,7 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
     "function createDineInSettleDispatcher(options) {",
     "return Object.freeze({ createTakeawayCreateDispatcher"
   );
-  const localValidation=sourceBetween(settlementDispatcher,"function validateLocalOrder(order, operation){","function buildRequest(operation){");
+  const localValidation=sourceBetween(settlementDispatcher,"function validateLocalOrder(order, operation) {","function buildRequest(operation) {");
   assert.match(localValidation,/Number\(order\.serverLocalRevision\)\s*!==\s*revision/);
   assert.match(localValidation,/Number\(order\.localRevision\)\s*!==\s*revision/);
   assert.match(localValidation,/Number\(operation\.baseRevision\)\s*!==\s*revision/);
@@ -712,7 +712,7 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
   assert.match(localValidation,/payment\.amount\s*!==\s*Number\(expected\.amount/);
   assert.match(localValidation,/operation\.operationId\s*!==\s*payment\.request_id/);
   assert.doesNotMatch(localValidation,/localRevision\s*\+\s*1/);
-  const frozenRequest=sourceBetween(settlementDispatcher,"function buildRequest(operation){","function exactPaymentResponse");
+  const frozenRequest=sourceBetween(settlementDispatcher,"function buildRequest(operation) {","function exactPaymentResponse");
   assert.match(frozenRequest,/action:\s*'settle_dinein_payment'/);
   assert.match(frozenRequest,/local_revision:\s*Number\(operation\.targetRevision\)/);
 });
