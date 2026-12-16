@@ -113,6 +113,7 @@ function shouldAttemptCommittedPosSyncReplay(prepared: {status:number;body:Recor
     "DEAL_UNAVAILABLE",
     "DEAL_VARIANT_UNAVAILABLE",
     "POS_BRANCH_NOT_IN_CATALOG",
+    "POS_ORDER_REVISION_CONFLICT",
     "POS_DELIVERY_FEE_CHANGED",
     "POS_DELIVERY_AREA_UNAVAILABLE",
     "POS_DEFAULT_DELIVERY_FEE_UNCONFIGURED",
@@ -1611,11 +1612,13 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database did not return a verifiable POS order result."}},503);
     }
     if (result.data.ok === false) {
-      const replay=await lookupCommittedPosSyncReplay(body,context);
-      if(!replay.ok)return response(replay.body,replay.status);
-      if(replay.found)return response(replay.body,200);
       const err = isObject(result.data.error) ? result.data.error : {};
       const code = String(err.code ?? "POS_SYNC_FAILED");
+      if(shouldAttemptCommittedPosSyncReplay({status:409,body:{error:err}})){
+        const replay=await lookupCommittedPosSyncReplay(body,context);
+        if(!replay.ok)return response(replay.body,replay.status);
+        if(replay.found)return response(replay.body,200);
+      }
       const status = [
         "POS_ORDER_IDENTITY_CONFLICT","POS_ORDER_REVISION_CONFLICT","POS_ORDER_NO_LONGER_EDITABLE","POS_DINE_IN_APPEND_CONFLICT","POS_DINE_IN_APPEND_REQUEST_MISMATCH",
         "POS_DELIVERY_FEE_CHANGED","POS_DELIVERY_AREA_UNAVAILABLE","POS_DEFAULT_DELIVERY_FEE_UNCONFIGURED",
