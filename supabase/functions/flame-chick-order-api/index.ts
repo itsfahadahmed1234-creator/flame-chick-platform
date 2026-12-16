@@ -1562,11 +1562,24 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       return response({ok:false,error:{code:"POS_STAFF_ROLE_REQUIRED",message:"An active Cashier, Manager, Admin or Owner role is required for POS order synchronization."}},403);
     }
     const prepared = await buildStaffPosSyncPayload(body,context,user.id);
-    if (!prepared.ok) return response(prepared.body,prepared.status);
+    if (!prepared.ok) {
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
+      return response(prepared.body,prepared.status);
+    }
     const result = await callRpc("flame_chick_sync_pos_order",prepared.payload);
-    if (!result.ok) return response(result.body,result.status);
+    if (!result.ok) {
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
+      return response(result.body,result.status);
+    }
     if (!isObject(result.data)) return response({ok:false,error:{code:"POS_SYNC_RESPONSE_INVALID",message:"The database did not return a verifiable POS order result."}},503);
     if (result.data.ok === false) {
+      const replay=await lookupCommittedPosSyncReplay(body,context);
+      if(!replay.ok)return response(replay.body,replay.status);
+      if(replay.found)return response(replay.body,200);
       const err = isObject(result.data.error) ? result.data.error : {};
       const code = String(err.code ?? "POS_SYNC_FAILED");
       const status = [
