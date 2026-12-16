@@ -387,6 +387,33 @@ test('payment taken after the frozen initial Dine-in create becomes a same-revis
   });
 });
 
+test('receipt confirmation atomically persists a Delivery create without a premature payment', async () => {
+  const delivery = baseOrder({
+    fulfillmentType: 'Delivery',
+    address: 'Street 10, Block B',
+    area: 'Comsats University',
+    areaId: 'area-comsats',
+    deliveryAreaId: 'area-comsats',
+    deliveryFee: 50,
+    proposedPaymentMethod: 'cod',
+    pendingPayment: undefined
+  });
+  const db = new FakeDatabase({ orders: { [delivery.localOrderId]: delivery } });
+  const store = createStore(db);
+  const result = await store.persistOrderAndQueue(delivery, true);
+  const saved = db.get('orders', delivery.localOrderId);
+  const queued = db.get('queue', delivery.localOrderId);
+  assert.deepEqual(saved, delivery);
+  assert.equal(queued.outboxSchemaVersion, 1);
+  assert.equal(queued.operations.length, 1);
+  assert.equal(queued.operations[0].kind, 'create_order');
+  assert.equal(queued.operations[0].operationId, SYNC_ID);
+  assert.equal(queued.operations[0].payload.order.fulfillmentType, 'Delivery');
+  assert.equal(queued.operations[0].payload.payment, undefined);
+  assert.equal(result.queue.operations[0].sequence, 1);
+  assert.equal(db.transactions.at(-1).mode, 'readwrite');
+});
+
 test('a transaction abort after staging both stores commits neither order nor outbox', async () => {
   const order = baseOrder();
   const oldOrder = { ...order, customerName: 'Before' };
