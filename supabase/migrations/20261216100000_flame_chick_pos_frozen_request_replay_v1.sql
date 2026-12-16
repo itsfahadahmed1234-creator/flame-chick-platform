@@ -102,7 +102,7 @@ BEGIN
   );
 
   IF pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
-     OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'','''')')=0
+     OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'',p_payload->>''request_hash'','''')')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
      OR pg_catalog.strpos(v_definition,'request_hash,pos_client_request_hash,local_revision,source')=0
      OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0 THEN
