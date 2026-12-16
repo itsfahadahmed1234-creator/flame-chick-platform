@@ -3,6 +3,20 @@
 **Status:** Approved implementation plan; work begins on the existing isolated POS PR branch.  
 **Owner direction:** Staff offline access is explicitly deferred and is not part of this plan.
 
+## December 16, 2026 — fulfillment create integration and queue overwrite hardening
+
+**Validated source/test head:** 5c0b21b510f8436bdfe04fe7866ac952f337fa31 on existing Draft PR #61.
+
+- Normal Dine-in, Takeaway and Delivery creates now use dedicated operation-specific dispatchers over the existing outbox. The original Dine-in snapshot is the create baseline; pre-sync/in-flight additions become append revisions after create acknowledgement.
+- Create request descriptors are frozen before dispatch; exact response identity/revision/fulfillment is checked; local order plus acknowledgement watermark commit in one IndexedDB transaction.
+- Delivery create remains unpaid. Rider Delivered then Cashier collection stays in the existing Online Orders lifecycle. The V3 server remains authoritative for area fee/pricing.
+- Dine-in append/payment-only settlement remain distinct. Payment on the last new append is reconciled within the same acknowledgement transaction; payment after a frozen create with no append becomes same-revision settlement.
+- Scheduled-order and paid-order recovery paths now use the shared persistence helper instead of raw queue writes or split order-write/queue-delete operations.
+- **All four PR checks passed:** Promotion 49719169934, Offline History 49719169987, Arrival/Layout 49719169997, and disposable local-Supabase 49719170010. Promotion included native Chromium IndexedDB acceptance and non-deploying Worker bundle validation. Local Supabase ran without log services and was stopped.
+- PR #61 stays Draft and unmerged. No hosted database or Production data changes, deploy, promotion or live traffic change. Staff offline access remains deferred.
+
+Next, audit backup restore, scheduled cancellation/send-now semantics, server-linked table transfer/cancel, statusQueue and remaining direct IndexedDB mutations. Keep each command separate until its request identity and acknowledgement rules are explicit. Historical catalog/Delivery-area snapshot validation is Phase 4 and remains unstarted.
+
 ## December 15, 2026 — Dine-in append outbox slice integrated
 
 **Tested source/test head:** `51e42b3bc6b524c71879ef6771dd6adb88c0fa5b` on Draft PR #61.
