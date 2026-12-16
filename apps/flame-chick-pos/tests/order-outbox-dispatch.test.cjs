@@ -119,7 +119,8 @@ function createHarness(initialOrder, options = {}) {
     }
   };
 
-  const dispatcher = Dispatch.createTakeawayCreateDispatcher({
+  const createDispatcher = options.dispatcherFactory || Dispatch.createTakeawayCreateDispatcher;
+  const dispatcher = createDispatcher({
     outbox: Outbox,
     store,
     readOrder: async localOrderId => {
@@ -178,6 +179,87 @@ function createHarness(initialOrder, options = {}) {
     setResponse(value) { response = value; }
   };
 }
+
+
+function legacyDelivery(overrides = {}) {
+  return legacyTakeaway({
+    fulfillmentType: 'Delivery',
+    customerName: 'Delivery Customer',
+    address: 'Street 10, Block B',
+    area: 'Comsats University',
+    areaId: 'area-comsats',
+    deliveryFee: 50,
+    total: 649,
+    ...overrides
+  });
+}
+
+function buildDeliveryPayload(order) {
+  return {
+    ...buildPayload(order),
+    fulfillment_type: 'delivery',
+    delivery_address: order.address,
+    delivery_area_id: order.areaId,
+    delivery_area_label: order.area,
+    delivery_fee: Number(order.deliveryFee)
+  };
+}
+
+test('Delivery create uses its own frozen outbox route and confirms the exact Delivery response', async () => {
+  const response = {
+    ok: true,
+    order_id: ORDER_ID,
+    order_number: 'FC-DELIVERY-1',
+    local_order_id: SYNC_ID,
+    local_revision: 1,
+    fulfillment_type: 'delivery',
+    status: 'new',
+    payment_status: 'unpaid',
+    total: 649,
+    paid_amount: 0,
+    balance_due: 649
+  };
+  const order = legacyDelivery();
+  const harness = createHarness(order, {
+    dispatcherFactory: Dispatch.createDeliveryCreateDispatcher,
+    buildSyncPayload: buildDeliveryPayload,
+    response
+  });
+  const result = await harness.dispatcher.dispatch(LOCAL_ID, () => harness.markAttemptCounted());
+  assert.equal(result.handled, true);
+  assert.equal(harness.sendCalls.length, 1);
+  assert.equal(harness.sendCalls[0].body.fulfillment_type, 'delivery');
+  assert.equal(harness.sendCalls[0].body.delivery_address, order.address);
+  assert.equal(harness.sendCalls[0].body.delivery_area_id, order.areaId);
+  assert.equal(harness.sendCalls[0].body.delivery_fee, 50);
+  assert.equal(harness.sendCalls[0].body.payment, undefined);
+  assert.equal(harness.ackCalls, 1);
+  assert.equal(harness.envelope.operations.length, 0);
+  assert.equal(harness.envelope.lastAcknowledgedSequence, 1);
+  assert.equal(harness.order.serverOrderId, ORDER_ID);
+  assert.equal(harness.order.syncStatus, 'synced');
+});
+
+test('Delivery create rejects payment before Rider Delivered instead of embedding it in the create request', () => {
+  const order = legacyDelivery({
+    pendingPayment: { requestId: PAYMENT_ID, amount: 649, method: 'cash' }
+  });
+  assert.throws(
+    () => Outbox.wrapLegacyQueueRow(order),
+    { code: 'POS_OUTBOX_DELIVERY_CREATE_PAYMENT_FORBIDDEN' }
+  );
+});
+
+test('the Delivery dispatcher does not accept Takeaway or Dine-in local orders', async () => {
+  const harness = createHarness(legacyTakeaway(), {
+    dispatcherFactory: Dispatch.createDeliveryCreateDispatcher
+  });
+  const result = await harness.dispatcher.dispatch(LOCAL_ID);
+  assert.equal(result.handled, false);
+  assert.equal(result.notEligible, true);
+  assert.equal(harness.sendCalls.length, 0);
+  assert.equal(harness.ackCalls, 0);
+});
 
 test('Takeaway create freezes and sends the exact V3 body before atomically acknowledging it', async () => {
   const harness = createHarness(legacyTakeaway());
