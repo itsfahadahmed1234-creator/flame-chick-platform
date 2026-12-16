@@ -491,11 +491,29 @@
         const envelope = context.queue
           ? convertExistingQueue(context.queue, context.order, context.localOrderId)
           : outbox.wrapLegacyQueueRow(context.order);
-        const appended = outbox.appendOperation(envelope, operation);
-        const nextQueue = mergeOrderMirror(appended, nextOrder, localOrderId, outbox);
+        const existing = envelope.operations.find(item => item.operationId === String(operation?.operationId || ''));
+        let nextEnvelope = envelope;
+        if (existing) {
+          const expected = outbox.createOperation({
+            ...operation,
+            localOrderId: context.localOrderId,
+            syncOrderId: context.order.syncOrderId,
+            sequence: existing.sequence
+          });
+          if (existing.kind !== expected.kind ||
+              existing.baseRevision !== expected.baseRevision ||
+              existing.targetRevision !== expected.targetRevision ||
+              existing.payloadFingerprint !== expected.payloadFingerprint) {
+            throw fail('The existing POS operation ID is already attached to different payment or order details.', 'POS_OUTBOX_OPERATION_PAYLOAD_CONFLICT');
+          }
+        } else {
+          nextEnvelope = outbox.appendOperation(envelope, operation);
+        }
+        const nextQueue = mergeOrderMirror(nextEnvelope, nextOrder, localOrderId, outbox);
         context.orderStore.put(clone(nextOrder));
         context.queueStore.put(nextQueue);
-        return { order: clone(nextOrder), queue: nextQueue, operation: nextQueue.operations[nextQueue.operations.length - 1] };
+        const appendedOperation = nextQueue.operations.find(item => item.operationId === String(operation?.operationId || ''));
+        return { order: clone(nextOrder), queue: nextQueue, operation: appendedOperation };
       });
     }
 
