@@ -24,7 +24,7 @@ test('public asset build includes only the approved POS browser assets', () => {
   assert.deepEqual(files.sort(), [
     'assets/flame-chick-brand.svg','assets/flame-chick-receipt-mark.svg',
     'catalog-v3-adapter.js','catalog-v3-deal-view.js','catalog-v3.js',
-    'index.html','media-url.js','order-outbox-dispatch.js','order-outbox-store.js','order-outbox.js',
+    'index.html','media-url.js','order-outbox-dispatch.js','order-outbox-store.js','order-outbox.js','backup-restore.js',
     'payment-collection.js','qz-printing.js','qz/digital-certificate.txt',
     'sync-coordinator.js','sync-v3.js','dinein-offline-queue.js'
   ].sort());

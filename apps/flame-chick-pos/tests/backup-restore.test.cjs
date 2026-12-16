@@ -67,7 +67,7 @@ test('backup snapshot and nine-store restore are atomic and preserve Needs Revie
   await assert.rejects(store.restore({...backup,orders:[{orderSource:'POS'}]}),/localOrderId/);
   await assert.rejects(store.restore({...backup,menu:[{ID:'dup'},{ID:'dup'}]}),/Duplicate ID/);
   await assert.rejects(store.restore({...backup,queue:[{...backup.queue[0],outboxSchemaVersion:2}]}),/Unsupported POS outbox version/);
-  await assert.rejects(store.restore({...backup,queue:[{...backup.queue[0],localOrderId:'ORPHAN'}]}),/no matching local order/);
+  await assert.rejects(store.restore({...backup,queue:[{localOrderId:'ORPHAN'}]}),/no matching local order/);
   assert.equal(db.transactions.length,writesBefore,'Invalid backup must not open a write transaction.');
   assert.deepEqual(comparable(await store.snapshot()),comparable(before));
   db.abortNextCommit=true;

@@ -2642,7 +2642,10 @@ async function persistPosOrderAndQueue(order,queued=true,options={}){
     // both stores inside the same readwrite IndexedDB transaction. Any
     // existing versioned operation and acknowledgement watermark remain
     // protected across local status changes for every POS fulfillment type.
-    return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:options?.preserveLegacy!==false});
+    if(options?.preserveLegacy===false){
+      return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:false});
+    }
+    return posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true});
   }
   return new Promise((resolve,reject)=>{
     let transaction;
