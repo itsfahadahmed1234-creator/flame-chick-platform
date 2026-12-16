@@ -85,6 +85,15 @@ BEGIN
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_UPDATE_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
+  -- Dine-in append updates only the revision totals, not the complete order
+  -- projection. Its request hash still needs to advance with the append so a
+  -- lost acknowledgement can be proven against the latest saved operation.
+  v_old:=$old$UPDATE public.orders SET request_hash=v_request_hash,local_revision=v_revision,$old$;
+  v_new:=$new$UPDATE public.orders SET request_hash=v_request_hash,pos_client_request_hash=v_client_request_hash,local_revision=v_revision,$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_APPEND_UPDATE_PATCH_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
   SELECT pg_catalog.count(*) INTO v_count
   FROM pg_catalog.regexp_matches(v_definition,'request_hash,[[:space:]]*local_revision,[[:space:]]*source','g');
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_INSERT_COLUMNS_PATCH_MISMATCH'; END IF;
@@ -104,6 +113,7 @@ BEGIN
   IF pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
      OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'',p_payload->>''request_hash'','''')')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
+     OR pg_catalog.strpos(v_definition,'UPDATE public.orders SET request_hash=v_request_hash,pos_client_request_hash=v_client_request_hash,local_revision=v_revision')=0
      OR pg_catalog.strpos(v_definition,'request_hash,pos_client_request_hash,local_revision,source')=0
      OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_PATCH_INCOMPLETE';
@@ -125,6 +135,7 @@ BEGIN
      OR pg_catalog.to_regclass('public.orders') IS NULL
      OR pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
+     OR pg_catalog.strpos(v_definition,'UPDATE public.orders SET request_hash=v_request_hash,pos_client_request_hash=v_client_request_hash,local_revision=v_revision')=0
      OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0
      OR NOT EXISTS(
        SELECT 1 FROM pg_catalog.pg_attribute
