@@ -747,12 +747,12 @@ test("initial Dine-in create is frozen as an outbox operation and atomically exp
   assert.ok(syncPass.includes("dineInCreateDispatcher.dispatch(order.localOrderId"));
   assert.ok(syncPass.includes("versionedInitialDineInCreate"));
   assert.ok(createDispatcher.includes("initialDineInSyncSnapshot"));
-  assert.ok(createDispatcher.includes("store.attachRequest(id,operation.operationId,prepared)"));
-  assert.ok(createDispatcher.includes("getInitialDineInCoreChanges(order,source)"));
-  assert.ok(createDispatcher.includes("buildDineInAppendItems(source.items || [],order.items || [])"));
+  assert.ok(createDispatcher.includes("store.attachRequest(id, operation.operationId, prepared)"));
+  assert.ok(createDispatcher.includes("getInitialDineInCoreChanges(order, source)"));
+  assert.ok(createDispatcher.includes("buildDineInAppendItems(source.items || [], order.items || [])"));
   assert.ok(createDispatcher.includes("enqueueAppend(nextOrder"));
   assert.ok(outbox.includes("initialSnapshot = isDineIn && isRecord(row.initialDineInSyncSnapshot)"));
   assert.ok(outbox.includes("targetRevision: createRevision"));
-  assert.ok(store.includes("reconcileDineInAppendOperations(nextEnvelope,nextOrder,outbox)"));
+  assert.ok(store.includes("reconcileDineInAppendOperations(nextEnvelope, nextOrder, outbox)"));
   assert.ok(store.includes("payload.payment = clone(pendingAppendPayment)"));
 });
