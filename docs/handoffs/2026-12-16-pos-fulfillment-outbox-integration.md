@@ -7,9 +7,42 @@
 - Repository: itsfahadahmed1234-creator/flame-chick-platform
 - Existing working branch: fix/pos-dinein-table-amendments-2026-12-09
 - Existing PR: #61, open, Draft, unmerged
-- Latest fully tested source/test head: `de50a87a0165a4d9e5ebb4a604b9fec54e474748`.
+- Latest fully tested source/test head: `1dbe8d92995c37410ce379d9cc1f69201965cca7`.
 - Base branch remains `release/pos-rider-delivery-optimization-2026-11-28`.
 - A documentation-only commit will advance the branch head; re-read the PR head before further edits.
+
+
+
+## December 16 update — scheduled Dine-in removed; current PR validation
+
+- Latest tested source/test head: `1dbe8d92995c37410ce379d9cc1f69201965cca7`. Existing PR #61 remains open, Draft and unmerged on `fix/pos-dinein-table-amendments-2026-12-09`.
+- There was no standalone `schedule-order` Edge Function or separate API route on this branch. The feature was the embedded POS scheduled Dine-in/preorder flow. Removed its order-entry controls, scheduled-orders table panel/actions, prep-time settings, timer/auto-open functions, and scheduled-order reopening path.
+- Product/deal availability scheduling remains intact, including Flame Hour. The Order API's legacy `scheduled_for`/`prepare_at` compatibility is intentionally retained for an older already-running POS build; the new POS no longer sends these fields and forces Dine-in `kitchen_timing='now'`.
+- New Dine-in orders now always require a table and save as `Open`. Existing Dine-in append, payment-only settlement, no-kitchen-amendment and table-release semantics remain unchanged.
+- Old locally stored Scheduled Dine-in checks are not deleted or silently converted. A top-level sync-pass guard runs before every fulfillment dispatcher, including for checks that already have a Production order ID, and preserves their order/outbox rows for Manager review.
+- Regression coverage verifies removed UI/timer/actions, normal immediate table-bound Dine-in, immediate V3 payloads, legacy Scheduled row preservation/no request send, and the guard's ordering before dispatch.
+
+### Validation on `1dbe8d9`
+
+All four required PR workflows passed:
+
+- POS Session and Dine-in Production Promotion Checks: run `49740970922` — success; includes full POS/release regression, native Chromium IndexedDB, allowlisted assets build and Worker-bundle validation without deployment.
+- POS Offline History Reconciliation Regression: run `49740970505` — success.
+- POS Arrival Chime and Compact Inbox Status: run `49740970477` — success.
+- QA POS Dine-in Revision and Payment Recovery on Local Supabase: run `49740970672` — success; disposable local stack, explicitly without log services, used for migrations and Dine-in revision/payment/idempotent replay/table-release regression.
+- The additional push promotion workflow `49740964766` also passed. No hosted Supabase migration, Production order/payment/table write, deployment, Worker upload or merge was performed.
+
+### Updated unresolved work — no scheduled-order feature is to be reintroduced
+
+1. Continue Phase 4 catalog-publication and Delivery-area configuration acceptance. The V3 API/server remains authoritative for item prices, active area and fee; SQL rechecks the fee under lock and returns `POS_DELIVERY_FEE_CHANGED` if configuration changes between API read and database commit. However, the original fee shown on an offline local Delivery draft is not yet compared to the fee at later sync. A fee change while offline can therefore result in the authoritative server total updating after the local receipt was printed. Design any snapshot guard so an exact retry of an order already accepted by Production can still retrieve/replay its original acknowledgement; do not add a naive pre-RPC stale-fee rejection.
+2. `status_command` remains an intentionally unmapped outbox kind. Keep order-status/cancel command work separate from order create snapshots and give each command a stable request identity plus canonical acknowledgement before connecting it to the outbox.
+3. Production-linked Dine-in table transfer remains blocked locally until a dedicated server transfer command exists. Do not retarget a frozen initial-create request.
+4. Complete manual/local acceptance for Dine-in, Takeaway and Delivery: offline save, refresh/reopen, reconnect, server-accepted/lost-response replay, retry, duplicate prevention, correct fees/status/payments and history reconciliation. User testing must not use the hosted Production site without explicit approval.
+5. Staff offline access remains deferred.
+
+### Next implementation step
+
+Continue Phase 4 with a narrowly scoped Delivery configuration snapshot/idempotency design and tests, then extend the cross-fulfillment acceptance matrix. Preserve current create/append/settlement dispatchers; do not revive scheduled Dine-in or use raw queue writes. Re-read the actual PR head before every write.
 
 ## What is implemented in this checkpoint
 
