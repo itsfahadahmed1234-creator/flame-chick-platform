@@ -415,7 +415,7 @@ test('POS runtime imports and Cloudflare allowlist packages all outbox modules',
   }
   assert.match(html,/createDeliveryCreateDispatcher/);
   assert.match(html,/deliveryCreateDispatcher\.dispatch\(order\.localOrderId/);
-  assert.match(Dispatch.toString(),/createDeliveryCreateDispatcher/);
+  assert.equal(typeof Dispatch.createDeliveryCreateDispatcher,'function');
 });
 
 test('manual retry preserves versioned outbox rows and does not reset Manager Review', () => {
