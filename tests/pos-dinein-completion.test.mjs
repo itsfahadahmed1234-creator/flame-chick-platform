@@ -74,8 +74,10 @@ test("initial POS INSERT persists the requested local revision instead of relyin
   assert.match(revisionMigration, /v_request_hash,v_revision,'pos',v_fulfillment,'new'/);
   assert.match(revisionMigration, /FLAME_CHICK_POS_ORDER_REVISION_INSERT_COLUMNS_MISMATCH/);
   assert.match(revisionMigration, /FLAME_CHICK_POS_ORDER_REVISION_INSERT_VALUES_MISMATCH/);
-  assert.match(posSyncSqlTest, /'request_hash',repeat\('1',64\),'local_revision',2/);
+  assert.match(posSyncSqlTest, /'request_hash',repeat\('1',64\),'client_request_hash',repeat\('a',64\),'local_revision',2/);
   assert.match(posSyncSqlTest, /SELECT local_revision FROM public\.orders WHERE local_order_id=dine_local::text\)<>2/);
+  assert.match(posSyncSqlTest, /pos_client_request_hash FROM public\.orders WHERE local_order_id=dine_local::text/);
+  assert.match(posSyncSqlTest, /client_request_hash',to_jsonb\(repeat\('d',64\)\)/);
 });
 
 test("a Served Dine-in full payment is atomic and exact payment retries cannot duplicate ledger or completion history", () => {
