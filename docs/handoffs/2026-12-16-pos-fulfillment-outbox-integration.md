@@ -7,9 +7,9 @@
 - Repository: itsfahadahmed1234-creator/flame-chick-platform
 - Existing working branch: fix/pos-dinein-table-amendments-2026-12-09
 - Existing PR: #61, open, Draft, unmerged
-- Tested source/test head before this documentation update: 5c0b21b510f8436bdfe04fe7866ac952f337fa31
-- Base branch remains release/pos-rider-delivery-optimization-2026-11-28.
-- The documentation commit will advance the branch head; always re-read the actual PR head before further edits.
+- Latest fully tested source/test head: `de50a87a0165a4d9e5ebb4a604b9fec54e474748`.
+- Base branch remains `release/pos-rider-delivery-optimization-2026-11-28`.
+- A documentation-only commit will advance the branch head; re-read the PR head before further edits.
 
 ## What is implemented in this checkpoint
 
@@ -35,22 +35,44 @@ For each create, the exact HTTP request body is frozen in the outbox before netw
 
 ### Queue and recovery protection
 
-- Scheduled-order state transitions (auto-open, cancel, assign table and send now) now call persistPosOrderAndQueue rather than writing a raw order snapshot directly into the queue store.
+- Scheduled-order state transitions (auto-open, cancel, assign table and send now) now call `persistPosOrderAndQueue` rather than writing a raw order snapshot directly into the queue store. This preserves the operation envelope and acknowledgement watermark, but **does not** mean those state changes have their own server command; see the unresolved command semantics below.
 - The paid-order recovery path now uses the same persistence helper instead of writing the order and deleting its queue row in separate transactions.
-- These changes preserve an existing versioned operation envelope and its acknowledgement watermark while retaining legacy queue compatibility for legacy rows.
+- The POS index and shared outbox modules were scanned for direct `orders`/`queue` writes. Remaining writes in the index are the pre-adapter fallback transaction (orders and queue changed atomically) and the dedicated `statusQueue` command writer. Queue/order projection writes otherwise use the transactional adapter.
 - The ordinary sync catch path updates the first versioned operation state through the transactional adapter; transient failures keep the same frozen request, and permanent failures remain Needs Review.
 - Delivery collection remains on the existing Online Orders path after Rider Delivered. The local Delivery create dispatcher rejects a pre-delivery cashier payment intent.
 
-## Validation on tested source/test head 5c0b21b510f8436bdfe04fe7866ac952f337fa31
+### Atomic local backup and restore
+
+- Added `apps/flame-chick-pos/backup-restore.js` and wired the existing Backup/Restore UI to it. The existing `FLAME-CHICK-POS-backup-v1` file format is unchanged; no IndexedDB version bump or database migration was introduced.
+- Backup export reads all nine local stores in one readonly IndexedDB transaction.
+- Restore validates all nine arrays, row/key shapes, duplicate keys, queue-to-order links, supported outbox schema version, and versioned queue identity/fingerprint/watermark contract before opening a write transaction.
+- Restore clears and repopulates all nine stores in one IndexedDB `readwrite` transaction and reports success only on transaction completion. Any write failure/interruption aborts the transaction, leaving the previous local database intact.
+- `Needs Review` operations and acknowledgement watermarks are restored unchanged. Native Chromium IndexedDB tests cover valid restore, invalid backup rejection before writes, interrupted transaction rollback, exact all-store replacement and review-state preservation.
+
+### Legacy status-command queue
+
+- Removed a superseded duplicate `compactStatusQueue` implementation. The active compaction now reads, collapses, clears and rebuilds the status queue inside one `readwrite` transaction.
+- Added `acknowledgeStatusQueueIntent`: after a status API acknowledgement, it compares the saved intent version and status and conditionally deletes the row in the same transaction. A newer cashier status selection cannot be erased by an older response.
+- This remains a separate legacy status-command stream, not a generic order create/append/payment outbox. The existing Order API status/cancel route has request-ID idempotency and server-side role checks, but scheduled-order actions are not yet wired to a durable command/reconciliation contract.
+
+### Dine-in table transfer guard
+
+- The local table-transfer action now refuses to change a Production-linked check because no dedicated server table-transfer command is currently implemented.
+- It also refuses a versioned/in-flight initial create, so a saved/frozen create request cannot keep an old table while the visible local order is silently rebased to another table.
+- The pre-Production initial Dine-in table rebase remains available when no server identity or pending versioned create operation exists.
+
+## Validation on tested source/test head `de50a87a0165a4d9e5ebb4a604b9fec54e474748`
 
 All four required PR workflows passed:
 
-- POS Session and Dine-in Production Promotion Checks: run 49719169934 — success. Includes full POS/release regression, native Chromium IndexedDB commit/abort/reopen acceptance, POS public-asset build and Worker bundle validation without deployment.
-- POS Offline History Reconciliation Regression: run 49719169987 — success.
-- POS Arrival Chime and Compact Inbox Status: run 49719169997 — success.
-- QA POS Dine-in Revision and Payment Recovery on Local Supabase: run 49719170010 — success. It started disposable local Supabase without log services, applied the repository migration history, exercised POS revisions, served Dine-in payment, idempotent replay and table release, and stopped the disposable stack.
+- POS Session and Dine-in Production Promotion Checks: run `49729493017` — success. Includes POS/release regression, native Chromium IndexedDB acceptance, allowlisted POS asset build and Worker-bundle validation without deployment.
+- POS Offline History Reconciliation Regression: run `49729492951` — success.
+- POS Arrival Chime and Compact Inbox Status: run `49729492950` — success.
+- QA POS Dine-in Revision and Payment Recovery on Local Supabase: run `49729493062` — success. It used a disposable local Supabase stack without log services, exercised the repository migration history, POS revision/payment/replay and table-release regressions, and stopped the stack.
 
-Native Chromium acceptance now exercises the Delivery create acknowledgement and the initial Dine-in create-to-append handoff against real IndexedDB with mocked network responses. It also retains the prior Takeaway create, linked Dine-in append, payment-only settlement, abort and reload coverage. No test request reaches Production.
+Native Chromium acceptance now additionally verifies the atomic nine-store backup snapshot/restore, validation-before-write, rollback after an interrupted restore, and preservation of a `Needs Review` operation and its acknowledgement watermark. It also covers the Dine-in initial create-to-append handoff, Delivery create acknowledgement, Takeaway create, linked append, payment-only settlement, abort and reload. No test request reached Production.
+
+A separate Cloudflare status named `Workers Builds: flame-chick-platform` reported failure on this branch. It is not one of the four required POS PR workflows; no direct Cloudflare build/deploy action was invoked and its deployment impact was not independently verified. The PR's `upload-review-version` job was skipped.
 
 ## What this does not mean
 
@@ -58,11 +80,11 @@ This is a meaningful reliability milestone, not permission to call the POS fully
 
 The following still need a deliberate audit or separately defined operation contract:
 
-1. Explicit backup restore: currently a user-confirmed destructive replacement of local stores. Audit validation and restore crash recovery separately; do not mix it with normal sync dispatch.
-2. Scheduled cancellation and changing a scheduled order to send now: queue-envelope overwrites are now prevented, but the server command/acknowledgement semantics for changing an already frozen scheduled request still need a dedicated review.
-3. Server-linked table transfer and order cancellation/status changes: keep these distinct from append/create operations until their actor, request identity, revision and server acknowledgement are defined.
-4. statusQueue remains a separate status command stream, not a local order outbox operation.
-5. Continue the full direct IndexedDB write inventory. Normal create routes and the scheduled/recovery queue-overwrite paths in this checkpoint are covered; do not assume every historical/manual/restore writer is migrated.
+1. Explicit local backup/restore is now atomic and covered by native IndexedDB tests. This does not validate a backup against Production data or authorize restoring over another terminal/browser's current data.
+2. Scheduled cancellation, assign-table, auto-open and send-now still need dedicated operation semantics. Their local projection persistence now preserves the outbox envelope, but a frozen initial create payload remains immutable; a changed local schedule/status/table must not be mistaken for a server update.
+3. Server-linked Dine-in table transfer is now blocked locally until a dedicated Production transfer command exists. Pre-Production rebasing is also blocked once the initial create is versioned/in-flight.
+4. The legacy `statusQueue` compaction and exact-intent acknowledgement are now transactional, but this queue remains a separate command stream. Scheduled cancellation has not yet been wired end-to-end to a durable command and canonical acknowledgement.
+5. The current POS index and shared outbox modules have had a direct order/queue IndexedDB write inventory; any newly discovered/manual recovery path must still use the transactional adapter. Do not bypass it with raw writes or deletes.
 6. Phase 4 historical catalog-publication and Delivery-area configuration validation remains separate and unstarted. Never trust a client-provided total or fee.
 7. Keep the full cross-fulfillment acceptance matrix: offline save, refresh/reopen, network interruption after server acceptance, exact idempotent replay, reload, retry, server history match, payment state, no duplicate orders/payments, and catalog/Delivery configuration changes between save and sync.
 
@@ -77,10 +99,11 @@ The following still need a deliberate audit or separately defined operation cont
 
 ## Immediate next work
 
-1. Continue from this exact PR and branch after verifying the new documentation commit/head.
-2. Audit explicit backup restore, scheduled command semantics, table transfer/cancel/statusQueue and all remaining direct IndexedDB writes.
-3. Keep each next operation contract separate and migrate it end-to-end: frozen request, atomic order/outbox persistence, first-operation dispatch, exact server response, and atomic acknowledgement.
-4. Re-run all four PR workflows on the final source/test head before asking for review deployment or merge approval.
+1. Continue from PR #61 and this branch only; re-read the actual head before changing files.
+2. Define and test scheduled cancellation as a status command with stable request identity, role/branch enforcement, offline behavior, and canonical status reconciliation. The API/SQL cancellation route already exists, but the POS scheduled-order flow does not use it end-to-end.
+3. Define server-backed schedule update/send-now and table-assignment/transfer operations. Do not reuse the create/append request, overwrite a frozen descriptor, or silently mutate only the local projection.
+4. Continue Phase 4 catalog-publication and Delivery-area configuration snapshot/trust validation, then run cross-fulfillment offline/replay tests.
+5. Re-run all four PR workflows on the final source/test head before asking for review deployment or merge approval.
 
 ## Absolute constraints
 
