@@ -1,10 +1,26 @@
 # Flame Chick POS — current continuation handoff
-**Last updated:** December 15, 2026  
+**Last updated:** December 16, 2026  
 **Read this document first when starting a new chat on the POS offline-first reliability work.**  
 **Implementation plan:** [POS offline-first reliability correction plan](2026-12-12-pos-offline-first-reliability-plan.md)  
 **Phase 3 shared-outbox design:** [Backward-compatible shared operation/outbox contract](2026-12-13-pos-shared-outbox-contract-design.md)  
 **Latest transactional outbox handoff:** [Transactional IndexedDB outbox adapter](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)  
 **Latest operation map:** [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md)
+
+## December 16, 2026 — latest continuation checkpoint
+
+**Validated source/test head:** 5c0b21b510f8436bdfe04fe7866ac952f337fa31. PR #61 remains open, Draft and unmerged on the existing POS branch.
+
+The December 16 implementation adds dedicated immutable create dispatch for Dine-in, Takeaway and Delivery; Dine-in create hands later additions/payment into append or same-revision settlement operations in the acknowledgement transaction. The existing Takeaway dispatcher is now shared internally with a separate Delivery wrapper, while preserving local Takeaway → API pickup and Delivery → API delivery mappings. Delivery create remains unpaid until Rider Delivered and Cashier collection remains in Online Orders. Scheduled-order transitions and legacy paid-order recovery now persist through the shared adapter so raw snapshots do not overwrite versioned queue envelopes.
+
+**Four PR checks passed on the validated source/test head:**
+- Promotion 49719169934 — success (full POS regression, native Chromium IndexedDB, asset build, non-deploying Worker bundle validation).
+- Offline History 49719169987 — success.
+- Arrival/Layout 49719169997 — success.
+- Disposable local-Supabase 49719170010 — success (local migration history, POS revision/payment/replay/table-release checks; no log services).
+
+Read [December 16 fulfillment outbox integration](2026-12-16-pos-fulfillment-outbox-integration.md) for file-level detail and the exact next audit. The older December 15 section below is historical, not the current resume point.
+
+No hosted Production order/payment/table writes, hosted DB changes, migration, merge, deployment or live traffic change. Staff offline access remains deferred. NEVER access Supabase Logs, Logs Explorer, Log Query or Log Ingestion.
 
 ## December 15, 2026 — current implementation and exact resume point
 
