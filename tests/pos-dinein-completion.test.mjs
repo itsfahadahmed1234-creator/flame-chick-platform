@@ -683,7 +683,7 @@ test("payment-only Dine-in closes use the dedicated settlement command and never
 
   const settlementDispatcher=sourceBetween(
     orderOutboxDispatch,
-    "function createDineInSettleDispatcher(options){",
+    "function createDineInSettleDispatcher(options) {",
     "return Object.freeze({ createTakeawayCreateDispatcher"
   );
   assert.match(settlementDispatcher,/action:\s*'settle_dinein_payment'/);
@@ -701,7 +701,7 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
   );
   const settlementDispatcher=sourceBetween(
     orderOutboxDispatch,
-    "function createDineInSettleDispatcher(options){",
+    "function createDineInSettleDispatcher(options) {",
     "return Object.freeze({ createTakeawayCreateDispatcher"
   );
   const localValidation=sourceBetween(settlementDispatcher,"function validateLocalOrder(order, operation){","function buildRequest(operation){");
