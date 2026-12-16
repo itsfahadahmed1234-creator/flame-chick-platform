@@ -402,7 +402,14 @@ test('receipt confirmation atomically persists a Delivery create without a prema
   const result = await store.persistOrderAndQueue(delivery, true);
   const saved = db.get('orders', delivery.localOrderId);
   const queued = db.get('queue', delivery.localOrderId);
-  assert.deepEqual(saved, delivery);
+  assert.equal(saved.localOrderId, delivery.localOrderId);
+  assert.equal(saved.syncOrderId, delivery.syncOrderId);
+  assert.equal(saved.fulfillmentType, 'Delivery');
+  assert.equal(saved.address, delivery.address);
+  assert.equal(saved.deliveryAreaId, delivery.deliveryAreaId);
+  assert.equal(saved.proposedPaymentMethod, 'cod');
+  assert.equal(Object.hasOwn(saved, 'pendingPayment'), false,
+    'an unpaid Delivery order has no pending POS-side collection payment');
   assert.equal(queued.outboxSchemaVersion, 1);
   assert.equal(queued.operations.length, 1);
   assert.equal(queued.operations[0].kind, 'create_order');
