@@ -1698,3 +1698,26 @@ test('POS Delivery cashier collection commits a durable outbox request while Web
   assert.match(sync,/if\(!catalogReady\)/,
     'a pending financial acknowledgement remains retryable even when the menu snapshot is unavailable');
 });
+
+
+test('POS Delivery payment modal restores its durable request and never starts a second payment ID',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  const openStart=html.indexOf('async function openPaymentCollection(');
+  const submitStart=html.indexOf('async function submitOrderPaymentCollection(',openStart);
+  const end=html.indexOf('async function confirmDeliveryReturn(',submitStart);
+  const open=html.slice(openStart,submitStart);
+  const submit=html.slice(submitStart,end);
+  assert.ok(openStart>=0&&submitStart>openStart&&end>submitStart);
+  assert.ok(open.includes('pendingRequestId||crypto.randomUUID()'));
+  assert.ok(open.includes('sent:Boolean(pending)'));
+  assert.ok(submit.includes('state.posLocal&&state.localOrderId'));
+  assert.ok(submit.includes('posOrderOutboxStore.appendOperation('));
+  assert.ok(submit.includes('operationId:state.requestId'));
+  assert.ok(submit.includes('kind:\'delivery_collect\''));
+  assert.ok(submit.includes('request_id:state.requestId'));
+  assert.ok(submit.includes('await syncPending()'));
+  assert.ok(submit.indexOf('posOrderOutboxStore.appendOperation(')<submit.indexOf('await syncPending()'));
+  assert.ok(submit.includes('if(!state.posLocal)'));
+  assert.ok(submit.includes('flameChickOrderRequest(\'POST\',null,paymentRequest)'),
+    'non-POS Website orders keep the existing direct payment route');
+});
