@@ -86,26 +86,26 @@ BEGIN
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
   SELECT pg_catalog.count(*) INTO v_count
-  FROM pg_catalog.regexp_matches(v_definition,'request_hash,[[:space:]]*source','g');
+  FROM pg_catalog.regexp_matches(v_definition,'request_hash,[[:space:]]*local_revision,[[:space:]]*source','g');
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_INSERT_COLUMNS_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.regexp_replace(
-    v_definition,'request_hash,[[:space:]]*source',
-    'request_hash,pos_client_request_hash,source'
+    v_definition,'request_hash,[[:space:]]*local_revision,[[:space:]]*source',
+    'request_hash,pos_client_request_hash,local_revision,source'
   );
 
   SELECT pg_catalog.count(*) INTO v_count
-  FROM pg_catalog.regexp_matches(v_definition,'v_request_hash,[[:space:]]*''pos''','g');
+  FROM pg_catalog.regexp_matches(v_definition,'v_request_hash,[[:space:]]*v_revision,[[:space:]]*''pos''','g');
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_INSERT_VALUES_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.regexp_replace(
-    v_definition,'v_request_hash,[[:space:]]*''pos''',
-    'v_request_hash,v_client_request_hash,''pos'''
+    v_definition,'v_request_hash,[[:space:]]*v_revision,[[:space:]]*''pos''',
+    'v_request_hash,v_client_request_hash,v_revision,''pos'''
   );
 
   IF pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
      OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'','''')')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
-     OR pg_catalog.strpos(v_definition,'request_hash,pos_client_request_hash,source')=0
-     OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,''pos''')=0 THEN
+     OR pg_catalog.strpos(v_definition,'request_hash,pos_client_request_hash,local_revision,source')=0
+     OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0 THEN
     RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_PATCH_INCOMPLETE';
   END IF;
 
@@ -125,7 +125,7 @@ BEGIN
      OR pg_catalog.to_regclass('public.orders') IS NULL
      OR pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
-     OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,''pos''')=0
+     OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0
      OR NOT EXISTS(
        SELECT 1 FROM pg_catalog.pg_attribute
        WHERE attrelid='public.orders'::regclass
