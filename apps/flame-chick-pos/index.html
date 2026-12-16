@@ -2281,6 +2281,7 @@ async function submitOrderPaymentCollection(){
           orderId:state.orderId,
           localOrderId:local.localOrderId,
           syncOrderId:local.syncOrderId,
+          localRevision:null,
           payment:{request_id:state.requestId,amount,payment_method:method}
         },
         createdAt:nextOrder.updatedAt
