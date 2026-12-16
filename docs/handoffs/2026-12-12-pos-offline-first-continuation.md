@@ -7,6 +7,15 @@
 **Latest transactional outbox handoff:** [Transactional IndexedDB outbox adapter](2026-12-14-pos-transactional-outbox-indexeddb-adapter.md)  
 **Latest operation map:** [POS operation-to-acknowledgement map](2026-12-14-pos-operation-acknowledgement-map.md)
 
+
+## December 16, 2026 — review preview refreshed
+
+- Updated the existing POS review alias to Worker version **63** (`0b9f9338-6080-4a11-b8a9-424d25623c81`). Preview URL: https://dinein-review-flamechickpos.itsfahadahmed1234.workers.dev
+- Upload workflow: [run 49778252551](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/49778252551), source commit `d0ad1cb4cbb9eb5312c3f9a1e42240df7740d716`. It completed the full POS regression suite, allowlisted asset build and Wrangler dry-run before uploading 6 changed assets as a version-only review candidate.
+- Cloudflare version metadata confirms alias `dinein-review` points to version 63. The live Production deployment remains on its existing version at 100%; no Worker deployment or traffic percentage was changed.
+- **Important backend boundary:** this review version uses the existing live Production Supabase resources. Use it for visual/read-only inspection only. Do not submit test orders, payments, table saves, cancellations or other writes from the preview.
+- The one-time push trigger used to run this upload has been reverted. The review workflow is back to its manual approval input; routine pushes do not upload a review version.
+
 ## December 16, 2026 — replay-safe cross-fulfillment outbox checkpoint
 
 Latest tested source/test head: 807005951be7380b06b68df586af88790d61afbb. PR #61 remains open, Draft and unmerged on fix/pos-dinein-table-amendments-2026-12-09.
@@ -17,7 +26,7 @@ Latest tested source/test head: 807005951be7380b06b68df586af88790d61afbb. PR #61
 - POS-origin Delivery payment collection after Rider Delivered now uses durable delivery_collect: same request ID/amount/method survives reload; local pending payment and operation are stored atomically; exact Production order/payment-ledger acknowledgement clears it and advances the outbox watermark. Website-origin payment remains on the existing direct Online Orders route.
 - Four required PR workflows passed on this head: Promotion 49770352859, Offline History 49770352897, Arrival/Layout 49770352884, disposable local-Supabase regression 49770352876. Push Promotion  also passed. The local DB run used a disposable stack without log services and stopped it after completion. Native Chromium IndexedDB additionally verifies POS Delivery payment save, real database close/reopen, exact frozen-request retry and atomic acknowledgement.
 - Remaining: supervised offline/reload/reconnect/manual acceptance for all fulfilments; status_command is still unmapped; Production-linked table transfer remains blocked pending a dedicated server command; staff offline access remains deferred.
-- No Production writes, hosted migrations, deploy, Worker upload/promotion, merge or review upload occurred. Supabase Logs / Logs Explorer / Log Query / Log Ingestion remain strictly prohibited.
+- No Production writes, hosted migrations, live deployment or traffic promotion occurred. The only Worker upload is the version-only review preview documented above; the live Production deployment remains at 100%. Supabase Logs / Logs Explorer / Log Query / Log Ingestion remain strictly prohibited.
 
 ## December 16, 2026 — latest continuation checkpoint (supersedes older resume points)
 
