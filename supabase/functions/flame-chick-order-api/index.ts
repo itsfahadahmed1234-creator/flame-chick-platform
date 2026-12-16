@@ -100,6 +100,126 @@ async function readAsService(path: string): Promise<{ ok: true; data: unknown } 
 }
 
 
+async function lookupCommittedPosSyncReplay(
+  body: Record<string,unknown>,
+  context: StaffContext
+): Promise<{ok:true;found:false}|{ok:true;found:true;body:Record<string,unknown>}|{ok:false;status:number;body:Record<string,unknown>}> {
+  const localOrderId=typeof body.local_order_id==="string"?body.local_order_id.trim():"";
+  const revision=body.local_revision;
+  const fulfillmentType=String(body.fulfillment_type??"").trim().toLowerCase();
+  if(!POS_ID_RE.test(localOrderId)||!Number.isSafeInteger(revision)||Number(revision)<1||
+     !["delivery","pickup","dine_in"].includes(fulfillmentType)) return {ok:true,found:false};
+
+  const clientRequestHash=await sha256Hex(stableJson(body));
+  if(!/^[0-9a-f]{64}$/.test(clientRequestHash)){
+    return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_HASH_FAILED",message:"The original POS request could not be verified for a safe retry."}}};
+  }
+
+  const query=new URLSearchParams();
+  query.set("select","id,order_number,local_order_id,local_revision,fulfillment_type,status,payment_status,subtotal,delivery_fee,delivery_fee_waived,delivery_fee_before_waiver,total,paid_amount,balance_due,currency_code,created_at,pos_client_request_hash");
+  query.set("restaurant_id","eq."+context.restaurant_id);
+  query.set("branch_id","eq."+context.branch_id);
+  query.set("source","eq.pos");
+  query.set("local_order_id","eq."+localOrderId);
+  query.set("limit","2");
+  const result=await readAsService("orders?"+query.toString());
+  if(!result.ok||!Array.isArray(result.data)){
+    return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_LOOKUP_UNAVAILABLE",message:"Production could not verify whether this exact POS request was already accepted. The saved order is preserved; retry synchronization when the database connection is available."}}};
+  }
+  const rows=result.data.filter(isObject);
+  if(rows.length===0) return {ok:true,found:false};
+  if(rows.length!==1){
+    return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_IDENTITY_AMBIGUOUS",message:"Production returned more than one order for this POS identity. The saved request was not acknowledged."}}};
+  }
+  const order=rows[0];
+  if(Number(order.local_revision)!==Number(revision)) return {ok:true,found:false};
+  if(String(order.fulfillment_type||"").toLowerCase()!==fulfillmentType||
+     String(order.local_order_id||"")!==localOrderId){
+    return {ok:false,status:409,body:{ok:false,error:{code:"POS_ORDER_IDENTITY_CONFLICT",message:"This local POS order ID is linked to a different Production order or fulfilment type."}}};
+  }
+
+  const savedHash=typeof order.pos_client_request_hash==="string"?order.pos_client_request_hash:"";
+  if(!/^[0-9a-f]{64}$/.test(savedHash)) return {ok:true,found:false};
+  if(savedHash!==clientRequestHash){
+    return {ok:false,status:409,body:{ok:false,error:{code:"POS_ORDER_REVISION_CONFLICT",message:"This revision was already accepted with different request details. The original saved operation has been preserved for Manager review."}}};
+  }
+
+  let amendmentRequestId:string|null=null;
+  if(String(body.amendment_mode||"replace").trim().toLowerCase()==="append"){
+    amendmentRequestId=typeof body.amendment_request_id==="string"?body.amendment_request_id.trim():"";
+    if(!POS_ID_RE.test(amendmentRequestId)){
+      return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_APPEND_ACK_MISSING",message:"The saved Dine-in append request is missing its original acknowledgement identity."}}};
+    }
+    const historyQuery=new URLSearchParams();
+    historyQuery.set("select","request_id,metadata");
+    historyQuery.set("order_id","eq."+String(order.id));
+    historyQuery.set("request_id","eq."+amendmentRequestId);
+    historyQuery.set("action","eq.pos_dine_in_items_added");
+    historyQuery.set("limit","2");
+    const history=await readAsService("order_status_history?"+historyQuery.toString());
+    if(!history.ok||!Array.isArray(history.data)||
+       history.data.filter(isObject).length!==1){
+      return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_APPEND_ACK_MISSING",message:"Production has the saved revision but could not verify its exact Dine-in append acknowledgement. The operation remains queued."}}};
+    }
+  }
+
+  let payment:Record<string,unknown>|null=null;
+  if(isObject(body.payment)){
+    const requestId=typeof body.payment.request_id==="string"?body.payment.request_id.trim():"";
+    const amount=body.payment.amount;
+    const method=typeof body.payment.payment_method==="string"?body.payment.payment_method.trim().toLowerCase():"";
+    if(!POS_ID_RE.test(requestId)||typeof amount!=="number"||!Number.isFinite(amount)||amount<=0||
+       !["cash","card","bank","wallet","other"].includes(method)){
+      return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_PAYMENT_INVALID",message:"The saved payment operation could not be verified for an exact retry."}}};
+    }
+    const paymentQuery=new URLSearchParams();
+    paymentQuery.set("select","id,amount,payment_method,status,idempotency_key");
+    paymentQuery.set("order_id","eq."+String(order.id));
+    paymentQuery.set("idempotency_key","eq."+requestId);
+    paymentQuery.set("limit","2");
+    const payments=await readAsService("payments?"+paymentQuery.toString());
+    const rows=payments.ok&&Array.isArray(payments.data)?payments.data.filter(isObject):[];
+    if(rows.length!==1||String(rows[0].status||"").toLowerCase()!=="succeeded"||
+       Number(rows[0].amount)!==amount||
+       String(rows[0].payment_method||"").toLowerCase()!==method||
+       !POS_ID_RE.test(String(rows[0].id||""))){
+      return {ok:false,status:503,body:{ok:false,error:{code:"POS_SYNC_REPLAY_PAYMENT_ACK_MISSING",message:"Production could not verify the exact payment ledger entry attached to this POS request. Do not collect payment again; the operation remains queued."}}};
+    }
+    payment={
+      payment_id:rows[0].id,
+      request_id:requestId,
+      amount:Number(rows[0].amount),
+      payment_method:String(rows[0].payment_method).toLowerCase()
+    };
+  }
+
+  const responseBody:Record<string,unknown>={
+    ok:true,
+    already_processed:true,
+    stale_revision:false,
+    order_id:order.id,
+    order_number:order.order_number,
+    local_order_id:order.local_order_id,
+    local_revision:Number(order.local_revision),
+    status:order.status,
+    payment_status:order.payment_status,
+    fulfillment_type:order.fulfillment_type,
+    subtotal:Number(order.subtotal),
+    delivery_fee:Number(order.delivery_fee),
+    delivery_fee_waived:order.delivery_fee_waived===true,
+    delivery_fee_before_waiver:order.delivery_fee_before_waiver??null,
+    total:Number(order.total),
+    paid_amount:Number(order.paid_amount),
+    balance_due:Number(order.balance_due),
+    currency_code:order.currency_code,
+    created_at:order.created_at,
+    ...(amendmentRequestId?{amendment_request_id:amendmentRequestId}:{}),
+    ...(payment||{})
+  };
+  return {ok:true,found:true,body:responseBody};
+}
+
+
 type V3CatalogContract = {
   validateSnapshot(snapshot: unknown): { ok: boolean; code?: string; message?: string };
   isBranchOrderingEnabled(snapshot: unknown, branchId: string, fulfillmentType: string): boolean;
@@ -795,6 +915,7 @@ async function buildStaffPosSyncPayload(
 
   const localOrderId = typeof body.local_order_id === "string" ? body.local_order_id.trim() : "";
   const revision = body.local_revision;
+  const clientRequestHash = await sha256Hex(stableJson(body));
   const fulfillmentType = String(body.fulfillment_type ?? "").trim().toLowerCase();
   if (!POS_ID_RE.test(localOrderId) || !Number.isSafeInteger(revision) || Number(revision) < 1 ||
       !["delivery","pickup","dine_in"].includes(fulfillmentType)) {
@@ -887,7 +1008,7 @@ async function buildStaffPosSyncPayload(
       if (!POS_ID_RE.test(candidate)) return websiteError("POS_DELIVERY_AREA_REQUIRED","Choose a listed delivery area.",400);
       const area = config.areas.find(row => row.id === candidate);
       if (!area) return websiteError("POS_DELIVERY_AREA_UNAVAILABLE","The selected delivery area is not active for this branch.",409);
-      const fee = Number(area.delivery_fee);
+        const fee = Number(area.delivery_fee);
       if (!Number.isFinite(fee) || fee < 0) return websiteError("POS_DELIVERY_FEE_INVALID","The delivery area fee is not configured correctly.",503);
       areaId = String(area.id);
       areaName = String(area.name);
@@ -902,6 +1023,16 @@ async function buildStaffPosSyncPayload(
       return websiteError("POS_DELIVERY_SELECTION_INVALID","Choose a listed area or Not Listed / Other.",400);
     }
     deliveryFeeBeforeWaiver = deliveryFee;
+    if(input.fee_snapshot!==undefined){
+      if(typeof input.fee_snapshot!=="number"||!Number.isFinite(input.fee_snapshot)||
+         input.fee_snapshot<0||Math.round(input.fee_snapshot*100)!==input.fee_snapshot*100){
+        return websiteError("POS_DELIVERY_FEE_SNAPSHOT_INVALID","The saved Delivery fee snapshot is invalid. Refresh the order and confirm the fee before sending it.",400);
+      }
+      if(Number(input.fee_snapshot)!==deliveryFeeBeforeWaiver){
+        return websiteError("POS_DELIVERY_FEE_CHANGED",
+          "The configured Delivery fee changed from Rs. "+input.fee_snapshot+" to Rs. "+deliveryFeeBeforeWaiver+". Refresh the order and confirm the updated receipt before sending it.",409);
+      }
+    }
     deliveryFeeWaived = input.free_delivery === true;
     if (deliveryFeeWaived) deliveryFee = 0;
     delivery = {
@@ -911,7 +1042,8 @@ async function buildStaffPosSyncPayload(
       other_locality:otherLocality,
       address,
       instructions:instructions || null,
-      free_delivery:deliveryFeeWaived
+      free_delivery:deliveryFeeWaived,
+      fee_snapshot:deliveryFeeBeforeWaiver
     };
   } else if (body.delivery !== undefined && body.delivery !== null) {
     return websiteError("POS_NON_DELIVERY_FIELDS_INVALID","Dine-in and Takeaway orders cannot contain delivery details.",400);
@@ -996,8 +1128,13 @@ async function buildStaffPosSyncPayload(
     posPayment = {request_id:requestId,amount,payment_method:method};
   }
 
+  if(!/^[0-9a-f]{64}$/.test(clientRequestHash)){
+    return websiteError("POS_REQUEST_HASH_FAILED","The original POS request could not be secured for safe retry.",503);
+  }
+
   const canonical: Record<string,unknown> = {
     source:"pos",
+    client_request_hash:clientRequestHash,
     restaurant_id:context.restaurant_id,
     branch_id:context.branch_id,
     actor_user_id:actorId,
