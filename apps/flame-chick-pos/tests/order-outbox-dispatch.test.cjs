@@ -624,6 +624,247 @@ function createDineInHarness(initialOrder, options = {}) {
   };
 }
 
+
+function initialDineInCreateOrder(overrides = {}) {
+  const base = {
+    orderSource: 'POS',
+    localOrderId: 'LOCAL-DINEIN-CREATE-001',
+    syncOrderId: 'a7000000-0000-4000-8000-000000000001',
+    localRevision: 1,
+    fulfillmentType: 'Dine-in',
+    checkoutPending: false,
+    status: 'Open',
+    syncStatus: 'pending',
+    syncAttempts: 0,
+    lastSyncError: '',
+    nextSyncAt: 0,
+    createdAt: '2026-12-15T09:00:00.000Z',
+    updatedAt: '2026-12-15T09:00:00.000Z',
+    catalogPublicationId: 'publication-47',
+    catalogVersion: 47,
+    customerName: 'Initial Dine-in Customer',
+    phone: '',
+    notes: '',
+    tableId: 'table-4',
+    tableNumber: 'Table 4',
+    subtotal: 400,
+    total: 400,
+    paymentStatus: 'Unpaid',
+    paidAmount: 0,
+    balanceDue: 400,
+    items: [{ productId: 'product-base', variantId: 'variant-base', quantity: 1, price: 400 }]
+  };
+  const merged = { ...base, ...overrides };
+  if (!Object.prototype.hasOwnProperty.call(overrides, 'initialDineInSyncSnapshot')) {
+    merged.initialDineInSyncSnapshot = cloneForTest(base);
+  }
+  return merged;
+}
+
+function createDineInCreateHarness(initialOrder, options = {}) {
+  let order = cloneForTest(initialOrder);
+  let queue = cloneForTest(initialOrder);
+  const sends = [];
+  let buildCalls = 0;
+  let response = options.response || null;
+  const store = {
+    async read(localOrderId) {
+      assert.equal(localOrderId, initialOrder.localOrderId);
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async persistOrderAndQueue(nextOrder, queued, persistOptions) {
+      order = cloneForTest(nextOrder);
+      if (queued !== false) {
+        if (persistOptions?.preserveLegacy && !(Number(queue.outboxSchemaVersion) > 0)) queue = cloneForTest(nextOrder);
+        else queue = Outbox.wrapLegacyQueueRow(nextOrder);
+      }
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async ensureEnvelope(localOrderId) {
+      assert.equal(localOrderId, initialOrder.localOrderId);
+      if (!(Number(queue.outboxSchemaVersion) > 0)) queue = Outbox.wrapLegacyQueueRow(queue);
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async attachRequest(localOrderId, operationId, request) {
+      queue = Outbox.attachRequest(queue, operationId, request);
+      return { order: cloneForTest(order), queue: cloneForTest(queue), operation: cloneForTest(queue.operations[0]) };
+    },
+    async updateOperation(localOrderId, operationId, changes, orderChanges) {
+      queue = Outbox.updateOperation(queue, operationId, changes);
+      order = { ...order, ...cloneForTest(orderChanges || {}) };
+      return { order: cloneForTest(order), queue: cloneForTest(queue) };
+    },
+    async acknowledgeOperation(localOrderId, acknowledgement, updater) {
+      const acknowledged = cloneForTest(queue.operations[0]);
+      queue = Outbox.acknowledgeOperation(queue, acknowledgement);
+      order = cloneForTest(typeof updater === 'function' ? updater(cloneForTest(order), acknowledged) : { ...order, ...cloneForTest(updater || {}) });
+      return { order: cloneForTest(order), queue: cloneForTest(queue), acknowledgedOperation: acknowledged };
+    }
+  };
+  const dispatcher = Dispatch.createDineInCreateDispatcher({
+    outbox: Outbox,
+    store,
+    readOrder: async localOrderId => {
+      assert.equal(localOrderId, initialOrder.localOrderId);
+      return cloneForTest(order);
+    },
+    buildSyncPayload: (...args) => { buildCalls++; return buildDineInPayload(...args); },
+    syncPayloadContentSignature: SyncV3.syncPayloadContentSignature,
+    sendRequest: async request => {
+      sends.push(cloneForTest(request));
+      if (options.onSend) await options.onSend(request, {
+        get order() { return cloneForTest(order); },
+        set order(value) { order = cloneForTest(value); }
+      });
+      if (options.sendRequest) return options.sendRequest(request, response);
+      return cloneForTest(response || {
+        ok: true,
+        order_id: DINEIN_SERVER_ID,
+        order_number: 'FC-DINEIN-CREATE-1',
+        local_order_id: initialOrder.syncOrderId,
+        local_revision: Number(request.body.local_revision),
+        fulfillment_type: 'dine_in',
+        status: 'new',
+        payment_status: 'unpaid',
+        total: 400,
+        paid_amount: 0,
+        balance_due: 400
+      });
+    },
+    acknowledgementMatches: SyncV3.acknowledgementMatches,
+    paymentIntentAcknowledged: SyncCoordinator.paymentIntentAcknowledged,
+    acknowledgeLocalPayment: OfflineQueue.acknowledgeLocalPayment,
+    getInitialDineInCoreChanges: OfflineQueue.getInitialDineInCoreChanges,
+    buildDineInAppendItems: OfflineQueue.buildDineInAppendItemsFromRemote,
+    enqueueAppend: OfflineQueue.enqueueAppend,
+    applyServerState: (latest, server) => ({
+      ...latest,
+      serverOrderId: server.order_id,
+      serverOrderNumber: server.order_number || '',
+      serverLocalOrderId: server.local_order_id,
+      serverLocalRevision: Number(server.local_revision),
+      serverStatus: String(server.status || '').toLowerCase(),
+      serverPaymentStatus: String(server.payment_status || 'unpaid').toLowerCase(),
+      serverPaidAmount: Number(server.paid_amount) || 0,
+      serverBalanceDue: Number(server.balance_due) || 0,
+      status: String(server.status || '').toLowerCase() === 'completed' ? 'Completed' : 'Open',
+      paymentStatus: String(server.payment_status || 'unpaid').toLowerCase() === 'paid' ? 'Paid' : 'Unpaid',
+      paidAmount: Number(server.paid_amount) || 0,
+      balanceDue: Number(server.balance_due) || 0,
+      checkoutPending: false,
+      syncAttempts: 0,
+      lastSyncError: '',
+      nextSyncAt: 0,
+      syncedAt: '2026-12-15T09:05:00.000Z'
+    }),
+    snapshot: { schemaVersion: 3, publicationId: 'publication-47', versionId: 'version-47' },
+    branchId: 'branch-1',
+    buildOptions: {},
+    createAppendRequestId: () => DINEIN_APPEND_2,
+    now: () => new Date('2026-12-15T09:05:00.000Z')
+  });
+  return {
+    dispatcher, store, sends,
+    get order() { return cloneForTest(order); },
+    get queue() { return cloneForTest(queue); },
+    get buildCalls() { return buildCalls; },
+    setOrder(value) { order = cloneForTest(value); }
+  };
+}
+
+test('initial Dine-in create freezes the original snapshot and acknowledges the exact Production revision', async () => {
+  const order = initialDineInCreateOrder();
+  const harness = createDineInCreateHarness(order);
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.equal(harness.sends.length, 1);
+  assert.equal(harness.sends[0].body.fulfillment_type, 'dine_in');
+  assert.equal(harness.sends[0].body.local_order_id, order.syncOrderId);
+  assert.equal(harness.sends[0].body.local_revision, 1);
+  assert.deepEqual(harness.sends[0].body.items, buildDineInPayload(order).items);
+  assert.equal(harness.queue.operations.length, 0);
+  assert.equal(harness.queue.lastAcknowledgedSequence, 1);
+  assert.equal(harness.queue.lastAcknowledgedOperationId, order.syncOrderId);
+  assert.equal(harness.order.serverOrderId, DINEIN_SERVER_ID);
+  assert.equal(harness.order.serverLocalRevision, 1);
+  assert.equal(harness.order.syncStatus, 'synced');
+});
+
+test('initial Dine-in create sends the original revision, then turns later offline additions into one append revision', async () => {
+  const order = initialDineInCreateOrder();
+  const added = { productId: 'product-added', variantId: 'variant-added', quantity: 1, price: 300 };
+  const harness = createDineInCreateHarness(order, {
+    onSend: async (_request, context) => {
+      context.order = {
+        ...context.order,
+        localRevision: 2,
+        items: [...context.order.items, added],
+        subtotal: 700,
+        total: 700
+      };
+    }
+  });
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.equal(harness.sends[0].body.local_revision, 1);
+  assert.deepEqual(harness.sends[0].body.items, buildDineInPayload(order).items);
+  assert.equal(harness.order.serverOrderId, DINEIN_SERVER_ID);
+  assert.equal(harness.order.serverLocalRevision, 1);
+  assert.equal(harness.order.localRevision, 2);
+  assert.deepEqual(harness.order.pendingDineInAppends[0].items, [added]);
+  assert.equal(harness.order.pendingDineInAppends[0].baseServerRevision, 1);
+  assert.equal(harness.order.pendingDineInAppends[0].localRevision, 2);
+  assert.equal(harness.order.syncStatus, 'pending');
+});
+
+test('initial Dine-in create rejects non-additive table changes before any network send', async () => {
+  const order = initialDineInCreateOrder();
+  const harness = createDineInCreateHarness(order);
+  harness.setOrder({ ...order, tableId: 'table-5', tableNumber: 'Table 5' });
+  await assert.rejects(harness.dispatcher.dispatch(order.localOrderId), {
+    code: 'POS_OUTBOX_DINEIN_CREATE_CORE_DRIFT'
+  });
+  assert.equal(harness.sends.length, 0);
+});
+
+test('initial Dine-in create can carry the exact local full-payment request when no newer items exist', async () => {
+  const order = initialDineInCreateOrder({
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    paidAmount: 400,
+    balanceDue: 0,
+    localDineInPaidAmount: 400,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 400, method: 'cash' }
+  });
+  const harness = createDineInCreateHarness(order, {
+    response: {
+      ok: true,
+      order_id: DINEIN_SERVER_ID,
+      order_number: 'FC-DINEIN-CREATE-1',
+      local_order_id: order.syncOrderId,
+      local_revision: 1,
+      fulfillment_type: 'dine_in',
+      status: 'completed',
+      payment_status: 'paid',
+      total: 400,
+      paid_amount: 400,
+      balance_due: 0,
+      request_id: PAYMENT_ID,
+      amount: 400,
+      payment_method: 'cash',
+      payment_id: PAYMENT_LEDGER_ID
+    }
+  });
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.equal(harness.sends[0].body.payment.request_id, PAYMENT_ID);
+  assert.equal(harness.order.localDineInPaymentSyncState, 'confirmed');
+  assert.equal(harness.order.pendingPayment, undefined);
+  assert.equal(harness.order.syncStatus, 'synced');
+});
+
 test('Dine-in append freezes the exact V3 amendment request and atomically acknowledges its watermark', async () => {
   const harness = createDineInHarness(dineInOrder());
   const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
