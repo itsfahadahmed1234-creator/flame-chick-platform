@@ -1658,3 +1658,43 @@ test('Delivery collection is refused before Rider Delivered or when the saved ba
   await assert.rejects(changedBalance.dispatcher.dispatch(DELIVERY_LOCAL_ID),{code:'POS_OUTBOX_DELIVERY_COLLECT_LOCAL_MISMATCH'});
   assert.equal(changedBalance.sends.length,0);
 });
+
+
+test('POS Delivery cashier collection commits a durable outbox request while Website orders keep their direct flow',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  const findStart=html.indexOf('async function findLocalPosDeliveryOrder(');
+  const openStart=html.indexOf('async function openPaymentCollection(',findStart);
+  const submitStart=html.indexOf('async function submitOrderPaymentCollection(',openStart);
+  const returnStart=html.indexOf('async function confirmDeliveryReturn(',submitStart);
+  assert.ok(findStart>=0&&openStart>findStart&&submitStart>openStart&&returnStart>submitStart);
+  const lookup=html.slice(findStart,openStart);
+  const open=html.slice(openStart,submitStart);
+  const submit=html.slice(submitStart,returnStart);
+  assert.match(lookup,/orderSource\|\|''\)\.toUpperCase\(\)==='POS'/);
+  assert.match(lookup,/serverOrderId\|\|''\)===key/);
+  assert.match(open,/pending\.requestId/);
+  assert.match(open,/localOrderId:local\?\.localOrderId/);
+  assert.match(open,/sent:Boolean\(pending\)/);
+  assert.ok(submit.indexOf('posOrderOutboxStore.appendOperation(')>0,
+    'the POS payment intent and durable operation must be saved before synchronization');
+  assert.ok(submit.indexOf('window.FlameChickPosOrderOutbox.createOperation(')<
+    submit.indexOf('posOrderOutboxStore.appendOperation('));
+  assert.ok(submit.indexOf('await posOrderOutboxStore.appendOperation(')<
+    submit.indexOf('const result=await syncPending()'));
+  assert.match(submit,/pendingPayment:savedPayment/);
+  assert.match(submit,/state\.posLocal&&state\.localOrderId/);
+  assert.match(submit,/pendingPayment==null/);
+  assert.match(submit,/action:'collect_payment'/,
+    'the Website-origin fallback retains the existing Order API collection route');
+  assert.match(submit,/if\(!state\.posLocal\)/);
+  const syncStart=html.indexOf('async function syncPendingUnifiedPosOrderPass(){');
+  const syncEnd=html.indexOf('async function syncPendingUnifiedPosOrders()',syncStart);
+  const sync=html.slice(syncStart,syncEnd);
+  const collectionDispatch=sync.indexOf('if(isDelivery&&order.serverOrderId&&order.pendingPayment)');
+  const catalogCheck=sync.indexOf('if(String(order.catalogPublicationId||\'\')!==String(catalogSnapshot.publicationId||\'\')');
+  assert.ok(collectionDispatch>0&&catalogCheck>collectionDispatch,
+    'post-Delivered payment replay must run before catalog-version checks');
+  assert.match(sync,/deliveryCollectionQueueIds/);
+  assert.match(sync,/if\(!catalogReady\)/,
+    'a pending financial acknowledgement remains retryable even when the menu snapshot is unavailable');
+});
