@@ -34,6 +34,21 @@
       String(expected.payment_method || '').toLowerCase() === paymentMethod(actual);
   }
 
+  function createOrderSnapshotSignature(order, outbox) {
+    if (!isRecord(order)) return '';
+    const fields = [
+      'orderSource','localOrderId','syncOrderId','localRevision','fulfillmentType',
+      'createdAt','customerName','phone','address','area','areaId','deliveryAreaId',
+      'deliveryLocality','otherLocality','deliveryInstructions','deliveryFee',
+      'deliveryFeeWaived','deliveryFeeBeforeWaiver','proposedPaymentMethod',
+      'paymentMethod','notes','items','subtotal','discount','total',
+      'catalogPublicationId','catalogVersion','tableId','tableNumber'
+    ];
+    const snapshot = {};
+    for (const field of fields) snapshot[field] = order[field] === undefined ? null : order[field];
+    return outbox.stableStringify(snapshot);
+  }
+
   function createPosCreateDispatcher(options) {
     const config = options || {};
     const fulfillmentType = String(config.fulfillmentType || 'takeaway').trim().toLowerCase();
@@ -153,10 +168,9 @@
         throw fail('A different Takeaway payment intent is now saved locally than the one in the immutable create operation.', 'POS_OUTBOX_LOCAL_PAYMENT_DRIFT', 409);
       }
 
-      const currentBody = buildSyncPayload(current, snapshot, branchId, buildOptions);
-      if (syncPayloadContentSignature(currentBody) !==
-          syncPayloadContentSignature(operation.request.body)) {
-        throw fail('The Takeaway order content changed after its create request was frozen. The original request remains queued for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+      if (createOrderSnapshotSignature(current, outbox) !==
+          createOrderSnapshotSignature(source, outbox)) {
+        throw fail('The local order content changed after its immutable create snapshot was saved. The original request remains queued for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
       }
 
       const attemptedAt = now();
@@ -452,19 +466,23 @@
       let current = await readOrder(id);
       if (!isRecord(current)) throw fail('The initial Dine-in order disappeared before dispatch.', 'POS_OUTBOX_ORDER_NOT_FOUND', 409);
       let additions = validateCurrent(current, operation);
-      const prepared = buildRequest(operation);
       let request = operation.request;
-      if (request) {
-        if (!outbox.sameOperationPayload(request, prepared)) {
-          throw fail('The frozen Dine-in create request differs from its original snapshot. Keep the original request for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
-        }
-      } else {
+      if (!request) {
+        const prepared = buildRequest(operation);
         const attached = await store.attachRequest(id, operation.operationId, prepared);
         request = attached.operation?.request;
       }
-      if (!isRecord(request) || !request.body ||
-          outbox.stableStringify(request) !== outbox.stableStringify(prepared)) {
-        throw fail('The exact initial Dine-in create request was not durably prepared before dispatch.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
+      if (!isRecord(request) || !isRecord(request.body) ||
+          request.endpoint !== 'flame-chick-order-api' ||
+          String(request.method || '').toUpperCase() !== 'POST' ||
+          request.query !== null ||
+          request.body.action !== 'sync_pos_order' ||
+          String(request.body.local_order_id || '') !== String(operation.syncOrderId) ||
+          Number(request.body.local_revision) !== Number(operation.targetRevision) ||
+          String(request.body.fulfillment_type || '').toLowerCase() !== 'dine_in' ||
+          !operation.requestFingerprint ||
+          operation.requestFingerprint !== outbox.stableStringify(request)) {
+        throw fail('The exact initial Dine-in create request is missing or does not match its immutable operation identity.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
       }
 
       current = await readOrder(id);
@@ -784,18 +802,36 @@
           throw fail('An attached Dine-in payment must remain on the final append and match the locally saved full-balance payment. No request was sent.', 'POS_OUTBOX_DINEIN_APPEND_PAYMENT_MISMATCH', 409);
         }
 
-        const prepared = buildRequest(operation);
         let request = operation.request;
+        let fullOrderPayload;
         if (request) {
-          if (!outbox.sameOperationPayload(request, prepared.descriptor)) {
-            throw fail('The frozen Dine-in append request differs from its immutable revision snapshot. The original request remains queued for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+          if (!isRecord(request.body) || !Array.isArray(request.body.full_order_items) ||
+              request.body.amendment_request_id !== operation.operationId ||
+              Number(request.body.base_server_revision) !== Number(operation.baseRevision)) {
+            throw fail('The frozen Dine-in append request does not match its immutable append operation.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
           }
+          fullOrderPayload = clone(request.body);
+          fullOrderPayload.items = clone(request.body.full_order_items);
+          delete fullOrderPayload.full_order_items;
+          delete fullOrderPayload.amendment_mode;
+          delete fullOrderPayload.base_server_revision;
+          delete fullOrderPayload.amendment_request_id;
         } else {
+          const prepared = buildRequest(operation);
           const attached = await store.attachRequest(id, operation.operationId, prepared.descriptor);
           request = attached.operation?.request;
+          fullOrderPayload = prepared.fullOrderPayload;
         }
         if (!isRecord(request) || !request.body ||
-            outbox.stableStringify(request) !== outbox.stableStringify(operation.request || request)) {
+            request.endpoint !== 'flame-chick-order-api' ||
+            String(request.method || '').toUpperCase() !== 'POST' ||
+            request.query !== null ||
+            request.body.action !== 'sync_pos_order' ||
+            String(request.body.local_order_id || '') !== String(operation.syncOrderId) ||
+            Number(request.body.local_revision) !== Number(operation.targetRevision) ||
+            String(request.body.fulfillment_type || '').toLowerCase() !== 'dine_in' ||
+            !operation.requestFingerprint && operation.request ||
+            operation.request && operation.requestFingerprint !== outbox.stableStringify(request)) {
           throw fail('The exact Dine-in append request was not durably prepared before dispatch.', 'POS_OUTBOX_REQUEST_UNPREPARED', 409);
         }
 
@@ -882,7 +918,7 @@
           }
           let nextOrder = acknowledgeAppend(latestOrder, operation.operationId, response.local_revision);
           nextOrder = applyServerState(nextOrder, response);
-          nextOrder.serverSyncContentSignature = syncPayloadContentSignature(prepared.fullOrderPayload);
+          nextOrder.serverSyncContentSignature = syncPayloadContentSignature(fullOrderPayload);
           nextOrder.lastCommittedDineInAppend = {
             ...clone(nextOrder.lastCommittedDineInAppend),
             outboxRequest: clone(acknowledged.request)
