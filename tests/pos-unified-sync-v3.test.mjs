@@ -179,6 +179,23 @@ test('POS synchronizes customer-selected Chicken Burgers variants with repeat ca
 });
 
 
+test('new Dine-in requests always use immediate kitchen timing and omit retired schedule fields', () => {
+  const s = snapshot();
+  const order = baseOrder({
+    fulfillmentType: 'Dine-in',
+    phone: '',
+    tableId: 'T3',
+    tableNumber: 'Table 3',
+    kitchenTiming: 'schedule',
+    arrivalTime: '2026-12-16T12:00:00.000Z',
+    prepareAt: '2026-12-16T11:30:00.000Z'
+  });
+  const payload = sync.buildSyncPayload(order, s, IDS.branch, { contract, dealView });
+  assert.equal(payload.kitchen_timing, 'now');
+  assert.equal(Object.hasOwn(payload, 'scheduled_for'), false);
+  assert.equal(Object.hasOwn(payload, 'prepare_at'), false);
+});
+
 test('content signature ignores local revision/payment request but detects content changes',()=>{
   const s=snapshot(),order=baseOrder({fulfillmentType:'Dine-in',phone:'',tableId:'T3',tableNumber:'Table 3'});
   const first=sync.orderContentSignature(order,s,IDS.branch,{contract,dealView});

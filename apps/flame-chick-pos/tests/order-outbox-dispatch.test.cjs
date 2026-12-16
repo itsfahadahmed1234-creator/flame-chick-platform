@@ -866,6 +866,25 @@ function createDineInCreateHarness(initialOrder, options = {}) {
   };
 }
 
+test('legacy Scheduled Dine-in create is preserved for Manager review and never sent', async () => {
+  const order = initialDineInCreateOrder({
+    status: 'Scheduled',
+    arrivalTime: '2026-12-16T12:00:00.000Z',
+    prepareAt: '2026-12-16T11:30:00.000Z',
+    kitchenTiming: 'schedule'
+  });
+  const harness = createDineInCreateHarness(order);
+  await assert.rejects(
+    () => harness.dispatcher.dispatch(order.localOrderId),
+    error => error.code === 'POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED'
+  );
+  assert.equal(harness.sends.length, 0);
+  assert.equal(harness.order.status, 'Scheduled');
+  assert.equal(harness.queue.operations.length, 1);
+  assert.equal(harness.queue.operations[0].state, 'pending');
+  assert.equal(harness.queue.operations[0].request, undefined);
+});
+
 test('initial Dine-in create freezes the original snapshot and acknowledges the exact Production revision', async () => {
   const order = initialDineInCreateOrder();
   const harness = createDineInCreateHarness(order);

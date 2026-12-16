@@ -248,9 +248,7 @@
         };
       }
     }
-    const kitchenTiming = fulfillment_type === 'dine_in'
-      ? (String(identity.kitchenTiming || '').toLowerCase() === 'schedule' ? 'schedule' : 'now')
-      : null;
+    const kitchenTiming = fulfillment_type === 'dine_in' ? 'now' : null;
     const proposedPaymentMethod = fulfillment_type === 'delivery'
       ? String(identity.proposedPaymentMethod || identity.paymentMethod || 'COD').trim().toLowerCase()
       : null;
@@ -294,10 +292,6 @@
       payload.table_reference = String(identity.tableId || identity.tableReference || '').trim() || null;
       payload.table_label_snapshot = String(identity.tableNumber || identity.tableLabel || '').trim() || null;
       payload.kitchen_timing = kitchenTiming;
-      if (kitchenTiming === 'schedule') {
-        payload.scheduled_for = identity.arrivalTime || null;
-        payload.prepare_at = identity.prepareAt || null;
-      }
     }
     return payload;
   }

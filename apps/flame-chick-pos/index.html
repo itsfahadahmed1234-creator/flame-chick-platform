@@ -123,27 +123,6 @@
 .place-order-btn:hover{background:var(--brand-dark)}
 .order-footer .small-actions{margin-top:8px}
 .order-footer .small-actions .btn{min-height:36px}
-/* Pre-order section */
-.preorder-mode-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.preorder-mode-btn{padding:10px 8px;font-size:13px;font-weight:700;border-radius:8px;background:var(--nav);border:1.5px solid var(--line);cursor:pointer;text-align:center;transition:all .15s}
-.preorder-mode-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
-.preorder-arrival{margin-top:10px;display:none}
-.preorder-arrival.show{display:block}
-.arrival-label{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px}
-.arrival-quick-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.arrival-quick-btn{padding:12px 6px;font-size:14px;font-weight:800;border-radius:8px;background:#fff;border:1.5px solid var(--line);cursor:pointer;text-align:center;transition:all .15s}
-.arrival-quick-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
-.arrival-custom{margin-top:8px;display:none}
-.arrival-custom.show{display:block}
-.arrival-custom input[type="time"]{width:100%;min-height:42px;font-size:16px;font-weight:700;text-align:center;border:1.5px solid var(--line);border-radius:8px;padding:8px}
-.arrival-summary{margin-top:8px;padding:8px 10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12px;color:#166534;display:none}
-.arrival-summary.show{display:block}
-.kitchen-timing-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
-.kitchen-timing-btn{padding:10px 8px;font-size:13px;font-weight:700;border-radius:8px;background:var(--nav);border:1.5px solid var(--line);cursor:pointer;text-align:center;transition:all .15s}
-.kitchen-timing-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
-.prep-time-setting{display:flex;align-items:center;gap:8px;margin-top:6px}
-.prep-time-setting input{width:60px;min-height:32px;text-align:center;font-weight:700;font-size:14px}
-.prep-time-setting label{font-size:12px;color:var(--muted)}
 /* Orders page */
 .orders-page{min-height:calc(100vh - 72px);padding-top:16px}
 .orders-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:13px}
@@ -551,28 +530,6 @@ html,body{background:var(--bg);overflow:hidden}
   #printArea .receipt-paper *{box-sizing:border-box!important;max-width:100%!important}
   .receipt-actions,.receipt-head{display:none!important}
 }
-.scheduled-orders-section{margin-top:8px;padding-top:8px;border-top:1px dashed #d8d1ca}
-.scheduled-divider{text-align:center;position:relative;margin:0 20px 10px}
-.scheduled-divider::before{content:'';position:absolute;left:0;right:0;top:50%;border-top:1px solid #d8d1ca}
-.scheduled-divider span{position:relative;background:#fffdfb;padding:0 10px;font-size:10px;font-weight:900;color:#69727e;letter-spacing:1px}
-.scheduled-orders-body{padding:0 20px 16px}
-.scheduled-card{border:1px solid #e0d8d1;border-radius:11px;padding:12px 14px;margin-bottom:8px;background:#fff;position:relative}
-.scheduled-card.overdue{border-color:#f0a28e;background:#fff8f5}
-.scheduled-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}
-.scheduled-card-name{font-size:13px;font-weight:900;color:#202934}
-.scheduled-card-time{font-size:11px;font-weight:700;color:var(--brand,#ef4b2f);white-space:nowrap}
-.scheduled-card-row{display:flex;justify-content:space-between;font-size:11px;color:#68727f;margin-bottom:2px}
-.scheduled-card-label{color:#98a2b3;font-weight:700}
-.scheduled-card-total{font-size:13px;font-weight:900;color:#202934}
-.scheduled-card-actions{display:flex;gap:6px;flex-wrap:wrap}
-.scheduled-card-actions .btn{flex:1 1 auto;min-width:calc(50% - 3px);min-height:32px;font-size:10px;font-weight:900;border-radius:8px;padding:5px 8px}
-.scheduled-edit-btn{background:var(--nav,#1c2530);color:#fff;border:1px solid var(--nav,#1c2530)}
-.scheduled-assign-btn{background:#f0fdf4;color:#166534;border:1px solid #86efac}
-.scheduled-sendnow-btn{background:#fff8db;color:#92400e;border:1px solid #fcd34d}
-.scheduled-cancel-btn{background:#fff;color:#c0392b;border:1px solid #c0392b}
-.scheduled-cancel-btn:hover{background:#c0392b;color:#fff}
-.scheduled-due-tag{display:inline-block;font-size:9px;font-weight:900;color:#b45309;background:#fff8db;border:1px solid #fcd34d;border-radius:5px;padding:2px 6px;margin-top:4px}
-
 .table-tile.current{outline:2px solid var(--accent,#d97706);outline-offset:-2px}
 .table-tile.disabled{opacity:.55;cursor:not-allowed}
 .table-tile.disabled:hover{transform:none;box-shadow:none}
@@ -1499,7 +1456,6 @@ html,body{background:var(--bg);overflow:hidden}
     <div class="stat"><div class="label">Local POS Queue</div><div class="value" id="queueCountText">0</div><div class="sub">Automatic cloud sync is not enabled</div></div>
   </div>
   <div class="system-grid" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
-    <div class="stat"><div class="label">Pre-Order Settings</div><div class="value" style="display:flex;align-items:center;gap:8px"><label style="font-size:12px;color:var(--muted)">Default Prep Time (min)</label><input id="prepTimeInput" type="number" min="5" max="120" step="5" value="30" style="width:60px;min-height:30px;text-align:center;font-weight:700;font-size:14px;border:1px solid var(--line);border-radius:6px"><button class="btn" id="savePrepTimeBtn" type="button" style="min-height:30px;font-size:11px;padding:4px 10px">Save</button></div><div class="sub">Prepare At = Arrival - Prep Time</div></div>
     <div class="stat"><div class="label">Incoming Order Sound</div><div class="value order-sound-controls"><label><input id="onlineOrderSoundEnabled" type="checkbox" checked> Enabled</label><button class="btn" id="onlineOrderSoundTestBtn" type="button" style="font-size:11px;padding:5px 9px">Test sound</button></div><div class="sub">One alert for each newly received pending Website order. POS orders and later status updates stay silent.</div></div>
     <div class="stat" style="grid-column:1/-1">
       <div class="label">Printing</div>
@@ -1551,11 +1507,6 @@ html,body{background:var(--bg);overflow:hidden}
       <button type="button" class="type-btn" data-type="Dine-in">Dine-in</button>
     </div><select id="orderType" hidden><option selected>Delivery</option><option>Takeaway</option><option>Dine-in</option></select></section>
     <section class="order-section" id="dineTableSection" style="display:none"><div class="section-label">Table</div><div class="dine-table-bar"><button id="selectTableBtn" class="btn table-select-btn" type="button">Select table</button><span id="selectedTableBadge" class="table-badge">No table</span></div></section>
-    <section class="order-section" id="preorderSection" style="display:none"><div class="section-label">Dine-in Mode</div><div class="preorder-mode-row" id="preorderModeButtons"><button type="button" class="preorder-mode-btn active" data-preorder="immediate">Immediate</button><button type="button" class="preorder-mode-btn" data-preorder="preorder">Pre-Order</button></div>
-    <div class="preorder-arrival" id="preorderArrival"><div class="arrival-label">Customer arrival</div><div class="arrival-quick-row" id="arrivalQuickRow"><button type="button" class="arrival-quick-btn active" data-offset="0">Now</button><button type="button" class="arrival-quick-btn" data-offset="15">15 min</button><button type="button" class="arrival-quick-btn" data-offset="30">30 min</button><button type="button" class="arrival-quick-btn" data-offset="45">45 min</button><button type="button" class="arrival-quick-btn" data-offset="60">1 hour</button><button type="button" class="arrival-quick-btn" data-offset="custom">Custom</button></div>
-    <div class="arrival-custom" id="arrivalCustom"><input type="time" id="arrivalTimeInput" value=""></div>
-    <div class="arrival-summary" id="arrivalSummary"></div></div>
-    <div class="kitchen-timing-row" id="kitchenTimingRow" style="display:none"><button type="button" class="kitchen-timing-btn" data-kitchen="now">Send to Kitchen Now</button><button type="button" class="kitchen-timing-btn active" data-kitchen="schedule">Schedule</button></div></section>
     <section class="order-section"><div class="section-label">Customer</div><div id="customerFields" class="customer-mini">
       <div class="field"><label>Customer Name</label><input id="customerName" placeholder="Customer name" autocomplete="off"></div>
       <div class="field"><label>Phone</label><input id="phone" inputmode="tel" placeholder="03XXXXXXXXX" autocomplete="off"></div>
@@ -1630,10 +1581,7 @@ html,body{background:var(--bg);overflow:hidden}
   <div class="tables-head"><div><h3 id="tablesModalTitle">Open Tables</h3><p id="tablesModalHint">Open checks stay active until payment is completed.</p></div><button class="close-btn" type="button" onclick="closeModal('tablesModal')">×</button></div>
   <div class="tables-tools"><button class="btn" id="manageTablesBtn" type="button">Manage Tables</button><span id="tablesMeta"></span></div>
   <div id="tablesBody" class="tables-body"></div>
-  <div id="scheduledOrdersSection" class="scheduled-orders-section" style="display:none">
-    <div class="scheduled-divider"><span>SCHEDULED ORDERS</span></div>
-    <div id="scheduledOrdersBody" class="scheduled-orders-body"></div>
-  </div>
+  
 </div></div>
 <div id="manageTablesModal" class="modal-wrap"><div class="modal manage-tables-modal">
   <div class="tables-head"><div><h3>Table Management</h3><p>Add, rename or deactivate tables. Historical orders are never deleted.</p></div><button class="close-btn" type="button" onclick="closeModal('manageTablesModal')">×</button></div>
@@ -2485,13 +2433,8 @@ function consumeNewWebsiteOrderNotifications(orders){
   return result.newIds;
 }
 let receiptEditContext=null;
-let dineInMode='immediate';
-let arrivalOffsetMin=0;
-let customArrivalISO=null;
-let kitchenTiming='now';
-let defaultPrepMinutes=30;
 let printSettings={counterEnabled:true,kitchenEnabled:false,counterLabel:'Counter Receipt',kitchenLabel:'Kitchen KOT',qzPrinterName:'',qzDirectEnabled:true,qzPrimaryPreferenceVersion:1};
-let scheduledCheckTimer=null;
+
 function closeModal(id){$(id)?.classList.remove('open');if(id==='choiceModal'){posPizzaChoice=null;posModifierChoice=null;posDealChoice=null}}
 function openModal(id){$(id)?.classList.add('open')}
 function applyPrintSettings(){
@@ -3127,7 +3070,7 @@ function showPage(which){
   if(tablesTab){tablesTab.hidden=isOrders||isHistory;tablesTab.setAttribute('aria-hidden',(isOrders||isHistory)?'true':'false');}
   if(isOrders){ renderKanban(); if(!inboxOrders.size && navigator.onLine) loadInitialOnlineInbox(); }
 }
-function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;cart=[];if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';resetPreorderState();updateOrderFieldsByType();renderCart();resetMenuToStart()}
+function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;cart=[];if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';updateOrderFieldsByType();renderCart();resetMenuToStart()}
 
 function clearCurrentOrderEntry(){
   const hadData=cart.length||['customerName','phone','address','area','deliveryLocality','notes'].some(id=>String($(id)?.value||'').trim())||$('freeDeliveryCheckbox')?.checked||selectedTableId||window.editingLocalOrderId;
@@ -3415,7 +3358,6 @@ function calculatePosDeliveryFee(configuredFee,freeDelivery){
 function updateOrderFieldsByType(){
  const t=$('orderType').value; const delivery=t==='Delivery'; const dine=t==='Dine-in';
  $('addressField').style.display=(delivery?'grid':'none'); $('areaField').style.display=(delivery?'grid':'none'); $('deliveryLocalityField').style.display=(delivery&&['not listed','not listed / other'].includes(normalizeLookupText($('area').value))?'grid':'none'); $('tableField').style.display='none'; $('dineTableSection').style.display=dine?'block':'none';
- $('preorderSection').style.display=dine?'block':'none';
  $('orderHint').textContent=dine?'Table service':delivery?'Delivery order':'Fast counter entry';
  const cod=$('paymentButtons')?.querySelector('.cod-btn');
  const paymentRule=$('paymentRule');
@@ -3429,94 +3371,10 @@ function updateOrderFieldsByType(){
    }
  }
  if(paymentRule) paymentRule.textContent=delivery?'COD is available for delivery only.':'COD is disabled because this is not a delivery order.';
- if(!dine){dineInMode='immediate';arrivalOffsetMin=0;customArrivalISO=null;kitchenTiming='now';$('kitchenTimingRow').style.display='none';}
  updateFreeDeliveryControl();
 }
 
-function computeArrivalISO(){
- if(dineInMode!=='preorder')return null;
- if(arrivalOffsetMin===0&&customArrivalISO===null)return null;
- if(customArrivalISO)return customArrivalISO;
- const d=new Date();d.setMinutes(d.getMinutes()+arrivalOffsetMin);return d.toISOString();
-}
-function formatArrivalTime(iso){
- if(!iso)return'';
- const d=new Date(iso);
- let h=d.getHours(),m=d.getMinutes(),ampm=h>=12?'PM':'AM';h=h%12||12;
- return h+':'+String(m).padStart(2,'0')+' '+ampm;
-}
-function computePrepareAtISO(arrivalISO,prepMin){
- if(!arrivalISO)return null;
- const a=new Date(arrivalISO);a.setMinutes(a.getMinutes()-prepMin);return a.toISOString();
-}
-function updateArrivalSummary(){
- const iso=computeArrivalISO();
- const el=$('arrivalSummary');
- if(!iso){el.classList.remove('show');el.textContent='';return;}
- const prepAt=computePrepareAtISO(iso,defaultPrepMinutes);
- el.textContent='Arrival: '+formatArrivalTime(iso)+(prepAt?' · Prepare at: '+formatArrivalTime(prepAt):'');
- el.classList.add('show');
-}
-function bindPreorderControls(){
- const preorderBtns=$('preorderModeButtons');
- if(preorderBtns)preorderBtns.addEventListener('click',e=>{
-   const btn=e.target.closest('.preorder-mode-btn');if(!btn)return;
-   preorderBtns.querySelectorAll('.preorder-mode-btn').forEach(b=>b.classList.remove('active'));
-   btn.classList.add('active');
-   dineInMode=btn.dataset.preorder||'immediate';
-   const arrivalEl=$('preorderArrival');
-   const timingRow=$('kitchenTimingRow');
-   if(dineInMode==='preorder'){
-     arrivalEl.classList.add('show');
-     timingRow.style.display='grid';
-     if(!customArrivalISO){arrivalOffsetMin=30;updateArrivalQuickSelection(30);}
-     updateArrivalSummary();
-   }else{
-     arrivalEl.classList.remove('show');
-     timingRow.style.display='none';
-     arrivalOffsetMin=0;customArrivalISO=null;kitchenTiming='now';
-     updateArrivalSummary();
-   }
- });
- const quickBtns=$('arrivalQuickRow');
- if(quickBtns)quickBtns.addEventListener('click',e=>{
-   const btn=e.target.closest('.arrival-quick-btn');if(!btn)return;
-   quickBtns.querySelectorAll('.arrival-quick-btn').forEach(b=>b.classList.remove('active'));
-   btn.classList.add('active');
-   const val=btn.dataset.offset;
-   if(val==='custom'){
-     customArrivalISO=null;arrivalOffsetMin=0;
-     $('arrivalCustom').classList.add('show');
-     const now=new Date();let h=now.getHours(),m=now.getMinutes();
-     h=h%12||12;const ampm=now.getHours()>=12?'PM':'AM';
-     const defaultTime=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
-     $('arrivalTimeInput').value=defaultTime;
-     $('arrivalTimeInput').setAttribute('data-ampm',ampm);
-     updateCustomArrivalFromInput();
-   }else{
-     $('arrivalCustom').classList.remove('show');
-     customArrivalISO=null;arrivalOffsetMin=Number(val)||0;
-     updateArrivalSummary();
-   }
- });
- const timeInput=$('arrivalTimeInput');
- if(timeInput)timeInput.addEventListener('change',()=>updateCustomArrivalFromInput());
- const kitchenBtns=$('kitchenTimingRow');
- if(kitchenBtns)kitchenBtns.addEventListener('click',e=>{
-   const btn=e.target.closest('.kitchen-timing-btn');if(!btn)return;
-   kitchenBtns.querySelectorAll('.kitchen-timing-btn').forEach(b=>b.classList.remove('active'));
-   btn.classList.add('active');
-   kitchenTiming=btn.dataset.kitchen||'schedule';
- });
- const saveBtn=$('savePrepTimeBtn');
- if(saveBtn)saveBtn.addEventListener('click',async()=>{
-   const val=Number($('prepTimeInput').value)||30;
-   defaultPrepMinutes=Math.max(5,Math.min(120,val));
-   $('prepTimeInput').value=defaultPrepMinutes;
-   await put(STORES.settings,{key:'defaultPrepMinutes',value:defaultPrepMinutes,updatedAt:new Date().toISOString()});
-   updateArrivalSummary();
-    showToast('Prep time saved: '+defaultPrepMinutes+' min');
-  });
+function bindPosSettingsControls(){
   const savePrintBtn=$('savePrintingBtn');
   if(savePrintBtn)savePrintBtn.addEventListener('click',async()=>{
     printSettings.counterEnabled=$('counterEnabled').checked;
@@ -3632,64 +3490,12 @@ function bindPreorderControls(){
     }
   });
 }
-function updateCustomArrivalFromInput(){
- const raw=$('arrivalTimeInput')?.value;
- if(!raw)return;
- const today=new Date();
- const [h,m]=raw.split(':').map(Number);
- const d=new Date(today.getFullYear(),today.getMonth(),today.getDate(),h||0,m||0,0);
- customArrivalISO=d.toISOString();
- arrivalOffsetMin=0;
- updateArrivalSummary();
-}
-function updateArrivalQuickSelection(offsetMin){
- const btns=$('arrivalQuickRow');
- if(!btns)return;
- btns.querySelectorAll('.arrival-quick-btn').forEach(b=>b.classList.toggle('active',b.dataset.offset===String(offsetMin)));
-}
-function resetPreorderState(){
- dineInMode='immediate';arrivalOffsetMin=0;customArrivalISO=null;kitchenTiming='now';
- $('arrivalCustom')?.classList.remove('show');
- $('preorderArrival')?.classList.remove('show');
- $('arrivalSummary')?.classList.remove('show');
- $('arrivalSummary').textContent='';
- const preorderBtns=$('preorderModeButtons');
- if(preorderBtns)preorderBtns.querySelectorAll('.preorder-mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.preorder==='immediate'));
- const quickBtns=$('arrivalQuickRow');
- if(quickBtns)quickBtns.querySelectorAll('.arrival-quick-btn').forEach(b=>b.classList.toggle('active',b.dataset.offset==='30'));
- const kitchenBtns=$('kitchenTimingRow');
- if(kitchenBtns){kitchenBtns.querySelectorAll('.kitchen-timing-btn').forEach(b=>b.classList.toggle('active',b.dataset.kitchen==='schedule'));kitchenBtns.style.display='none';}
-}
 
-function startScheduledOrderChecker(){
-  if(scheduledCheckTimer)clearInterval(scheduledCheckTimer);
-  scheduledCheckTimer=setInterval(checkScheduledOrders,30000);
-  checkScheduledOrders();
-}
-async function checkScheduledOrders(){
-  if(!db)return;
-  try{
-    const orders=await all(STORES.orders);
-    const now=Date.now();
-    let changed=false;
-    for(const o of orders){
-      if(o.status!=='Scheduled')continue;
-      const prepareAt=Date.parse(String(o.prepareAt||''));
-      if(!Number.isFinite(prepareAt))continue;
-      if(now>=prepareAt && (o.tableId||o.tableNumber)){
-        o.status='Open';o.updatedAt=new Date().toISOString();
-        await persistPosOrderAndQueue(o,true);
-        changed=true;
-      }
-    }
-    if(changed)render();
-  }catch(e){console.debug('scheduled order check',e.message)}
-}
 async function init(){
   $('orderType').value='Delivery';
   $('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));
   setupCashierControls();
-  bindPreorderControls();
+  bindPosSettingsControls();
   updateNetworkStatus();
   try{
     db=await openDB();
@@ -3699,7 +3505,7 @@ async function init(){
     try{ await compactStatusQueue(); }catch(e){ console.debug('status queue cleanup skipped',e.message); }
     $('dbStatus').textContent='Ready';
     try{await loadLocal(); await loadTables(); await ensureDeliveryAreas();}catch(e){console.debug('local load skipped',e.message);}
-    const ps=await get(STORES.settings,'defaultPrepMinutes');if(ps?.value)defaultPrepMinutes=Number(ps.value)||30;$('prepTimeInput').value=defaultPrepMinutes;
+    
     try{
       const pp=await get(STORES.settings,'printSettings');
       if(pp?.value&&typeof pp.value==='object'){
@@ -3747,7 +3553,7 @@ async function init(){
     setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders and table occupancy.');
   });
 
-  startScheduledOrderChecker();
+  
   if(navigator.onLine){syncPending();syncStatusUpdates();schedulePosOrderSyncRetry();}
 }
 
@@ -4650,151 +4456,11 @@ async function getOpenDineCheckForTable_(table){
     if(o.fulfillmentType!=='Dine-in') return false;
     if(String(o.paymentStatus||'Unpaid').toLowerCase()==='paid') return false;
     const status=String(o.status||'').toLowerCase();
-    if(status==='completed' || status==='cancelled' || status==='merged') return false;
+    if(['completed','cancelled','merged','scheduled'].includes(status)) return false;
     return String(o.tableId||'')===String(table.id) || String(o.tableNumber||'')===String(table.name);
   }) || null;
 }
 
-async function renderScheduledOrders(){
-  const section=$('scheduledOrdersSection');
-  const body=$('scheduledOrdersBody');
-  if(!section||!body)return;
-  if(!db){section.style.display='none';return}
-  const orders=await all(STORES.orders);
-  const scheduled=orders.filter(o=>o.status==='Scheduled'&&o.fulfillmentType==='Dine-in');
-  if(!scheduled.length){section.style.display='none';return}
-  section.style.display='block';
-  scheduled.sort((a,b)=>{
-    const ta=Date.parse(a.arrivalTime||a.prepareAt||'')||0;
-    const tb=Date.parse(b.arrivalTime||b.prepareAt||'')||0;
-    return ta-tb;
-  });
-  body.innerHTML=scheduled.map(o=>{
-    const prepare=Date.parse(o.prepareAt||'');
-    const overdue=Number.isFinite(prepare)&&Date.now()>prepare;
-    const timeStr=o.arrivalTime?formatArrivalTime(o.arrivalTime):'No arrival set';
-    const prepStr=o.prepareAt?formatArrivalTime(o.prepareAt):'';
-    const itemCount=(o.items||[]).reduce((n,x)=>n+(Number(x.quantity)||1),0);
-    const tableLabel=o.tableNumber||'Not Assigned';
-    return `<div class="scheduled-card ${overdue?'overdue':''}" data-scheduled-id="${esc(o.localOrderId)}">
-      <div class="scheduled-card-head"><div class="scheduled-card-name">${esc(o.customerName||'Guest')}</div><div class="scheduled-card-time">${esc(timeStr)}</div></div>
-      <div class="scheduled-card-row"><span>${itemCount} item${itemCount!==1?'s':''}</span><span class="scheduled-card-total">Rs. ${money(o.total||0)}</span></div>
-      <div class="scheduled-card-row"><span class="scheduled-card-label">Arrive</span><span>${esc(timeStr)}</span></div>
-      ${prepStr?`<div class="scheduled-card-row"><span class="scheduled-card-label">Prepare</span><span>${esc(prepStr)}</span></div>`:''}
-      <div class="scheduled-card-row"><span class="scheduled-card-label">Table</span><span>${esc(tableLabel)}</span></div>
-      ${overdue?'<div class="scheduled-due-tag">⚠ PREPARATION DUE</div>':''}
-      <div class="scheduled-card-actions">
-        <button type="button" class="btn scheduled-edit-btn" data-scheduled-edit="${esc(o.localOrderId)}">Edit</button>
-        <button type="button" class="btn scheduled-assign-btn" data-scheduled-assign="${esc(o.localOrderId)}">Assign Table</button>
-        <button type="button" class="btn scheduled-sendnow-btn" data-scheduled-sendnow="${esc(o.localOrderId)}">Send Now</button>
-        <button type="button" class="btn scheduled-cancel-btn" data-scheduled-cancel="${esc(o.localOrderId)}">Cancel</button>
-      </div>
-    </div>`;
-  }).join('');
-  body.querySelectorAll('[data-scheduled-edit]').forEach(btn=>btn.onclick=async()=>await editScheduledOrder(btn.dataset.scheduledEdit));
-  body.querySelectorAll('[data-scheduled-assign]').forEach(btn=>btn.onclick=async()=>await assignScheduledTable(btn.dataset.scheduledAssign));
-  body.querySelectorAll('[data-scheduled-sendnow]').forEach(btn=>btn.onclick=async()=>await sendScheduledToKitchenNow(btn.dataset.scheduledSendnow));
-  body.querySelectorAll('[data-scheduled-cancel]').forEach(btn=>btn.onclick=async()=>await cancelScheduledOrder(btn.dataset.scheduledCancel));
-}
-async function editScheduledOrder(localOrderId){
-  const order=await get(STORES.orders,localOrderId);
-  if(!order){showToast('Scheduled order not found');return}
-  activeDineCheckId=order.localOrderId;
-  selectedTableId=order.tableId||'';
-  cart=(order.items||[]).map(x=>({...x}));
-  $('orderType').value='Dine-in';
-  $('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));
-  $('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';
-  $('paymentMethod').value=order.paymentMethod||'Cash';$('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay===($('paymentMethod').value)));
-  dineInMode='preorder';kitchenTiming='schedule';
-  const preorderBtns=$('preorderModeButtons');if(preorderBtns)preorderBtns.querySelectorAll('.preorder-mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.preorder==='preorder'));
-  $('preorderArrival')?.classList.add('show');$('kitchenTimingRow').style.display='grid';
-  if(order.arrivalTime){const a=new Date(order.arrivalTime);const diffMin=Math.round((a-new Date())/60000);const matchingOffset=[0,15,30,45,60].find(v=>v===diffMin);if(matchingOffset!=null){arrivalOffsetMin=matchingOffset;customArrivalISO=null;updateArrivalQuickSelection(matchingOffset);}else{customArrivalISO=order.arrivalTime;arrivalOffsetMin=0;updateArrivalQuickSelection('custom');$('arrivalCustom')?.classList.add('show');}}
-  updateArrivalSummary();
-  if(order.tableId){const t=findTable(order.tableId);if(t){$('selectedTableBadge').textContent=t.name;$('selectTableBtn').textContent='Change table';}}
-  updateOrderFieldsByType();renderCart();
-  $('placeBtn').textContent='SAVE SCHEDULED ORDER';$('payCloseBtn').style.display='none';
-  showPage('new');closeModal('tablesModal');showToast('Editing scheduled order — add table when customer arrives');
-}
-async function cancelScheduledOrder(localOrderId){
-  const order=await get(STORES.orders,localOrderId);
-  if(!order){showToast('Scheduled order not found');return}
-  if(!confirm('Cancel this scheduled order? This cannot be undone.'))return;
-  order.status='Cancelled';order.updatedAt=new Date().toISOString();
-  await persistPosOrderAndQueue(order,true);
-  await renderScheduledOrders();render();showToast('Scheduled order cancelled');
-}
-async function assignScheduledTable(localOrderId){
-  const order=await get(STORES.orders,localOrderId);
-  if(!order){showToast('Scheduled order not found');return}
-  const tables=activeTables();
-  const available=[];
-  for(const t of tables){
-    const occupied=await getOpenDineCheckForTable_(t);
-    if(!occupied||occupied.localOrderId===localOrderId)available.push(t);
-  }
-  if(!available.length){showToast('No available tables');return}
-  const currentTable=order.tableId?findTable(order.tableId):null;
-  const rows=available.map(t=>{
-    const isCurrent=currentTable&&String(currentTable.id)===String(t.id);
-    return `<button type="button" class="btn table-pick-btn ${isCurrent?'current':''}" data-pick-table="${esc(t.id)}" style="width:100%;text-align:left;padding:8px 10px;margin-bottom:4px">${esc(t.name)}${isCurrent?' (current)':''}</button>`;
-  }).join('');
-  const wrap=document.createElement('div');
-  wrap.id='assignTableOverlay';
-  wrap.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1100;display:grid;place-items:center';
-  wrap.innerHTML=`<div style="background:#fff;border-radius:14px;padding:20px;min-width:260px;max-width:340px;box-shadow:0 12px 40px rgba(0,0,0,.18)">
-    <h3 style="margin:0 0 6px;font-size:16px">Assign Table</h3>
-    <p style="margin:0 0 12px;font-size:12px;color:#667085">Pick a table for ${esc(order.customerName||'this order')}</p>
-    <div style="padding:4px 0">${rows}</div>
-    <div style="text-align:right;margin-top:8px"><button type="button" class="btn assign-cancel-btn">Cancel</button></div>
-  </div>`;
-  document.body.appendChild(wrap);
-  wrap.querySelector('.assign-cancel-btn').onclick=()=>wrap.remove();
-  wrap.addEventListener('click',e=>{if(e.target===wrap)wrap.remove()});
-  wrap.querySelectorAll('[data-pick-table]').forEach(btn=>btn.onclick=async()=>{
-    const t=findTable(btn.dataset.pickTable);if(!t)return;
-    order.tableId=t.id;order.tableNumber=t.name;order.updatedAt=new Date().toISOString();
-    order.status='Open';order.kitchenTiming='now';
-    await persistPosOrderAndQueue(order,true);
-    wrap.remove();
-    activeDineCheckId=order.localOrderId;selectedTableId=t.id;
-    cart=(order.items||[]).map(x=>({...x}));
-    $('orderType').value='Dine-in';
-    $('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));
-    $('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';
-    $('paymentMethod').value=order.paymentMethod||'Cash';$('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay===($('paymentMethod').value)));
-    $('selectedTableBadge').textContent=t.name;$('selectTableBtn').textContent='Change table';
-    resetPreorderState();
-    updateOrderFieldsByType();renderCart();
-    $('placeBtn').textContent='SAVE TABLE';$('payCloseBtn').style.display='block';
-    showPage('new');
-    showToast(t.name+' assigned · '+esc(order.customerName||'order')+' opened');
-  });
-}
-async function sendScheduledToKitchenNow(localOrderId){
-  const order=await get(STORES.orders,localOrderId);
-  if(!order){showToast('Scheduled order not found');return}
-  if(!order.tableId&&!order.tableNumber){
-    showToast('Assign a table first, or use Edit to add items');
-    await assignScheduledTable(localOrderId);
-    return;
-  }
-  order.status='Open';order.updatedAt=new Date().toISOString();order.kitchenTiming='now';
-  await persistPosOrderAndQueue(order,true);
-  const t=order.tableId?findTable(order.tableId):null;
-  activeDineCheckId=order.localOrderId;selectedTableId=order.tableId||'';
-  cart=(order.items||[]).map(x=>({...x}));
-  $('orderType').value='Dine-in';
-  $('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));
-  $('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';
-  $('paymentMethod').value=order.paymentMethod||'Cash';$('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay===($('paymentMethod').value)));
-  if(t){$('selectedTableBadge').textContent=t.name;$('selectTableBtn').textContent='Change table';}
-  resetPreorderState();
-  updateOrderFieldsByType();renderCart();
-  $('placeBtn').textContent='SAVE TABLE';$('payCloseBtn').style.display='block';
-  showPage('new');closeModal('tablesModal');
-  showToast((t?t.name:'Order')+' opened — ready to serve');
-}
 async function renderTablesModal(){
   const orders=await all(STORES.orders);
   await hydrateRemoteDineInTableIndex(orders);
@@ -4869,7 +4535,6 @@ async function renderTablesModal(){
     if(activeDineCheckId&&$('orderType')?.value==='Dine-in')await transferActiveDineCheckToTable(btn.dataset.openTable);
     else await openOrStartTable(btn.dataset.openTable);
   });
-  await renderScheduledOrders();
   openModal('tablesModal');
 }
 async function transferActiveDineCheckToTable(tableId){
@@ -5031,13 +4696,6 @@ async function openOrStartTable(tableId){
     $('customerName').value=existing.customerName||'';$('phone').value=existing.phone||'';$('address').value='';$('area').value='';$('notes').value=existing.notes||'';
     $('paymentMethod').value=existing.paymentMethod||'Cash';$('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay===($('paymentMethod').value)));
     updateOrderFieldsByType(); renderCart();
-    if(existing.status==='Scheduled'){
-      dineInMode='preorder';kitchenTiming='schedule';
-      const preorderBtns=$('preorderModeButtons');if(preorderBtns)preorderBtns.querySelectorAll('.preorder-mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.preorder==='preorder'));
-      $('preorderArrival')?.classList.add('show');$('kitchenTimingRow').style.display='grid';
-      if(existing.arrivalTime){const a=new Date(existing.arrivalTime);const now=new Date();const diffMin=Math.round((a-now)/60000);const matchingOffset=[0,15,30,45,60].find(v=>v===diffMin);if(matchingOffset!=null){arrivalOffsetMin=matchingOffset;customArrivalISO=null;updateArrivalQuickSelection(matchingOffset);}else{customArrivalISO=existing.arrivalISO||existing.arrivalTime;arrivalOffsetMin=0;updateArrivalQuickSelection('custom');$('arrivalCustom')?.classList.add('show');}}
-      updateArrivalSummary();
-    }else{resetPreorderState();}
     $('placeBtn').textContent='SAVE TABLE'; $('payCloseBtn').style.display='block';
     showPage('new'); closeModal('tablesModal'); showToast(`${t.name} reopened`); return;
   }
@@ -5280,11 +4938,7 @@ async function saveLocalOrder(){
   const now=new Date().toISOString();
   if(type==='Dine-in'){
     const table=selectedTableId?findTable(selectedTableId):null;
-    const arrivalISO=computeArrivalISO();
-    const isPreorder=dineInMode==='preorder'&&kitchenTiming==='schedule'&&arrivalISO;
-    if(!isPreorder&&!table){showToast('Select a table first — your items are still in the cart');$('selectTableBtn').focus();return;}
-    const prepareAtISO=isPreorder?computePrepareAtISO(arrivalISO,defaultPrepMinutes):null;
-    const orderStatus=isPreorder?'Scheduled':'Open';
+    if(!table){showToast('Select a table first — your items are still in the cart');$('selectTableBtn').focus();return;}
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
     if(order){
       const offlineQueue=window.FlameChickPosDineInOfflineQueue;
@@ -5334,10 +4988,9 @@ async function saveLocalOrder(){
       order.updatedAt=now;order.customerName=customerName;order.phone=phone;order.notes=$('notes').value.trim();
       order.items=cart.map(x=>({...x}));order.subtotal=subtotal;order.deliveryFee=0;order.deliveryFeeWaived=false;order.deliveryFeeBeforeWaiver=null;
       order.discount=Number(order.discount)||0;order.total=Math.max(0,subtotal-order.discount);
-      order.paymentMethod=paymentMethod;order.paymentStatus='Unpaid';order.status=orderStatus;
-      order.tableId=table?table.id:'';order.tableNumber=table?table.name:'';
-      if(isPreorder){order.arrivalTime=arrivalISO;order.prepareAt=prepareAtISO;order.kitchenTiming='schedule';}
-      else{delete order.arrivalTime;delete order.prepareAt;delete order.kitchenTiming;}
+      order.paymentMethod=paymentMethod;order.paymentStatus='Unpaid';order.status='Open';
+      order.tableId=table.id;order.tableNumber=table.name;
+      delete order.arrivalTime;delete order.prepareAt;delete order.kitchenTiming;
       order=prepareLocalPosSyncOrder(order,{bumpRevision:true,preserveCatalog:!!order.serverOrderId});
       // Save Table revisions are database-only append operations. They never
       // create, print or dispatch a follow-up kitchen/KOT ticket.
@@ -5361,19 +5014,18 @@ async function saveLocalOrder(){
       order=prepareLocalPosSyncOrder({
         localOrderId,createdAt:now,updatedAt:now,orderSource:'POS',fulfillmentType:'Dine-in',
         customerName,phone,address:'',area:'',deliveryFee:0,deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null,subtotal,discount:0,total:subtotal,
-        paymentMethod,paymentStatus:'Unpaid',status:orderStatus,notes:$('notes').value.trim(),
-        tableId:table?table.id:'',tableNumber:table?table.name:'',items:cart.map(x=>({...x})),
+        paymentMethod,paymentStatus:'Unpaid',status:'Open',notes:$('notes').value.trim(),
+        tableId:table.id,tableNumber:table.name,items:cart.map(x=>({...x})),
         syncStatus:'pending',syncAttempts:0
       });
-      if(isPreorder){order.arrivalTime=arrivalISO;order.prepareAt=prepareAtISO;order.kitchenTiming='schedule';}
     }
     await persistPosOrderAndQueue(order,true);
     activeDineCheckId=order.localOrderId;
-    showToast(isPreorder?('Scheduled · arrive '+formatArrivalTime(arrivalISO)+' · prepare '+formatArrivalTime(prepareAtISO)):(table?table.name:'Check')+' saved locally and queued for Production sync');
+    showToast(table.name+' saved locally and queued for Production sync');
     cart=[];$('customerName').value='';$('phone').value='';$('notes').value='';renderCart();
     $('placeBtn').textContent='PLACE ORDER';$('payCloseBtn').style.display='none';
     activeDineCheckId='';selectedTableId='';$('selectedTableBadge').textContent='No table';$('selectTableBtn').textContent='Select table';
-    resetPreorderState();resetMenuToStart();await updateSyncBox();
+    resetMenuToStart();await updateSyncBox();
     if(navigator.onLine)void syncPending().catch(error=>console.warn('Saved Dine-in check remains safely queued for Production sync.',error?.message||error));
     return;
   }
@@ -6253,7 +5905,7 @@ async function syncPendingUnifiedPosOrderPass(){
         catch(reconcileError){console.warn('Could not verify completed payment; preserving local order.',reconcileError);}
       }
       let syncError=error;
-      if(Number(error?.status)===409&&String(latest.fulfillmentType||'').toLowerCase()==='dine-in'){
+      if(Number(error?.status)===409&&error?.code!=='POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED'&&String(latest.fulfillmentType||'').toLowerCase()==='dine-in'){
         try{
           const occupied=await findActiveProductionDineInCheck(latest);
           if(occupied){

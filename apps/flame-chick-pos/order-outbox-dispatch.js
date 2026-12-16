@@ -349,6 +349,11 @@
 
     function validateCurrent(order, operation) {
       const source = operation?.payload?.order;
+      if (String(order?.status || '').trim().toLowerCase() === 'scheduled' ||
+          String(source?.status || '').trim().toLowerCase() === 'scheduled') {
+        throw fail('Scheduled Dine-in orders are no longer supported by this POS. The saved local check and its outbox operation are preserved for Manager review.',
+          'POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED', 409);
+      }
       if (!isRecord(order) || !isRecord(source) ||
           String(order.orderSource || '').toUpperCase() !== 'POS' ||
           String(order.fulfillmentType || '').trim().toLowerCase() !== 'dine-in' ||
