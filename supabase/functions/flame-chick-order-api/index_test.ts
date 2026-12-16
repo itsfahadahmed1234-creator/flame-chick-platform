@@ -969,3 +969,162 @@ Deno.test("authenticated Delivery payment collection requires exact order and pa
     globalThis.fetch=originalFetch;
   }
 });
+
+
+Deno.test("POS Delivery exact accepted request replays after the configured fee changes; changed request is rejected", async () => {
+  const localOrderId="bb500000-0000-4000-8000-000000000001";
+  const serverOrderId="99000000-0000-4000-8000-000000000501";
+  const oldFee=50;
+  const currentFee=75;
+  const orderNumber="FC-261216-0501";
+  const requestBody:Record<string,unknown>={
+    action:"sync_pos_order",
+    local_order_id:localOrderId,
+    local_revision:1,
+    publication_id:publicationId,
+    version_id:"sha256:"+snapshotSha256,
+    fulfillment_type:"delivery",
+    customer:{name:"Fee Snapshot Replay QA",phone:"03001234567"},
+    proposed_payment_method:"cod",
+    notes:"",
+    delivery:{
+      selection_type:"listed_area",
+      area_id:areaId,
+      address:"House 12, Fee Replay QA Road",
+      instructions:"",
+      free_delivery:false,
+      fee_snapshot:oldFee
+    },
+    items:[{
+      kind:"product",
+      productId,
+      productVariantId:variantId,
+      quantity:1,
+      modifiers:[]
+    }]
+  };
+  const stable=(value:unknown):string=>{
+    if(Array.isArray(value))return "["+value.map(stable).join(",")+"]";
+    if(value&&typeof value==="object"){
+      const record=value as Record<string,unknown>;
+      return "{"+Object.keys(record).sort().map(key=>JSON.stringify(key)+":"+stable(record[key])).join(",")+"}";
+    }
+    return JSON.stringify(value)??"null";
+  };
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stable(requestBody)));
+  const clientHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  let orderLookupCount=0;
+  let syncRpcCount=0;
+  let currentRequestHash=clientHash;
+  const originalFetch=globalThis.fetch;
+
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathname=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathname.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      return authorization==="Bearer fee-replay-cashier-token"
+        ?json({id:"aa500000-0000-4000-8000-000000000001"})
+        :json({message:"Unauthorized"},401);
+    }
+    if(pathname.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathname.endsWith("/rpc/flame_chick_catalog_public_read")&&method==="POST"){
+      return json({
+        published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
+        snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
+        publishedAt,databaseNow
+      });
+    }
+    if(pathname.endsWith("/restaurants")){
+      return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
+    }
+    if(pathname.endsWith("/branches")){
+      return json([{id:branchId,branch_code:"main",name:"Main Branch",is_active:true}]);
+    }
+    if(pathname.endsWith("/delivery_areas")){
+      return json([{id:areaId,name:"Synthetic Area",name_ur:null,delivery_fee:currentFee,sort_order:1}]);
+    }
+    if(pathname.endsWith("/branch_delivery_settings")){
+      return json([{not_listed_delivery_fee:null}]);
+    }
+    if(pathname.endsWith("/orders")&&method==="GET"){
+      orderLookupCount++;
+      if(url.searchParams.get("restaurant_id")!=="eq."+restaurantId||
+         url.searchParams.get("branch_id")!=="eq."+branchId||
+         url.searchParams.get("source")!=="eq.pos"||
+         url.searchParams.get("local_order_id")!=="eq."+localOrderId){
+        return json({message:"Replay lookup was not branch-scoped"},400);
+      }
+      return json([{
+        id:serverOrderId,
+        order_number:orderNumber,
+        local_order_id:localOrderId,
+        local_revision:1,
+        fulfillment_type:"delivery",
+        status:"new",
+        payment_status:"unpaid",
+        subtotal:Number(standaloneVariant.price),
+        delivery_fee:oldFee,
+        delivery_fee_waived:false,
+        delivery_fee_before_waiver:null,
+        total:Number(standaloneVariant.price)+oldFee,
+        paid_amount:0,
+        balance_due:Number(standaloneVariant.price)+oldFee,
+        currency_code:"PKR",
+        created_at:initialNow,
+        pos_client_request_hash:currentRequestHash
+      }]);
+    }
+    if(pathname.endsWith("/rpc/flame_chick_sync_pos_order")){
+      syncRpcCount++;
+      return json({message:"A stale fee snapshot must not reach the create/update RPC"},500);
+    }
+    return json({message:"Unexpected fee replay request: "+method+" "+pathname},500);
+  }) as typeof fetch;
+
+  async function invoke(body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",
+      headers:{...headers,authorization:"Bearer fee-replay-cashier-token"},
+      body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const replay=await invoke(requestBody);
+    if(replay.status!==200||replay.body.ok!==true||replay.body.already_processed!==true||
+       replay.body.order_id!==serverOrderId||replay.body.local_order_id!==localOrderId||
+       replay.body.local_revision!==1||replay.body.fulfillment_type!=="delivery"||
+       Number(replay.body.delivery_fee)!==oldFee||
+       Number(replay.body.total)!==Number(standaloneVariant.price)+oldFee||
+       orderLookupCount!==1||syncRpcCount!==0){
+      throw new Error("An exact Delivery request accepted before a fee change was not acknowledged from its saved database revision: "+JSON.stringify(replay));
+    }
+
+    const changedBody={...requestBody,notes:"cashier changed the order after the server accepted revision one"};
+    const conflict=await invoke(changedBody);
+    if(conflict.status!==409||conflict.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"||
+       orderLookupCount!==2||syncRpcCount!==0){
+      throw new Error("A different request at the already-used Delivery revision was not rejected safely: "+JSON.stringify(conflict));
+    }
+
+    currentRequestHash="f".repeat(64);
+    const changedHashConflict=await invoke(requestBody);
+    if(changedHashConflict.status!==409||changedHashConflict.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"||
+       syncRpcCount!==0){
+      throw new Error("A Delivery replay whose request hash differs from the accepted snapshot was incorrectly acknowledged.");
+    }
+    console.log("POS Delivery fee change after accepted create: exact lost-ack replay, saved original total and changed-same-revision rejection passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
