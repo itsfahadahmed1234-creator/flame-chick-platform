@@ -395,8 +395,7 @@ test('receipt confirmation atomically persists a Delivery create without a prema
     areaId: 'area-comsats',
     deliveryAreaId: 'area-comsats',
     deliveryFee: 50,
-    proposedPaymentMethod: 'cod',
-    pendingPayment: undefined
+    proposedPaymentMethod: 'cod'
   });
   const db = new FakeDatabase({ orders: { [delivery.localOrderId]: delivery } });
   const store = createStore(db);
