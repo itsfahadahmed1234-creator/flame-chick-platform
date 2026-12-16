@@ -723,7 +723,7 @@ test("dedicated Dine-in settlement leaves local order revision stable and preser
 
 test("confirmed Takeaway and Delivery receipts missing an outbox row are recovered before candidate selection",()=>{
   const sync=sourceBetween(html,"async function syncPendingUnifiedPosOrderPass(){","async function syncPendingUnifiedPosOrders()");
-  const recovery=sourceBetween(sync,"const queuedIds=new Set(","const candidates=[];");
+  const recovery=sourceBetween(sync,"const deliveryCollectionQueueIds=new Set(","let candidates=[];");
   const predicate=sourceBetween(html,"function isRecoverableConfirmedLocalReceiptOutboxGap(order){","const ONLINE_ORDER_MAX_AGE_DAYS");
   const receiptFinalizer=sourceBetween(html,"async function finalizeReceiptOrder(order){","async function printThermalReceipt");
   assert.ok(recovery.includes("isRecoverableConfirmedLocalReceiptOutboxGap(row)"));
