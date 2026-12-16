@@ -7,7 +7,7 @@
 - Repository: itsfahadahmed1234-creator/flame-chick-platform
 - Existing working branch: fix/pos-dinein-table-amendments-2026-12-09
 - Existing PR: #61, open, Draft, unmerged
-- Latest fully tested source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120.
+- Latest fully tested source/test head: 807005951be7380b06b68df586af88790d61afbb.
 - Base branch remains `release/pos-rider-delivery-optimization-2026-11-28`.
 - A documentation-only commit will advance the branch head; re-read the PR head before further edits.
 
@@ -15,7 +15,7 @@
 
 ## December 16 update — replay-safe sync and POS Delivery collection
 
-Validated source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120. PR #61 remains open, Draft and unmerged.
+Validated source/test head: 807005951be7380b06b68df586af88790d61afbb. PR #61 remains open, Draft and unmerged.
 
 ### Reliability changes
 
@@ -25,17 +25,17 @@ Validated source/test head: c9ebf2d44a9263eed4f4e3085c737b220849e120. PR #61 rem
 - Delivery collection outbox: POS-origin Delivery payment collection after Rider Delivered now uses the reserved delivery_collect operation. The Cashier modal recovers the same request ID, amount and method from the local order after reload. The pending payment and operation are committed in one IndexedDB transaction; the exact frozen request is sent; only an exact order/request/amount/method/payment-ledger acknowledgement atomically clears the pending payment and advances the outbox watermark. Wrong acknowledgements preserve the same payment operation. A collection is refused if the order is not Delivered or the outstanding balance no longer matches.
 - Website-origin Delivery payment remains on the existing direct Online Orders payment route. Rider delivery/status behavior is unchanged. Delivery create stays unpaid.
 
-### Current validation on c9ebf2d
+### Current validation on 80700595
 
 All four required PR workflows passed:
 
-- POS Session and Dine-in Production Promotion Checks — run 49769490199: success; includes full POS regression, native Chromium IndexedDB, asset build and non-deploying Worker-bundle validation.
-- POS Offline History Reconciliation Regression — run 49769490246: success.
-- POS Arrival Chime and Compact Inbox Status — run 49769490312: success.
-- QA POS Dine-in Revision and Payment Recovery on Local Supabase — run 49769490270: success; applied full migration history on a disposable local stack without log services, ran Dine-in revision/payment/idempotent replay/table-release SQL checks and stopped the stack.
-- Push Promotion — run 49769477637: success.
+- POS Session and Dine-in Production Promotion Checks — run 49770352859: success; includes full POS regression, native Chromium IndexedDB, asset build and non-deploying Worker-bundle validation.
+- POS Offline History Reconciliation Regression — run 49770352897: success.
+- POS Arrival Chime and Compact Inbox Status — run 49770352884: success.
+- QA POS Dine-in Revision and Payment Recovery on Local Supabase — run 49770352876: success; applied full migration history on a disposable local stack without log services, ran Dine-in revision/payment/idempotent replay/table-release SQL checks and stopped the stack.
+- Push Promotion — run : success.
 
-Additional focused regressions cover exact Delivery payment acknowledgement, lost-response retry with the same frozen request, invalid state/balance, idempotent IndexedDB enqueue, no duplicate operation IDs, and preservation of the Website payment flow.
+Additional focused regressions cover exact Delivery payment acknowledgement, lost-response retry with the same frozen request, invalid state/balance, idempotent IndexedDB enqueue, no duplicate operation IDs, and preservation of the Website payment flow. Native Chromium IndexedDB also commits the POS Delivery collection intent and operation together, closes/reopens the database, retries the identical frozen payment request, and verifies order/payment plus acknowledgement-watermark commit.
 
 ### Remaining work and safety
 
