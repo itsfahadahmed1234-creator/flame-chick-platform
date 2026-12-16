@@ -756,3 +756,24 @@ test("initial Dine-in create is frozen as an outbox operation and atomically exp
   assert.ok(store.includes("reconcileDineInAppendOperations(nextEnvelope, nextOrder, outbox)"));
   assert.ok(store.includes("payload.payment = clone(pendingAppendPayment)"));
 });
+
+
+test("scheduled Dine-in transitions and paid-order recovery preserve the shared outbox transaction",()=>{
+  const scheduled=sourceBetween(html,"async function checkScheduledOrders(){","async function init(){");
+  const cancel=sourceBetween(html,"async function cancelScheduledOrder(","async function assignScheduledTable(");
+  const assign=sourceBetween(html,"async function assignScheduledTable(","async function sendScheduledToKitchenNow(");
+  const sendNow=sourceBetween(html,"async function sendScheduledToKitchenNow(","async function renderTablesModal(");
+  const paidRecovery=sourceBetween(html,"async function reconcileAlreadyPaidPosOrder(","async function findActiveProductionDineInCheck(");
+  const persistence=sourceBetween(html,"async function persistPosOrderAndQueue(","function isRecoverableConfirmedLocalReceiptOutboxGap(");
+  assert.ok(scheduled.includes("persistPosOrderAndQueue(o,true)"));
+  assert.ok(cancel.includes("persistPosOrderAndQueue(order,true)"));
+  assert.ok(assign.includes("persistPosOrderAndQueue(order,true)"));
+  assert.ok(sendNow.includes("persistPosOrderAndQueue(order,true)"));
+  assert.ok(paidRecovery.includes("persistPosOrderAndQueue(latest,false)"));
+  assert.doesNotMatch(scheduled,/put\\(STORES\\.queue/);
+  assert.doesNotMatch(cancel,/put\\(STORES\\.queue/);
+  assert.doesNotMatch(assign,/put\\(STORES\\.queue/);
+  assert.doesNotMatch(sendNow,/put\\(STORES\\.queue/);
+  assert.doesNotMatch(paidRecovery,/del\\(STORES\\.queue/);
+  assert.ok(persistence.includes("posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true})"));
+});
