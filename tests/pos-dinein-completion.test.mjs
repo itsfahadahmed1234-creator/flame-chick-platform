@@ -169,8 +169,8 @@ test("Dine-in amendments are append-only and the database preserves kitchen line
 });
 
 test("a locally paid check releases its table only on this POS while other terminals still see the unsynced Production check occupied", () => {
-  const localLookup=sourceBetween(html,"async function getOpenDineCheckForTable_","async function renderScheduledOrders");
-  assert.match(localLookup,/status==='completed' \|\| status==='cancelled' \|\| status==='merged'/);
+  const localLookup=sourceBetween(html,"function getOpenDineCheckForTable_","async function renderTablesModal");
+  assert.match(localLookup,/\['completed','cancelled','merged','scheduled'\]\.includes\(status\)/);
   assert.match(localLookup,/paymentStatus\|\|'Unpaid'\)\.toLowerCase\(\)==='paid'/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
@@ -650,7 +650,8 @@ test("Save Table durably queues an open unpaid Dine-in check and does not dispat
   const dineIn=save.slice(save.indexOf("if(type==='Dine-in'){"),save.indexOf("const existingEditId="));
   assert.match(dineIn,/await persistPosOrderAndQueue\(order,true\)/);
   assert.match(dineIn,/order\.paymentStatus='Unpaid'/);
-  assert.match(dineIn,/order\.status=orderStatus/);
+  assert.match(dineIn,/order\.status='Open'/);
+  assert.match(dineIn,/status:'Open'/);
   assert.match(dineIn,/syncPending\(\)/);
   assert.match(dineIn,/activeDineCheckId=''/);
   assert.doesNotMatch(dineIn,/sendScheduledToKitchenNow\s*\(|printThermalReceipt\s*\(|dispatchKitchen\s*\(|createKitchenTicket\s*\(/);
@@ -771,7 +772,7 @@ test("Dine-in order scheduling is removed while normal immediate checks remain t
   assert.match(dineInSave, /status:'Open'/);
   assert.doesNotMatch(dineInSave, /isPreorder|Scheduled|arrivalTime\s*=|prepareAt\s*=|kitchenTiming\s*=/);
 
-  const tableLookup = sourceBetween(html, "async function getOpenDineCheckForTable_", "async function renderTablesModal");
+  const tableLookup = sourceBetween(html, "function getOpenDineCheckForTable_(", "async function renderTablesModal");
   assert.match(tableLookup, /scheduled/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.doesNotMatch(tables, /renderScheduledOrders/);
