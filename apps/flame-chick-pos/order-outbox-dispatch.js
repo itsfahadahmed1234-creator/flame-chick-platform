@@ -219,9 +219,9 @@
           !paymentMatches(operation.payload.payment, current.pendingPayment)) {
         throw fail('The Takeaway order changed while its initial create was being confirmed. The server result is retained for exact retry and Manager review.', 'POS_OUTBOX_LOCAL_REVISION_DRIFT', 409);
       }
-      const currentAfterBody = buildSyncPayload(current, snapshot, branchId, buildOptions);
-      if (syncPayloadContentSignature(currentAfterBody) !== syncPayloadContentSignature(body)) {
-        throw fail('The Takeaway order content changed while the initial create was being confirmed. The original request remains queued for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
+      if (createOrderSnapshotSignature(current, outbox) !==
+          createOrderSnapshotSignature(source, outbox)) {
+        throw fail('The local order content changed while the initial create was being confirmed. The original request remains queued for Manager review.', 'POS_OUTBOX_LOCAL_CONTENT_DRIFT', 409);
       }
 
       const nextOrder = applyServerState(clone(current), response);
