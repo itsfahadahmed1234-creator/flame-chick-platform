@@ -1377,7 +1377,7 @@ test('Dine-in payment-only dispatcher refuses revision drift and append queues',
 test('legacy status queue compaction and acknowledgement are atomic per intent', () => {
   const appRoot = path.resolve(__dirname, '..');
   const html = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8');
-  assert.equal((html.match(/async function compactStatusQueue\\(/g) || []).length, 1,
+  assert.equal(html.split('async function compactStatusQueue(').length - 1, 1,
     'only one status queue compaction implementation should exist');
   const compactStart = html.indexOf('async function compactStatusQueue(');
   const compactEnd = html.indexOf('async function loadStatusOverrides(', compactStart);
