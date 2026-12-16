@@ -198,10 +198,15 @@ function buildDeliveryPayload(order) {
   return {
     ...buildPayload(order),
     fulfillment_type: 'delivery',
-    delivery_address: order.address,
-    delivery_area_id: order.areaId,
-    delivery_area_label: order.area,
-    delivery_fee: Number(order.deliveryFee)
+    proposed_payment_method: String(order.proposedPaymentMethod || order.paymentMethod || 'COD').trim().toLowerCase(),
+    delivery: {
+      selection_type: 'listed_area',
+      area_id: order.areaId,
+      other_locality: null,
+      address: order.address,
+      instructions: String(order.deliveryInstructions || ''),
+      free_delivery: order.deliveryFeeWaived === true
+    }
   };
 }
 
@@ -229,9 +234,10 @@ test('Delivery create uses its own frozen outbox route and confirms the exact De
   assert.equal(result.handled, true);
   assert.equal(harness.sendCalls.length, 1);
   assert.equal(harness.sendCalls[0].body.fulfillment_type, 'delivery');
-  assert.equal(harness.sendCalls[0].body.delivery_address, order.address);
-  assert.equal(harness.sendCalls[0].body.delivery_area_id, order.areaId);
-  assert.equal(harness.sendCalls[0].body.delivery_fee, 50);
+  assert.equal(harness.sendCalls[0].body.delivery.address, order.address);
+  assert.equal(harness.sendCalls[0].body.delivery.area_id, order.areaId);
+  assert.equal(harness.sendCalls[0].body.delivery.selection_type, 'listed_area');
+  assert.equal(harness.sendCalls[0].body.proposed_payment_method, 'cod');
   assert.equal(harness.sendCalls[0].body.payment, undefined);
   assert.equal(harness.ackCalls, 1);
   assert.equal(harness.envelope.operations.length, 0);
