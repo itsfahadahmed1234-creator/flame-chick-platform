@@ -830,6 +830,60 @@ test('initial Dine-in create sends the original revision, then turns later offli
   assert.equal(harness.order.syncStatus, 'pending');
 });
 
+
+test('initial Dine-in snapshot remains the create revision when additions were saved before the first online sync', async () => {
+  const base = initialDineInCreateOrder();
+  const added = { productId: 'product-added-before-sync', variantId: 'variant-added-before-sync', quantity: 1, price: 150 };
+  const order = {
+    ...base,
+    localRevision: 2,
+    items: [...base.items, added],
+    subtotal: 550,
+    total: 550
+  };
+  const harness = createDineInCreateHarness(order);
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.equal(harness.sends[0].body.local_revision, 1);
+  assert.equal(harness.sends[0].body.items.length, 1);
+  assert.equal(harness.order.serverLocalRevision, 1);
+  assert.equal(harness.order.pendingDineInAppends[0].baseServerRevision, 1);
+  assert.equal(harness.order.pendingDineInAppends[0].localRevision, 2);
+  assert.deepEqual(harness.order.pendingDineInAppends[0].items, [added]);
+});
+
+test('initial Dine-in create retry reuses the exact frozen request after a network interruption', async () => {
+  let interrupted = true;
+  const order = initialDineInCreateOrder();
+  const harness = createDineInCreateHarness(order, {
+    sendRequest: async request => {
+      if (interrupted) {
+        interrupted = false;
+        throw Object.assign(new Error('network interruption'), { name: 'TypeError' });
+      }
+      return {
+        ok: true,
+        order_id: DINEIN_SERVER_ID,
+        local_order_id: order.syncOrderId,
+        local_revision: 1,
+        fulfillment_type: 'dine_in',
+        status: 'new',
+        payment_status: 'unpaid',
+        total: 400,
+        paid_amount: 0,
+        balance_due: 400
+      };
+    }
+  });
+  await assert.rejects(harness.dispatcher.dispatch(order.localOrderId), { name: 'TypeError' });
+  const frozen = cloneForTest(harness.queue.operations[0].request);
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.deepEqual(harness.sends[0], frozen);
+  assert.deepEqual(harness.sends[1], frozen);
+  assert.equal(harness.queue.lastAcknowledgedOperationId, order.syncOrderId);
+});
+
 test('initial Dine-in create rejects non-additive table changes before any network send', async () => {
   const order = initialDineInCreateOrder();
   const harness = createDineInCreateHarness(order);
