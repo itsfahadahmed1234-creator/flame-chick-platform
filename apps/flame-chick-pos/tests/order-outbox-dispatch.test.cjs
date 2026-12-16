@@ -1489,6 +1489,7 @@ function deliveryCollectionOrder(overrides = {}) {
   return {
     orderSource:'POS',
     localOrderId:DELIVERY_LOCAL_ID,
+    localRevision:1,
     syncOrderId:DELIVERY_SYNC_ID,
     serverOrderId:DELIVERY_SERVER_ID,
     serverOrderNumber:'FC-DELIVERY-COLLECT-1',
@@ -1672,7 +1673,7 @@ test('POS Delivery cashier collection commits a durable outbox request while Web
   const submit=html.slice(submitStart,returnStart);
   assert.match(lookup,/orderSource\|\|''\)\.toUpperCase\(\)==='POS'/);
   assert.match(lookup,/serverOrderId\|\|''\)===key/);
-  assert.match(open,/pending\.requestId/);
+  assert.match(open,/pending\?\.requestId/);
   assert.match(open,/localOrderId:local\?\.localOrderId/);
   assert.match(open,/sent:Boolean\(pending\)/);
   assert.ok(submit.indexOf('posOrderOutboxStore.appendOperation(')>0,
@@ -1686,7 +1687,7 @@ test('POS Delivery cashier collection commits a durable outbox request while Web
   assert.match(submit,/pendingPayment==null/);
   assert.match(submit,/action:'collect_payment'/,
     'the Website-origin fallback retains the existing Order API collection route');
-  assert.match(submit,/if\(!state\.posLocal\)/);
+  assert.match(submit,/Website-origin Delivery orders have no POS receipt/);
   const syncStart=html.indexOf('async function syncPendingUnifiedPosOrderPass(){');
   const syncEnd=html.indexOf('async function syncPendingUnifiedPosOrders()',syncStart);
   const sync=html.slice(syncStart,syncEnd);
