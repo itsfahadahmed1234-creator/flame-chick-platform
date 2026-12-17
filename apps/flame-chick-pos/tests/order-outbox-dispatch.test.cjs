@@ -890,6 +890,7 @@ function createDineInCreateHarness(initialOrder, options = {}) {
       syncedAt: '2026-12-15T09:05:00.000Z'
     }),
     snapshot: { schemaVersion: 3, publicationId: 'publication-47', versionId: 'version-47' },
+    resolveSnapshot: options.resolveSnapshot,
     branchId: 'branch-1',
     buildOptions: {},
     createAppendRequestId: () => DINEIN_APPEND_2,
@@ -903,6 +904,106 @@ function createDineInCreateHarness(initialOrder, options = {}) {
     setOrder(value) { order = cloneForTest(value); }
   };
 }
+
+
+function localFirstClosedDineIn(overrides = {}) {
+  return initialDineInCreateOrder({
+    initialDineInSyncSnapshot: null,
+    dineInLifecycleVersion: 2,
+    status: 'Completed',
+    checkoutPending: false,
+    syncStatus: 'pending',
+    paymentStatus: 'Paid',
+    paidAmount: 400,
+    balanceDue: 0,
+    localDineInPaidAmount: 400,
+    localDineInClosedPendingSync: true,
+    localDineInPaymentSyncState: 'pending',
+    pendingPayment: { requestId: PAYMENT_ID, amount: 400, method: 'cash' },
+    ...overrides
+  });
+}
+
+test('local-first Dine-in prepare freezes one full-payment create request without sending it', async () => {
+  const pinnedSnapshot = {
+    schemaVersion: 3, publicationId: 'publication-47', publicationNumber: 47
+  };
+  let resolvedOrder = null;
+  const order = localFirstClosedDineIn();
+  const harness = createDineInCreateHarness(order, {
+    resolveSnapshot: async source => {
+      resolvedOrder = cloneForTest(source);
+      return pinnedSnapshot;
+    }
+  });
+  const prepared = await harness.dispatcher.prepare(order.localOrderId);
+  assert.equal(prepared.prepared, true);
+  assert.equal(harness.sends.length, 0, 'prepare must not issue a network request');
+  assert.equal(harness.queue.operations.length, 1);
+  const operation = harness.queue.operations[0];
+  assert.equal(operation.kind, 'create_order');
+  assert.equal(operation.operationId, order.syncOrderId);
+  assert.equal(operation.targetRevision, order.localRevision);
+  assert.equal(operation.payload.payment.request_id, PAYMENT_ID);
+  assert.equal(operation.request.body.action, 'sync_pos_order');
+  assert.equal(operation.request.body.fulfillment_type, 'dine_in');
+  assert.equal(operation.request.body.payment.request_id, PAYMENT_ID);
+  assert.equal(operation.request.body.payment.amount, 400);
+  assert.equal(operation.requestFingerprint, Outbox.stableStringify(operation.request));
+  assert.equal(resolvedOrder.catalogPublicationId, 'publication-47');
+});
+
+test('local-first Dine-in dispatch reuses the request frozen at local checkout', async () => {
+  const order = localFirstClosedDineIn();
+  const harness = createDineInCreateHarness(order, {
+    resolveSnapshot: async () => ({
+      schemaVersion: 3, publicationId: 'publication-47', publicationNumber: 47
+    }),
+    response: {
+      ok: true,
+      order_id: DINEIN_SERVER_ID,
+      order_number: 'FC-DINEIN-V2-1',
+      local_order_id: order.syncOrderId,
+      local_revision: 1,
+      fulfillment_type: 'dine_in',
+      status: 'completed',
+      payment_status: 'paid',
+      total: 400,
+      paid_amount: 400,
+      balance_due: 0,
+      request_id: PAYMENT_ID,
+      amount: 400,
+      payment_method: 'cash',
+      payment_id: PAYMENT_LEDGER_ID
+    }
+  });
+  const prepared = await harness.dispatcher.prepare(order.localOrderId);
+  const frozen = cloneForTest(prepared.request);
+  const result = await harness.dispatcher.dispatch(order.localOrderId);
+  assert.equal(result.handled, true);
+  assert.equal(harness.sends.length, 1);
+  assert.deepEqual(harness.sends[0], frozen);
+  assert.equal(harness.sends[0].body.payment.request_id, PAYMENT_ID);
+  assert.equal(harness.order.serverOrderId, DINEIN_SERVER_ID);
+  assert.equal(harness.order.localDineInPaymentSyncState, 'confirmed');
+  assert.equal(harness.order.pendingPayment, undefined);
+  assert.equal(harness.order.syncStatus, 'synced');
+});
+
+test('local-first Dine-in refuses to freeze when its original catalog snapshot is missing', async () => {
+  const order = localFirstClosedDineIn();
+  const harness = createDineInCreateHarness(order, {
+    resolveSnapshot: async () => null
+  });
+  await assert.rejects(
+    () => harness.dispatcher.prepare(order.localOrderId),
+    error => error.code === 'POS_OUTBOX_DINEIN_CATALOG_SNAPSHOT_MISSING'
+  );
+  assert.equal(harness.sends.length, 0);
+  assert.equal(harness.order.pendingPayment.requestId, PAYMENT_ID);
+  assert.equal(harness.queue.operations.length, 1);
+  assert.equal(harness.queue.operations[0].request, null);
+});
 
 test('legacy Scheduled Dine-in create is preserved for Manager review and never sent', async () => {
   const order = initialDineInCreateOrder({
