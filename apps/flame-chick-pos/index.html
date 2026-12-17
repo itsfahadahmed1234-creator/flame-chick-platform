@@ -6799,25 +6799,29 @@ function openLocalReceipt(order,options={}){
   const receiptStatus=$('receiptStatusText');
   const sendError=String(order.lastSyncError||'').trim();
   receiptStatus.dataset.localOrderId=String(order.localOrderId||'');
-  receiptStatus.textContent=isOptionalDineInReceipt
-    ? (order.syncStatus==='synced'&&!order.pendingPayment
+  let receiptStatusText='';
+  if(isOptionalDineInReceipt){
+    receiptStatusText=order.syncStatus==='synced'&&!order.pendingPayment
       ? 'PAID · CLOSED · CONFIRMED BY PRODUCTION'
       : (order.syncStatus==='needs_review'
         ? 'PAID LOCALLY · CLOSED · SYNC NEEDS MANAGER REVIEW · '+sendError
-        : 'PAID LOCALLY · CLOSED ON THIS POS · SYNC PENDING'))
-    : (isPaymentConfirmation
-    ? 'PAYMENT NOT YET RECORDED · Confirm that the customer has paid. Confirming will mark this Dine-in check Paid on this POS and release the table, even while offline.'
-    : (isLocallyPaidPendingSync
-      ? (order.syncStatus==='needs_review'
-        ? 'PAID LOCALLY · TABLE RELEASED ON THIS POS · SYNC NEEDS MANAGER REVIEW · '+sendError
-        : 'PAID LOCALLY · TABLE RELEASED ON THIS POS · WAITING FOR PRODUCTION SYNC')
-      : (alreadySubmitted
-        ? 'Sent to Online Orders · '+(order.serverOrderNumber||order.serverOrderId)
-        : (isDraft
-          ? (isDelivery?'DRAFT · Not sent to Online Orders':'DRAFT · Not sent to Production')
-          : (isDelivery&&sendError
-            ? 'COMMITTED · NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry synchronization from the POS.'
-            : (order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print')))));
+        : 'PAID LOCALLY · CLOSED ON THIS POS · SYNC PENDING');
+  }else if(isPaymentConfirmation){
+    receiptStatusText='PAYMENT NOT YET RECORDED · Confirm that the customer has paid. Confirming will mark this Dine-in check Paid on this POS and release the table, even while offline.';
+  }else if(isLocallyPaidPendingSync){
+    receiptStatusText=order.syncStatus==='needs_review'
+      ? 'PAID LOCALLY · TABLE RELEASED ON THIS POS · SYNC NEEDS MANAGER REVIEW · '+sendError
+      : 'PAID LOCALLY · TABLE RELEASED ON THIS POS · WAITING FOR PRODUCTION SYNC';
+  }else if(alreadySubmitted){
+    receiptStatusText='Sent to Online Orders · '+(order.serverOrderNumber||order.serverOrderId);
+  }else if(isDraft){
+    receiptStatusText=isDelivery?'DRAFT · Not sent to Online Orders':'DRAFT · Not sent to Production';
+  }else if(isDelivery&&sendError){
+    receiptStatusText='COMMITTED · NOT SENT TO ONLINE ORDERS · '+sendError+' · Saved on this POS; retry synchronization from the POS.';
+  }else{
+    receiptStatusText=order.checkoutPending===false?'Committed locally · awaiting Production sync':'Saved locally · ready to print';
+  }
+  receiptStatus.textContent=receiptStatusText;
   receiptStatus.classList.toggle('receipt-status-error',Boolean((isDelivery&&sendError&&!alreadySubmitted)||(isLocallyPaidPendingSync&&order.syncStatus==='needs_review')));
   $('cancelDraftBtn').style.display=options.editable&&isDraft?'inline-flex':'none';
   $('backToOrderBtn').style.display=isEditable&&!isPaymentConfirmation?'inline-flex':'none';
