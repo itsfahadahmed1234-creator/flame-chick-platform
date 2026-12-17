@@ -56,7 +56,7 @@ test('receipt popups close only after a confirmed QZ print completion', function
 
 test('browser print remains the fallback route but is not mistaken for confirmed QZ completion', function () {
   assert.match(source, /area\.innerHTML=receiptHtml;\s*window\.print\(\);[\s\S]*?return false;/);
-  assert.match(source, /lastReceiptPrintError='Browser print was opened, but completion cannot be confirmed here\\.'\\+/);
+  assert.ok(source.includes("lastReceiptPrintError='Browser print was opened, but completion cannot be confirmed here.'+"));
 });
 
 
