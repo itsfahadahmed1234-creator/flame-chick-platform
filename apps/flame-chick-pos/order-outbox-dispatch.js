@@ -289,6 +289,7 @@
     const enqueueAppend = config.enqueueAppend;
     const applyServerState = config.applyServerState;
     const snapshot = config.snapshot;
+    const resolveSnapshot = typeof config.resolveSnapshot === 'function' ? config.resolveSnapshot : null;
     const branchId = config.branchId;
     const buildOptions = config.buildOptions;
     const now = typeof config.now === 'function' ? config.now : () => new Date();
@@ -337,7 +338,7 @@
       };
     }
 
-    function buildRequest(operation) {
+    async function buildRequest(operation) {
       const source = operation?.payload?.order;
       if (!isRecord(source) || !Array.isArray(source.items) || !source.items.length ||
           String(source.fulfillmentType || '').trim().toLowerCase() !== 'dine-in' ||
@@ -352,7 +353,14 @@
           method: operation.payload.payment.payment_method
         };
       }
-      const body = buildSyncPayload(immutableOrder, snapshot, branchId, buildOptions);
+      const requestSnapshot = resolveSnapshot ? await resolveSnapshot(source) : snapshot;
+      if (!isRecord(requestSnapshot) || requestSnapshot.schemaVersion !== 3 ||
+          String(requestSnapshot.publicationId || '') !== String(source.catalogPublicationId || '') ||
+          Number(requestSnapshot.publicationNumber) !== Number(source.catalogVersion)) {
+        throw fail('The exact published V3 catalog snapshot used for this Dine-in order is unavailable. The closed order and payment remain queued without being changed.',
+          'POS_OUTBOX_DINEIN_CATALOG_SNAPSHOT_MISSING', 409);
+      }
+      const body = buildSyncPayload(immutableOrder, requestSnapshot, branchId, buildOptions);
       return {
         endpoint: 'flame-chick-order-api',
         method: 'POST',
@@ -413,6 +421,57 @@
       return additions;
     }
 
+    async function prepare(localOrderId) {
+      const id = String(localOrderId || '').trim();
+      if (!id) throw fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED', 400);
+      let state = await store.read(id);
+      let order = state?.order;
+      if (!isRecord(order) ||
+          order.dineInLifecycleVersion !== 2 ||
+          String(order.fulfillmentType || '').trim().toLowerCase() !== 'dine-in' ||
+          order.serverOrderId ||
+          order.localDineInClosedPendingSync !== true ||
+          !order.pendingPayment) {
+        return { prepared: false, notEligible: true, sent: 0 };
+      }
+      if (String(order.syncStatus || '').toLowerCase() === 'needs_review') {
+        return { prepared: false, needsReview: true, sent: 0 };
+      }
+      if (!state?.queue) {
+        throw fail('The closed Dine-in order has no durable outbox row.', 'POS_OUTBOX_QUEUE_ROW_MISSING', 409);
+      }
+      await store.ensureEnvelope(id);
+      state = await store.read(id);
+      order = state?.order;
+      const envelope = outbox.normalizeEnvelope(state?.queue);
+      const operation = envelope.operations[0] || null;
+      if (!operation ||
+          operation.kind !== 'create_order' ||
+          String(operation.localOrderId) !== id ||
+          String(operation.syncOrderId) !== String(order?.syncOrderId || '') ||
+          Number(operation.targetRevision) !== Number(order?.localRevision) ||
+          operation.baseRevision !== null ||
+          !paymentMatches(operation.payload?.payment, order?.pendingPayment)) {
+        throw fail('The closed Dine-in order does not have one exact final create-and-payment operation.', 
+          'POS_OUTBOX_DINEIN_FINAL_CREATE_INVALID', 409);
+      }
+      validateCurrent(order, operation);
+      if (!operation.request) {
+        const request = await buildRequest(operation);
+        await store.attachRequest(id, operation.operationId, request);
+      }
+      const reloaded = await store.read(id);
+      const frozenEnvelope = outbox.normalizeEnvelope(reloaded?.queue);
+      const frozen = outbox.selectNextOperation(frozenEnvelope);
+      if (!frozen?.request ||
+          frozen.operationId !== operation.operationId ||
+          frozen.requestFingerprint !== outbox.stableStringify(frozen.request)) {
+        throw fail('The final Dine-in request was not durably frozen. The local payment remains committed and must not be collected again.',
+          'POS_OUTBOX_DINEIN_REQUEST_NOT_FROZEN', 409);
+      }
+      return { prepared: true, sent: 0, operation: frozen, request: frozen.request };
+    }
+
     async function dispatch(localOrderId, onAttemptCounted) {
       const id = String(localOrderId || '').trim();
       if (!id) throw fail('A local POS order ID is required.', 'POS_OUTBOX_STORE_ORDER_ID_REQUIRED', 400);
@@ -469,7 +528,7 @@
       let request = operation.request;
       let requestFingerprint = operation.requestFingerprint;
       if (!request) {
-        const prepared = buildRequest(operation);
+        const prepared = await buildRequest(operation);
         const attached = await store.attachRequest(id, operation.operationId, prepared);
         request = attached.operation?.request;
         requestFingerprint = attached.operation?.requestFingerprint;
@@ -630,7 +689,7 @@
       };
     }
 
-    return Object.freeze({ dispatch });
+    return Object.freeze({ prepare, dispatch });
   }
 
   function createDineInAppendDispatcher(options) {
