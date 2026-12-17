@@ -36,7 +36,7 @@ The table is locally OPEN while this browser profile has one or more active loca
 
 - Production receives only final closed Dine-in orders from the new V2 flow. It stores table ID and table-label snapshot as historical metadata with the order.
 - Production does not manage terminal-local table occupancy.
-- Remove the existing partial unique index `orders_one_active_dine_in_check_per_table_idx` in a new forward-only SQL migration, because it encodes the retired server-owned table reservation rule. Do not modify or run a hosted migration in this task.
+- Keep the existing partial unique index `orders_one_active_dine_in_check_per_table_idx`. It only covers unfinished Production Dine-in orders. The V2 create request includes full payment in the same RPC transaction, which must move the order to `completed` before commit; therefore completed checks leave the active-table index and multiple independent completed orders may retain the same table metadata. Verify this transaction behavior in tests rather than changing the schema.
 - Keep branch/staff authorization, published V3 catalog validation, item/modifier/deal validation, price snapshots, payment ledger/idempotency, exact acknowledgement and replay protection.
 - Final order and full payment must remain one database transaction. The current Order API/RPC path already supports create-plus-payment; reuse it and verify the actual table metadata in its acknowledgement.
 - No new cross-terminal lease, table lock, shared IndexedDB, or server reservation system.
@@ -56,7 +56,7 @@ The table is locally OPEN while this browser profile has one or more active loca
 3. Add local-only V2 Dine-in create/add/save and independent per-table order selection. Stop Production table-board hydration from determining V2 local availability. Preserve a separately visible legacy Production-check entry.
 4. Add local full-payment close, atomically queue the final create, and prepare/freeze the exact request before allowing the operator to leave the receipt flow.
 5. Apply print rules: Counter Receipt once on first local save; no print on additions; optional final customer receipt with Skip after closure. Kitchen KOT remains disabled.
-6. Add a forward migration dropping the active-table uniqueness index. Commit the migration only; never apply it to hosted Production here.
+6. Verify the create-plus-full-payment RPC commits Dine-in orders as `completed` with table metadata and that repeated completed orders on one table do not conflict. No database migration or hosted schema change is part of V2.
 7. Add/adjust tests for offline save/reopen/addition, multiple checks per table, last-check release, zero Dine-in sync before closure, initial print only, no addition print, optional receipt Skip, full-payment create acknowledgement, frozen replay after catalog change, concurrent same-table completed order creation, and legacy recovery preservation.
 8. Run the full four required PR workflows and inspect all changed files. Keep PR #61 Draft. No merge, review upload, deployment, hosted migration, Production order/payment/table writes, or live traffic changes.
 
