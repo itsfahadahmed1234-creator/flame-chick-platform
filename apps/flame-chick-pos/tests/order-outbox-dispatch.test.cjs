@@ -1796,7 +1796,7 @@ test('POS Delivery cashier collection commits a durable outbox request while Web
   const syncEnd=html.indexOf('async function syncPendingUnifiedPosOrders()',syncStart);
   const sync=html.slice(syncStart,syncEnd);
   const collectionDispatch=sync.indexOf('if(isDelivery&&order.serverOrderId&&order.pendingPayment)');
-  const catalogCheck=sync.indexOf('if(String(order.catalogPublicationId||\'\')!==String(catalogSnapshot.publicationId)||');
+  const catalogCheck=sync.indexOf('if(order.dineInLifecycleVersion!==2&&');
   assert.ok(collectionDispatch>0&&catalogCheck>collectionDispatch,
     'post-Delivered payment replay must run before catalog-version checks');
   assert.match(sync,/deliveryCollectionQueueIds/);

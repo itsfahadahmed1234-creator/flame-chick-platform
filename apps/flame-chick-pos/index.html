@@ -5627,7 +5627,9 @@ function createDineInCreateDispatcherForSession(offlineQueue){
     enqueueAppend:offlineQueue.enqueueAppend,
     applyServerState,
     snapshot:catalogSnapshot,
-    resolveSnapshot:resolveDineInCatalogSnapshot,
+    resolveSnapshot:source=>source?.dineInLifecycleVersion===2
+      ?resolveDineInCatalogSnapshot(source)
+      :catalogSnapshot,
     branchId:flameChickStaffProfile.branch_id,
     buildOptions,
     createAppendRequestId:()=>crypto.randomUUID()
