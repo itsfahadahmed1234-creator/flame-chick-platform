@@ -56,7 +56,18 @@ test('receipt popups close only after a confirmed QZ print completion', function
 
 test('browser print remains the fallback route but is not mistaken for confirmed QZ completion', function () {
   assert.match(source, /area\.innerHTML=receiptHtml;\s*window\.print\(\);[\s\S]*?return false;/);
-  assert.match(source, /lastReceiptPrintError=lastReceiptPrintError\|\|'Browser print was opened, but completion cannot be confirmed here\.'/);
+  assert.match(source, /lastReceiptPrintError='Browser print was opened, but completion cannot be confirmed here\\.'\\+/);
+});
+
+
+test('QZ failure followed by browser fallback is recorded as an opened browser print dialog', function () {
+  const start = source.indexOf('async function printThermalReceipt(order)');
+  const end = source.indexOf('async function openLocalOrderDetails', start);
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /const directPrintFailure=lastReceiptPrintError/);
+  assert.match(implementation, /window\.print\(\)/);
+  assert.match(implementation, /lastReceiptPrintError='Browser print was opened, but completion cannot be confirmed here\.'\+/);
+  assert.match(source, /const browserPrintOpened=!printed&&String\(lastReceiptPrintError\|\|''\)\.toLowerCase\(\)\.includes\('browser print was opened'\)/);
 });
 
 test('the manual Delivery button has a synchronous re-entrancy guard, spinner and disabled state', function () {

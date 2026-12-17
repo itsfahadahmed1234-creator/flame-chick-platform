@@ -7421,11 +7421,15 @@ async function printThermalReceipt(order){
       showToast('Direct print unavailable · opening browser print. '+lastReceiptPrintError);
     }
   }
+  const directPrintFailure=lastReceiptPrintError;
   const area=$('printArea');
   area.innerHTML=receiptHtml;
   window.print();
   setTimeout(()=>{area.innerHTML='';},1000);
-  lastReceiptPrintError=lastReceiptPrintError||'Browser print was opened, but completion cannot be confirmed here.';
+  // The browser dialog opened even if direct QZ printing failed first.
+  // Report that action without claiming physical print completion.
+  lastReceiptPrintError='Browser print was opened, but completion cannot be confirmed here.'+
+    (directPrintFailure?' Direct QZ printing failed: '+directPrintFailure:'');
   return false;
 }
 async function openLocalOrderDetails(localOrderId){
