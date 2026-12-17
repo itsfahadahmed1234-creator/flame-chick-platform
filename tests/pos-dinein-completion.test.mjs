@@ -689,7 +689,7 @@ test("pinned Dine-in catalog snapshots survive a missing or replaced current-men
   assert.match(retain,/await get\(STORES\.catalog,key\)/);
   const resolve=sourceBetween(html,"async function resolveDineInCatalogSnapshot","function createDineInCreateDispatcherForSession");
   assert.match(resolve,/await get\(STORES\.catalog,key\)/);
-  assert.match(resolve,/snapshot\.publicationNumber\)===Number\(order\.catalogVersion\)/);
+  assert.match(resolve,/Number\(snapshot\.publicationNumber\)!==Number\(order\.catalogVersion\)/);
   const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
   assert.match(save,/dineInBranchId:activeBranchId/);
   const check=sourceBetween(html,"function localDineInV2ChecksForTable","async function openLocalDineInV2Check");
