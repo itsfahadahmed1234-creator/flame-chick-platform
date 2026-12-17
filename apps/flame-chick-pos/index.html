@@ -3689,7 +3689,9 @@ async function loadLocal(){
   const saved=c?.value||null;
   if(!saved||saved.schemaVersion!==3){
     // Never let an old V2 cache appear as the current Production menu.
-    await Promise.all([clearStore(STORES.menu),clearStore(STORES.categories),clearStore(STORES.deliveryAreas),clearStore(STORES.catalog)]);
+    // Keep keyed dinein-v3:<publication>:<version> snapshots: open V2 checks
+    // depend on them for offline edits and final payment synchronization.
+    await Promise.all([clearStore(STORES.menu),clearStore(STORES.categories),clearStore(STORES.deliveryAreas),del(STORES.catalog,'snapshot')]);
     await del(STORES.settings,'menuVersion');
     menu=[];categories=[];deliveryAreas=[];catalogSnapshot=null;posDeals=[];menuVersion='';pizzaCategoryIds=new Set();
     return;
@@ -5542,6 +5544,11 @@ async function retainDineInCatalogSnapshot(snapshot){
     throw new Error('The current V3 catalog publication cannot be safely pinned to this Dine-in check.');
   }
   const key=dineInCatalogSnapshotKey(snapshot);
+  const existing=await get(STORES.catalog,key);
+  const retained=existing?.value||(existing?.schemaVersion===3?existing:null);
+  if(retained&&retained.schemaVersion===3&&
+     String(retained.publicationId)===String(snapshot.publicationId)&&
+     Number(retained.publicationNumber)===Number(snapshot.publicationNumber))return key;
   await put(STORES.catalog,{
     key,value:JSON.parse(JSON.stringify(snapshot)),
     publicationId:String(snapshot.publicationId),
