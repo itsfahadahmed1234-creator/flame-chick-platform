@@ -141,11 +141,11 @@ DECLARE
   delivery_order_id uuid;
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
+  duplicate_table_payment_request uuid;
   atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
   atomic_amendment_request uuid:='e3333333-3333-4333-8333-333333333341';
   atomic_order_id uuid;
   request_mismatch_payload jsonb;
-  unique_table_rejected boolean:=false;
   status_request uuid:='e4444444-4444-4444-8444-444444444441';
   atomic_status_request uuid:='e4444444-4444-4444-8444-444444444442';
   cancel_local uuid:='e1111111-1111-4111-8111-111111111115';
@@ -347,18 +347,37 @@ BEGIN
     RAISE EXCEPTION 'POS_MANAGER_CANCEL_AUDIT_FAILED: %',result;
   END IF;
 
-  -- A second terminal cannot create another active check for the same table.
+  -- A legacy active Production Dine-in row must not reserve its table.
+  -- The V2 terminal creates a separate identity and includes full payment in
+  -- this same RPC transaction; no shared table lock may reject the insert.
   changed:=jsonb_set(payload,'{local_order_id}',to_jsonb(duplicate_table_local::text),true);
   changed:=jsonb_set(changed,'{idempotency_key}',to_jsonb('flame-chick-pos-'||duplicate_table_local::text),true);
   changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('3',64)),true);
-  BEGIN
-    PERFORM public.flame_chick_sync_pos_order(changed);
-  EXCEPTION WHEN unique_violation THEN
-    unique_table_rejected:=true;
-  END;
-  IF NOT unique_table_rejected OR (SELECT count(*) FROM public.orders WHERE branch_id=b AND table_reference='TABLE-01'
-       AND status NOT IN ('completed','cancelled','rejected','returned'))<>1 THEN
-    RAISE EXCEPTION 'POS_DINE_IN_TABLE_CONCURRENCY_NOT_ENFORCED';
+  changed:=jsonb_set(changed,'{client_request_hash}',to_jsonb(repeat('e',64)),true);
+  duplicate_table_payment_request:='e3333333-3333-4333-8333-333333333342';
+  changed:=jsonb_set(changed,'{payment}',jsonb_build_object(
+    'request_id',duplicate_table_payment_request,'amount',100,'payment_method','cash'
+  ),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'completed'
+     OR result->>'payment_status'<>'paid'
+     OR (result->>'paid_amount')::numeric<>100 OR (result->>'balance_due')::numeric<>0
+     OR result->>'request_id'<>duplicate_table_payment_request::text
+     OR result->>'fulfillment_type'<>'dine_in'
+     OR (SELECT table_reference FROM public.orders WHERE local_order_id=duplicate_table_local::text)<>'TABLE-01'
+     OR (SELECT count(*) FROM public.orders WHERE branch_id=b AND table_reference='TABLE-01')<>2
+     OR (SELECT count(*) FROM public.orders WHERE branch_id=b AND table_reference='TABLE-01'
+          AND status NOT IN ('completed','cancelled','rejected','returned'))<>1
+     OR (SELECT count(*) FROM public.payments WHERE idempotency_key=duplicate_table_payment_request::text
+          AND amount=100 AND status='succeeded')<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_LEGACY_TABLE_RESERVATION_BLOCKED_V2_CREATE: %',result;
+  END IF;
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR result->>'status'<>'completed'
+     OR (SELECT count(*) FROM public.orders WHERE branch_id=b AND table_reference='TABLE-01')<>2
+     OR (SELECT count(*) FROM public.payments WHERE idempotency_key=duplicate_table_payment_request::text)<>1 THEN
+    RAISE EXCEPTION 'POS_DINE_IN_SAME_TABLE_FINAL_CREATE_REPLAY_FAILED: %',result;
   END IF;
 
   -- A Served Dine-in payment can settle the appended full table total at
