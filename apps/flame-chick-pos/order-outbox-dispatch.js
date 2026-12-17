@@ -372,6 +372,12 @@
 
     function validateCurrent(order, operation) {
       const source = operation?.payload?.order;
+      if (source?.dineInLifecycleVersion === 2 &&
+          (String(source.dineInBranchId || '') !== String(branchId || '') ||
+           String(order?.dineInBranchId || '') !== String(branchId || ''))) {
+        throw fail('This local Dine-in order belongs to a different branch. Switch to its original authorised branch before synchronizing it.',
+          'POS_OUTBOX_DINEIN_BRANCH_MISMATCH', 403);
+      }
       if (String(order?.status || '').trim().toLowerCase() === 'scheduled' ||
           String(source?.status || '').trim().toLowerCase() === 'scheduled') {
         throw fail('Scheduled Dine-in orders are no longer supported by this POS. The saved local check and its outbox operation are preserved for Manager review.',

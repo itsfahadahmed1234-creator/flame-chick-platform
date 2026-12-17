@@ -4598,13 +4598,19 @@ function isOpenLocalDineInV2Order(order){
 function localDineInV2ChecksForTable(orders,table){
   if(!table)return [];
   const keys=new Set([table.id,table.name].map(value=>String(value||'').trim()).filter(Boolean));
+  const branchId=String(flameChickStaffProfile?.branch_id||'');
   return orders.filter(order=>isOpenLocalDineInV2Order(order)&&
+    branchId&&String(order.dineInBranchId||'')===branchId&&
     [order.tableId,order.tableNumber].some(value=>keys.has(String(value||'').trim())))
     .sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
 }
 async function openLocalDineInV2Check(localOrderId){
   const order=await get(STORES.orders,String(localOrderId||''));
   if(!isOpenLocalDineInV2Order(order)){showToast('This local Dine-in check is no longer open. Refresh the table list.');return false;}
+  if(!flameChickStaffProfile?.branch_id||String(order.dineInBranchId||'')!==String(flameChickStaffProfile.branch_id)){
+    showToast('This local Dine-in check belongs to another branch. Switch to its original authorised branch before editing it.');
+    return false;
+  }
   if((activeDineCheckId&&String(activeDineCheckId)!==String(order.localOrderId)&&cart.length)||
      (!activeDineCheckId&&cart.length)){
     showToast('Save or clear the current cart before opening a different Dine-in check.');return false;
@@ -4957,6 +4963,11 @@ async function takePaymentAndCloseTable(){
     if(!table||String(table.id)!==String(order.tableId||'')){
       showToast('The local Dine-in check no longer matches its saved table. Nothing was changed.');return;
     }
+    if(!flameChickStaffProfile?.branch_id||
+       String(order.dineInBranchId||'')!==String(flameChickStaffProfile.branch_id)){
+      showToast('This Dine-in check belongs to another branch. Switch to its original authorised branch before payment.');
+      return;
+    }
     const pinnedSnapshot=await resolveDineInCatalogSnapshot(order);
     if(!pinnedSnapshot||!flameChickStaffProfile?.branch_id){
       showToast('The original saved V3 catalog or signed-in branch context is unavailable. The local table remains open; no payment was requested.');
@@ -5206,6 +5217,15 @@ async function saveLocalOrder(){
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
     if(order?.dineInLifecycleVersion===2||!order){
       const isNewLocalCheck=!order;
+      const activeBranchId=String(flameChickStaffProfile?.branch_id||'');
+      if(!activeBranchId){
+        showToast('Sign in once while connected so this offline Dine-in check can be bound to its authorised branch.');
+        return;
+      }
+      if(order&&String(order.dineInBranchId||'')!==activeBranchId){
+        showToast('This Dine-in check belongs to another branch. Switch to its original authorised branch before editing it.');
+        return;
+      }
       if(order&&(order.serverOrderId||order.localDineInClosedPendingSync===true||
           String(order.status||'').toLowerCase()==='completed')){
         showToast('This Dine-in order has already been closed and cannot be edited.');return;
@@ -5228,7 +5248,7 @@ async function saveLocalOrder(){
         subtotal,discount,total,paymentMethod,paymentStatus:'Unpaid',status:'Open',
         notes:$('notes').value.trim(),tableId:table.id,tableNumber:table.name,
         items:cart.map(line=>({...line})),checkoutPending:false,
-        dineInLifecycleVersion:2,syncStatus:'local_only',
+        dineInLifecycleVersion:2,dineInBranchId:activeBranchId,syncStatus:'local_only',
         updatedAt:now
       };
       if(isNewLocalCheck){
@@ -5909,6 +5929,13 @@ async function syncPendingUnifiedPosOrderPass(){
     if(order.syncStatus==='needs_review')continue;
     const isDineIn=String(order.fulfillmentType||'').toLowerCase()==='dine-in';
     const isDelivery=String(order.fulfillmentType||'').toLowerCase()==='delivery';
+    if(order.dineInLifecycleVersion===2&&
+       String(order.dineInBranchId||'')!==String(flameChickStaffProfile.branch_id||'')){
+      // Leave this order and its frozen request untouched until the original
+      // authorised branch is active again. Never retarget it to another branch.
+      blockedByEarlierTableClose++;
+      continue;
+    }
     if(isDelivery&&order.serverOrderId&&order.pendingPayment){
       // A cashier's post-Delivered collection is its own frozen financial
       // operation. Dispatch it before catalog checks or any order-create path.
@@ -7094,6 +7121,11 @@ async function finalizeReceiptOrder(order){
       }
       if(current.checkoutPending!==true){
         showToast('The Dine-in payment confirmation is no longer active. Reopen the saved local check and review it.');
+        return false;
+      }
+      if(!flameChickStaffProfile?.branch_id||
+         String(current.dineInBranchId||'')!==String(flameChickStaffProfile.branch_id)){
+        showToast('This Dine-in check belongs to another branch. Switch to its original authorised branch before closing it.');
         return false;
       }
       const pinnedSnapshot=await resolveDineInCatalogSnapshot(current);

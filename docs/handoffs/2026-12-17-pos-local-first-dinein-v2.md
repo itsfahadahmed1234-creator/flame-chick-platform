@@ -43,7 +43,7 @@ The table is locally OPEN while this browser profile has one or more active loca
 
 ## Compatibility and recovery
 
-- Tag new local checks with an explicit lifecycle version (for example `dineInLifecycleVersion: 2`).
+- Tag new local checks with an explicit lifecycle version (for example `dineInLifecycleVersion: 2`) and persist the authorised `dineInBranchId`. Local table boards show only checks from the active branch. Editing, payment, and sync must use the original branch; changing staff branch only pauses the saved order until the original branch is active again.
 - Existing rows without that marker, especially rows with `serverOrderId`, pending append queues, `dinein_settle`, Manager Review state, or a previously accepted create with a lost acknowledgement, remain on the legacy recovery path.
 - Never delete/rewrite legacy pending operations, payment request IDs, operation IDs, frozen request bodies, acknowledgement watermarks, or Needs Review rows as part of V2 migration.
 - V2 closed orders may sync independently even when an earlier V2 order for the same table is still awaiting acknowledgement. Legacy ordering/recovery guards remain for legacy records only.
