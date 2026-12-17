@@ -354,9 +354,10 @@
         };
       }
       const requestSnapshot = resolveSnapshot ? await resolveSnapshot(source) : snapshot;
+      const isLocalFirstV2 = source.dineInLifecycleVersion === 2;
       if (!isRecord(requestSnapshot) || requestSnapshot.schemaVersion !== 3 ||
           String(requestSnapshot.publicationId || '') !== String(source.catalogPublicationId || '') ||
-          Number(requestSnapshot.publicationNumber) !== Number(source.catalogVersion)) {
+          (isLocalFirstV2 && Number(requestSnapshot.publicationNumber) !== Number(source.catalogVersion))) {
         throw fail('The exact published V3 catalog snapshot used for this Dine-in order is unavailable. The closed order and payment remain queued without being changed.',
           'POS_OUTBOX_DINEIN_CATALOG_SNAPSHOT_MISSING', 409);
       }
