@@ -910,6 +910,7 @@ function localFirstClosedDineIn(overrides = {}) {
   return initialDineInCreateOrder({
     initialDineInSyncSnapshot: null,
     dineInLifecycleVersion: 2,
+    dineInBranchId: 'branch-1',
     status: 'Completed',
     checkoutPending: false,
     syncStatus: 'pending',
@@ -988,6 +989,24 @@ test('local-first Dine-in dispatch reuses the request frozen at local checkout',
   assert.equal(harness.order.localDineInPaymentSyncState, 'confirmed');
   assert.equal(harness.order.pendingPayment, undefined);
   assert.equal(harness.order.syncStatus, 'synced');
+});
+
+
+test('local-first Dine-in refuses preparation under a different authorised branch', async () => {
+  const order = localFirstClosedDineIn({ dineInBranchId: 'branch-2' });
+  const harness = createDineInCreateHarness(order, {
+    resolveSnapshot: async () => ({
+      schemaVersion: 3, publicationId: 'publication-47', publicationNumber: 47
+    })
+  });
+  await assert.rejects(
+    () => harness.dispatcher.prepare(order.localOrderId),
+    error => error.code === 'POS_OUTBOX_DINEIN_BRANCH_MISMATCH'
+  );
+  assert.equal(harness.sends.length, 0);
+  assert.equal(harness.order.pendingPayment.requestId, PAYMENT_ID);
+  assert.equal(harness.queue.operations.length, 1);
+  assert.equal(harness.queue.operations[0].request, null);
 });
 
 test('local-first Dine-in refuses to freeze when its original catalog snapshot is missing', async () => {

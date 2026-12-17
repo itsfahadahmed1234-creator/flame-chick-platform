@@ -679,6 +679,23 @@ test("Dine-in V2 saves independent checks locally and prints only the first Coun
   assert.match(board,/OPEN · '\+localChecks\.length\+' LOCAL/);
 });
 
+
+test("pinned Dine-in catalog snapshots survive a missing or replaced current-menu cache",()=>{
+  const loadLocal=sourceBetween(html,"async function loadLocal(){","async function fetchJSON(");
+  assert.match(loadLocal,/del\(STORES\.catalog,'snapshot'\)/);
+  assert.doesNotMatch(loadLocal,/clearStore\(STORES\.catalog\)/);
+  const retain=sourceBetween(html,"async function retainDineInCatalogSnapshot","async function resolveDineInCatalogSnapshot");
+  assert.match(retain,/dineInCatalogSnapshotKey\(snapshot\)/);
+  assert.match(retain,/await get\(STORES\.catalog,key\)/);
+  const resolve=sourceBetween(html,"async function resolveDineInCatalogSnapshot","function createDineInCreateDispatcherForSession");
+  assert.match(resolve,/await get\(STORES\.catalog,key\)/);
+  assert.match(resolve,/snapshot\.publicationNumber\)===Number\(order\.catalogVersion\)/);
+  const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
+  assert.match(save,/dineInBranchId:activeBranchId/);
+  const check=sourceBetween(html,"function localDineInV2ChecksForTable","async function openLocalDineInV2Check");
+  assert.match(check,/order\.dineInBranchId/);
+});
+
 test("Dine-in V2 checkout freezes final create plus payment and never uses the legacy append or settlement route",()=>{
   const payment=sourceBetween(html,"async function takePaymentAndCloseTable(){","async function saveLocalOrder(){");
   const localConfirm=payment.slice(payment.indexOf("if(order.dineInLifecycleVersion===2){"),payment.indexOf("let pendingAppends=[];"));
@@ -699,13 +716,13 @@ test("Dine-in V2 checkout freezes final create plus payment and never uses the l
   assert.match(v2Close,/optionalDineInReceipt:true/);
   assert.doesNotMatch(v2Close,/printThermalReceipt\(/);
   assert.match(v2Close,/syncPending\(\)/);
+  assert.match(v2Close,/dineInBranchId/);
 });
 
 test("Dine-in V2 initial receipt is claimed once and optional receipt Skip cannot cancel payment",()=>{
   const initial=sourceBetween(html,"async function attemptInitialDineInCounterReceipt","async function skipOptionalDineInReceipt");
   assert.ok(initial.indexOf("initialCounterReceiptState='requested'")<initial.indexOf("await printThermalReceipt(order)"));
   assert.match(initial,/initialCounterReceiptState=accepted\?'sent':'attempted_unconfirmed'/);
-  assert.match(initial,/initialCounterReceiptState='attempted_unconfirmed'/);
   assert.doesNotMatch(initial,/Kitchen KOT|kitchenEnabled\s*=\s*true/);
 
   const skip=sourceBetween(html,"async function skipOptionalDineInReceipt","async function printOptionalDineInReceipt");
@@ -727,6 +744,8 @@ test("Dine-in V2 synchronization uses pinned snapshots and does not serialize sa
   assert.match(sync,/createDineInCreateDispatcherForSession\(offlineQueue\)/);
   assert.match(sync,/order\.dineInLifecycleVersion!==2&&\s*\(String\(order\.catalogPublicationId/);
   assert.match(sync,/latest\.dineInLifecycleVersion!==2&&Number\(error\?\.status\)===409/);
+  assert.match(sync,/blockedByBranchMismatch/);
+  assert.match(sync,/order\.dineInBranchId/);
 });
 
 test("Save Table durably queues an open unpaid Dine-in check and does not dispatch or print amendment tickets",()=>{

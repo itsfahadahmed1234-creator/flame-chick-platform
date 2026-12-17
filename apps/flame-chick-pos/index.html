@@ -5731,7 +5731,7 @@ async function syncPendingUnifiedPosOrderPass(){
   const catalogReady=!!(catalogSnapshot&&catalogSnapshot.schemaVersion===3);
   const offlineQueue=window.FlameChickPosDineInOfflineQueue;
   if(!offlineQueue){await updateSyncBox();if($('syncText'))$('syncText').textContent='Dine-in offline queue module unavailable. All local orders are preserved.';return;}
-  let sent=0,failed=0,review=0,blockedByEarlierTableClose=0;
+  let sent=0,failed=0,review=0,blockedByEarlierTableClose=0,blockedByBranchMismatch=0;
   const [orders,queueRows]=await Promise.all([all(STORES.orders),all(STORES.queue)]);
   const deliveryCollectionQueueIds=new Set(queueRows.filter(row=>
     (Number(row?.outboxSchemaVersion)>0&&Array.isArray(row.operations)&&
@@ -5933,7 +5933,7 @@ async function syncPendingUnifiedPosOrderPass(){
        String(order.dineInBranchId||'')!==String(flameChickStaffProfile.branch_id||'')){
       // Leave this order and its frozen request untouched until the original
       // authorised branch is active again. Never retarget it to another branch.
-      blockedByEarlierTableClose++;
+      blockedByBranchMismatch++;
       continue;
     }
     if(isDelivery&&order.serverOrderId&&order.pendingPayment){
@@ -6475,17 +6475,20 @@ async function syncPendingUnifiedPosOrderPass(){
   }
   await put(STORES.settings,{key:'lastSync',value:new Date().toISOString()});
   await updateSyncBox();
-  if($('syncText')&&blockedByEarlierTableClose>0){
-    $('syncText').textContent=blockedByEarlierTableClose+' new table order'+(blockedByEarlierTableClose===1?' is':'s are')+
+  if($('syncText')&&blockedByBranchMismatch>0){
+    $('syncText').textContent=blockedByBranchMismatch+' closed Dine-in order'+(blockedByBranchMismatch===1?' is':'s are')+
+      ' paused until the original authorised branch is selected.';
+  }else if($('syncText')&&blockedByEarlierTableClose>0){
+    $('syncText').textContent=blockedByEarlierTableClose+' legacy table order'+(blockedByEarlierTableClose===1?' is':'s are')+
       ' waiting for the earlier offline-paid check on the same table to sync first.';
   }else if($('syncText')&&review>0){
     $('syncText').textContent=review+' POS order'+(review===1?' needs':'s need')+' staff review; local recovery data is preserved.';
   }
   if(sent){try{await loadInitialOnlineInbox();}catch(e){console.warn('Order sync succeeded; board refresh will retry.',e);}}
-  if(failed&&!review&&!blockedByEarlierTableClose)console.warn(failed+' POS order(s) remain in the automatic retry queue.');
+  if(failed&&!review&&!blockedByEarlierTableClose&&!blockedByBranchMismatch)console.warn(failed+' POS order(s) remain in the automatic retry queue.');
   if(review)console.warn(review+' POS order(s) require authorised staff review.');
   schedulePosOrderSyncRetry();
-  return {sent,failed,review,blockedByEarlierTableClose};
+  return {sent,failed,review,blockedByEarlierTableClose,blockedByBranchMismatch};
 }
 async function syncPendingUnifiedPosOrders(){return syncPendingCoordinator.request();}
 async function syncPending(){return syncPendingUnifiedPosOrders();}
