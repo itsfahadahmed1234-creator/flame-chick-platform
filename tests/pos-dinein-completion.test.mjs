@@ -119,7 +119,11 @@ test("Production table and payment verification do not rely on the newest Histor
   assert.match(openBoardCache,/open-dinein-production-v1:/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
-  assert.match(tables,/await openRemoteDineInCheck\(remote,target\)/);
+  const legacyChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
+  assert.match(legacyChooser,/data-open-legacy-remote/);
+  assert.match(legacyChooser,/openRemoteDineInCheck\(remote,table\)/);
+  assert.match(legacyChooser,/New independent order/);
+  assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
   assert.match(paymentPreflight, /remote=await fetchServerOrderById\(order\.serverOrderId\)/);
@@ -170,13 +174,17 @@ test("Dine-in amendments are append-only and the database preserves kitchen line
   assert.match(posSyncSqlTest,/POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
 });
 
-test("a locally paid check releases its table only on this POS while other terminals still see the unsynced Production check occupied", () => {
+test("Dine-in V2 table availability is terminal-local while legacy Production checks remain separate recovery choices", () => {
   const localLookup=sourceBetween(html,"function getOpenDineCheckForTable_","async function renderTablesModal");
+  assert.match(localLookup,/dineInLifecycleVersion===2/);
   assert.match(localLookup,/\['completed','cancelled','merged','scheduled'\]\.includes\(status\)/);
   assert.match(localLookup,/paymentStatus\|\|'Unpaid'\)\.toLowerCase\(\)==='paid'/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
-  assert.match(tables,/\['completed','cancelled','merged','scheduled','rejected','returned'\]\.includes\(status\)/);
-  assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
+  assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
+  assert.match(tables,/legacyAvailable/);
+  assert.match(tables,/const state=isCurrent\?'CURRENT':\(localChecks\.length\?'OPEN · '/);
+  assert.match(tables,/AVAILABLE/);
+  assert.doesNotMatch(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
   assert.match(hydration,/const localMatch=offlineQueue\?\.hasLocalDineInMatch\(localRows,remote\)===true/);
   assert.match(hydration,/if\(localMatch\)continue/);
@@ -547,7 +555,7 @@ test("the original POS creation time is carried through sync as placed_at withou
 });
 
 
-test("Dine-in table board retains verified occupancy and never mistakes a failed Production response for an empty branch",()=>{
+test("Dine-in table board keeps legacy Production checks recoverable without letting them reserve V2 tables",()=>{
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
   assert.match(hydration,/open-dinein-production-v1:/);
   assert.match(hydration,/STORES\.settings/);
@@ -559,13 +567,14 @@ test("Dine-in table board retains verified occupancy and never mistakes a failed
   assert.match(boardFetch,/last verified table snapshot will be retained/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
-  assert.match(tables,/for\(const key of \[order\.tableId,order\.tableNumber\]/);
-  assert.match(tables,/localDineInClosedPendingSync\s*!==\s*true/);
-  assert.match(tables,/const snapshotLive=remoteDineSnapshotMeta\.state==='live'/);
-  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
-  assert.match(tables,/AVAILABLE HERE/);
-  assert.doesNotMatch(tables,/const unverified=/);
-  assert.match(tables,/locallyReleased/);
+  assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
+  assert.match(tables,/legacyAvailable/);
+  assert.match(tables,/AVAILABLE/);
+  assert.match(tables,/Table availability is local to this POS/);
+  assert.doesNotMatch(tables,/remoteDineChecksByTable[^;]*disabled/);
+  const legacyChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
+  assert.match(legacyChooser,/data-open-legacy-remote/);
+  assert.match(legacyChooser,/openRemoteDineInCheck\(remote,table\)/);
 });
 
 test("local Production-row suppression requires a matching non-empty immutable identity",()=>{
@@ -587,14 +596,16 @@ test("local Production-row suppression requires a matching non-empty immutable i
   ],remote),false);
 });
 
-test("single POS keeps locally empty tables selectable offline while known occupied checks remain protected",()=>{
+test("local-first Dine-in board never requires Production occupancy before starting an independent check",()=>{
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
-  assert.match(tables,/Single-POS offline mode/);
-  assert.match(tables,/const state=isCurrent\?'CURRENT':\(order\?'OPEN'/);
-  assert.match(tables,/locallyReleased\?'RELEASED HERE'/);
-  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
-  assert.doesNotMatch(tables,/const unverified=/);
-  assert.match(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
+  assert.match(tables,/const state=isCurrent\?'CURRENT':\(localChecks\.length\?'OPEN · '/);
+  assert.match(tables,/AVAILABLE/);
+  assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
+  assert.match(tables,/legacyAvailable/);
+  assert.doesNotMatch(tables,/const disabled=/);
+  const start=sourceBetween(html,"async function startNewLocalDineInV2Order(table){","async function openDineInTableChoices(table,orders){");
+  assert.match(start,/showPage\('new'\)/);
+  assert.doesNotMatch(start,/fetchServerOpenDineInChecks|remoteDineChecksByTable/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
@@ -693,7 +704,7 @@ test("Dine-in V2 checkout freezes final create plus payment and never uses the l
 test("Dine-in V2 initial receipt is claimed once and optional receipt Skip cannot cancel payment",()=>{
   const initial=sourceBetween(html,"async function attemptInitialDineInCounterReceipt","async function skipOptionalDineInReceipt");
   assert.ok(initial.indexOf("initialCounterReceiptState='requested'")<initial.indexOf("await printThermalReceipt(order)"));
-  assert.match(initial,/initialCounterReceiptState='sent'/);
+  assert.match(initial,/initialCounterReceiptState=accepted\?'sent':'attempted_unconfirmed'/);
   assert.match(initial,/initialCounterReceiptState='attempted_unconfirmed'/);
   assert.doesNotMatch(initial,/Kitchen KOT|kitchenEnabled\s*=\s*true/);
 
