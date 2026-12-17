@@ -5308,6 +5308,109 @@ function buildDineInAppendItems(savedItems,currentItems){
   return appended;
 }
 
+function dineInCatalogSnapshotKey(snapshotOrOrder){
+  const publicationId=String(snapshotOrOrder?.publicationId||snapshotOrOrder?.catalogPublicationId||'').trim();
+  const publicationNumber=Number(snapshotOrOrder?.publicationNumber??snapshotOrOrder?.catalogVersion);
+  if(!publicationId||!Number.isSafeInteger(publicationNumber)||publicationNumber<1)return '';
+  return 'dinein-v3:'+publicationId+':'+publicationNumber;
+}
+async function retainDineInCatalogSnapshot(snapshot){
+  if(!snapshot||snapshot.schemaVersion!==3||!snapshot.publicationId||!Number.isSafeInteger(Number(snapshot.publicationNumber))){
+    throw new Error('The current V3 catalog publication cannot be safely pinned to this Dine-in check.');
+  }
+  const key=dineInCatalogSnapshotKey(snapshot);
+  await put(STORES.catalog,{
+    key,value:JSON.parse(JSON.stringify(snapshot)),
+    publicationId:String(snapshot.publicationId),
+    publicationNumber:Number(snapshot.publicationNumber),
+    savedAt:new Date().toISOString()
+  });
+  return key;
+}
+async function resolveDineInCatalogSnapshot(order){
+  if(!order||String(order.fulfillmentType||'').toLowerCase()!=='dine-in')return null;
+  const key=String(order.dineInCatalogSnapshotKey||dineInCatalogSnapshotKey(order)||'');
+  if(!key)return null;
+  let row=await get(STORES.catalog,key);
+  let snapshot=row?.value||(row?.schemaVersion===3?row:null);
+  if(!snapshot&&catalogSnapshot?.schemaVersion===3&&
+     String(catalogSnapshot.publicationId)===String(order.catalogPublicationId)&&
+     Number(catalogSnapshot.publicationNumber)===Number(order.catalogVersion)){
+    snapshot=catalogSnapshot;
+    await retainDineInCatalogSnapshot(snapshot);
+  }
+  if(!snapshot||snapshot.schemaVersion!==3||
+     String(snapshot.publicationId)!==String(order.catalogPublicationId||'')||
+     Number(snapshot.publicationNumber)!==Number(order.catalogVersion)){
+    return null;
+  }
+  return snapshot;
+}
+function createDineInCreateDispatcherForSession(offlineQueue){
+  if(!posOrderOutboxStore||!flameChickStaffProfile?.branch_id||!offlineQueue) {
+    throw new Error('The local Dine-in outbox or authorised branch context is unavailable.');
+  }
+  const buildOptions={
+    contract:window.FlameChickCatalogV3,
+    dealView:window.FlameChickCatalogV3DealView,
+    staffRole:flameChickStaffProfile.role
+  };
+  const applyServerState=(latest,response)=>{
+    latest.serverOrderId=response.order_id;
+    latest.serverOrderNumber=response.order_number||latest.serverOrderNumber||'';
+    latest.serverLocalOrderId=response.local_order_id;
+    latest.serverLocalRevision=Number(response.local_revision);
+    latest.serverStatus=String(response.status||latest.serverStatus||'').toLowerCase();
+    latest.serverPaymentStatus=String(response.payment_status||'unpaid').toLowerCase();
+    latest.serverPaidAmount=Number(response.paid_amount)||0;
+    latest.serverBalanceDue=Number(response.balance_due)||0;
+    if(Number(latest.localRevision||1)===Number(response.local_revision)){
+      latest.subtotal=Number(response.subtotal??latest.subtotal);
+      latest.total=Number(response.total??latest.total);
+    }
+    if(!latest.localDineInClosedPendingSync){
+      latest.paymentStatus=latest.serverPaymentStatus==='paid'?'Paid':(latest.serverPaymentStatus==='partially_paid'?'Partially Paid':'Unpaid');
+      latest.paidAmount=latest.serverPaidAmount;
+      latest.balanceDue=latest.serverBalanceDue;
+      if(response.status==='completed')latest.status='Completed';
+      else if(response.status==='delivered')latest.status='Delivered';
+      else if(response.status==='served')latest.status='Served';
+      else if(response.status==='cancelled')latest.status='Cancelled';
+      else if(response.status==='rejected')latest.status='Rejected';
+      else if(response.status==='returned')latest.status='Returned';
+      else latest.status='Open';
+    }else{
+      latest.status='Completed';latest.paymentStatus='Paid';
+      latest.paidAmount=Number(latest.localDineInPaidAmount)||Number(latest.pendingPayment?.amount)||Number(latest.total)||0;
+      latest.balanceDue=0;
+    }
+    latest.checkoutPending=false;
+    latest.syncAttempts=0;latest.lastSyncError='';latest.nextSyncAt=0;
+    latest.syncedAt=new Date().toISOString();
+    return latest;
+  };
+  return window.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
+    outbox:window.FlameChickPosOrderOutbox,
+    store:posOrderOutboxStore,
+    readOrder:localOrderId=>get(STORES.orders,localOrderId),
+    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
+    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
+    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
+    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
+    paymentIntentAcknowledged:window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged,
+    acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment,
+    getInitialDineInCoreChanges:offlineQueue.getInitialDineInCoreChanges,
+    buildDineInAppendItems,
+    enqueueAppend:offlineQueue.enqueueAppend,
+    applyServerState,
+    snapshot:catalogSnapshot,
+    resolveSnapshot:resolveDineInCatalogSnapshot,
+    branchId:flameChickStaffProfile.branch_id,
+    buildOptions,
+    createAppendRequestId:()=>crypto.randomUUID()
+  });
+}
+
 function prepareLocalPosSyncOrder(order,{bumpRevision=false,preserveCatalog=false}={}) {
   if(!window.FlameChickPosSyncV3)throw new Error('The V3 POS synchronization module is unavailable.');
   const previous=order||{};
