@@ -4603,8 +4603,9 @@ function localDineInV2ChecksForTable(orders,table){
 async function openLocalDineInV2Check(localOrderId){
   const order=await get(STORES.orders,String(localOrderId||''));
   if(!isOpenLocalDineInV2Order(order)){showToast('This local Dine-in check is no longer open. Refresh the table list.');return false;}
-  if(activeDineCheckId&&String(activeDineCheckId)!==String(order.localOrderId)&&cart.length){
-    showToast('Save the current check before opening another Dine-in order.');return false;
+  if((activeDineCheckId&&String(activeDineCheckId)!==String(order.localOrderId)&&cart.length)||
+     (!activeDineCheckId&&cart.length)){
+    showToast('Save or clear the current cart before opening a different Dine-in check.');return false;
   }
   if(!activeDineCheckId&&!cart.length&&selectedTableId&&String(selectedTableId)!==String(order.tableId||'')&&
      $('orderType')?.value==='Dine-in'){
@@ -5119,9 +5120,13 @@ async function takePaymentAndCloseTable(){
 }
 async function saveLocalOrder(){
   if(!cart.length){showToast('Add at least one item');return;}
-  if(!catalogSnapshot||catalogSnapshot.schemaVersion!==3){showToast('Connect to the internet and load the published Flame Chick V3 catalog before creating a new order.');return;}
-  if(!window.FlameChickPosSyncV3){showToast('The unified POS sync module is unavailable.');return;}
   const type=$('orderType').value;
+  const activeDineInRow=type==='Dine-in'&&activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
+  const editingLocalFirstDineIn=activeDineInRow?.dineInLifecycleVersion===2;
+  if((!catalogSnapshot||catalogSnapshot.schemaVersion!==3)&&!editingLocalFirstDineIn){
+    showToast('Load the published Flame Chick V3 catalog before creating a new order.');return;
+  }
+  if(!window.FlameChickPosSyncV3){showToast('The unified POS sync module is unavailable.');return;}
   const subtotal=cart.reduce((a,x)=>a+(Number(x.price)||0)*(Number(x.quantity)||1),0);
   const configuredDeliveryFee=type==='Delivery'?getDeliveryFeeForArea($('area').value):0;
   const feeCalculation=calculatePosDeliveryFee(configuredDeliveryFee,type==='Delivery'&&$('freeDeliveryCheckbox')?.checked===true);
@@ -5143,6 +5148,94 @@ async function saveLocalOrder(){
     const table=selectedTableId?findTable(selectedTableId):null;
     if(!table){showToast('Select a table first — your items are still in the cart');$('selectTableBtn').focus();return;}
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
+    if(order?.dineInLifecycleVersion===2||!order){
+      const isNewLocalCheck=!order;
+      if(order&&(order.serverOrderId||order.localDineInClosedPendingSync===true||
+          String(order.status||'').toLowerCase()==='completed')){
+        showToast('This Dine-in order has already been closed and cannot be edited.');return;
+      }
+      if(order&&String(order.tableId||'')!==String(table.id)){
+        showToast('A saved Dine-in check cannot be moved to another table. Start a separate order on the new table.');return;
+      }
+      const pinnedSnapshot=isNewLocalCheck?catalogSnapshot:await resolveDineInCatalogSnapshot(order);
+      if(!pinnedSnapshot){
+        showToast('The original V3 menu snapshot for this local check is unavailable. Its saved items are preserved; do not replace the menu or reprice the check.');
+        return;
+      }
+      const discount=isNewLocalCheck?0:(Number(order.discount)||0);
+      const total=Math.max(0,subtotal-discount);
+      let localDraft={
+        ...(order||{}),
+        orderSource:'POS',fulfillmentType:'Dine-in',
+        customerName,phone,address:'',area:'',
+        deliveryFee:0,deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null,
+        subtotal,discount,total,paymentMethod,paymentStatus:'Unpaid',status:'Open',
+        notes:$('notes').value.trim(),tableId:table.id,tableNumber:table.name,
+        items:cart.map(line=>({...line})),checkoutPending:false,
+        dineInLifecycleVersion:2,syncStatus:'local_only',
+        updatedAt:now
+      };
+      if(isNewLocalCheck){
+        const snapshotKey=await retainDineInCatalogSnapshot(pinnedSnapshot);
+        localDraft={
+          ...localDraft,
+          localOrderId:'LOCAL-'+new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)+'-'+crypto.randomUUID().slice(0,8),
+          createdAt:now,
+          dineInCatalogSnapshotKey:snapshotKey,
+          catalogPublicationId:pinnedSnapshot.publicationId,
+          catalogVersion:pinnedSnapshot.publicationNumber,
+          initialCounterReceiptState:'pending',
+          initialCounterReceiptAttemptedAt:null
+        };
+      }else{
+        localDraft.dineInCatalogSnapshotKey=order.dineInCatalogSnapshotKey||dineInCatalogSnapshotKey(order);
+        localDraft.catalogPublicationId=order.catalogPublicationId;
+        localDraft.catalogVersion=order.catalogVersion;
+      }
+      const signatureChanged=isNewLocalCheck||
+        JSON.stringify(order.items||[])!==JSON.stringify(localDraft.items||[])||
+        Number(order.total||0)!==Number(localDraft.total||0)||
+        String(order.customerName||'')!==String(localDraft.customerName||'')||
+        String(order.phone||'')!==String(localDraft.phone||'')||
+        String(order.notes||'')!==String(localDraft.notes||'');
+      try{
+        // Validate the complete saved order against the exact catalog version
+        // that priced it. A newer menu cannot silently reprice an open check.
+        window.FlameChickPosSyncV3.buildSyncPayload(
+          {...localDraft,catalogPublicationId:order?.catalogPublicationId||pinnedSnapshot.publicationId,
+            catalogVersion:order?.catalogVersion||pinnedSnapshot.publicationNumber},
+          pinnedSnapshot,flameChickStaffProfile?.branch_id,
+          {contract:window.FlameChickCatalogV3,dealView:window.FlameChickCatalogV3DealView,staffRole:flameChickStaffProfile?.role}
+        );
+      }catch(error){
+        showToast(error?.message||'The complete Dine-in check does not match its saved menu version. No items were changed.');
+        return;
+      }
+      localDraft=prepareLocalPosSyncOrder(localDraft,{
+        bumpRevision:!isNewLocalCheck&&signatureChanged,
+        preserveCatalog:!isNewLocalCheck
+      });
+      localDraft.dineInLifecycleVersion=2;
+      localDraft.dineInCatalogSnapshotKey=localDraft.dineInCatalogSnapshotKey||dineInCatalogSnapshotKey(localDraft);
+      localDraft.checkoutPending=false;
+      localDraft.paymentStatus='Unpaid';
+      localDraft.status='Open';
+      localDraft.syncStatus='local_only';
+      try{
+        await persistPosOrderAndQueue(localDraft,false);
+      }catch(error){
+        showToast(error?.message||'The local Dine-in check could not be saved. The cart remains open.');
+        return;
+      }
+      activeDineCheckId='';
+      cart=[];$('customerName').value='';$('phone').value='';$('notes').value='';
+      $('placeBtn').textContent='PLACE ORDER';$('payCloseBtn').style.display='none';
+      selectedTableId='';$('selectedTableBadge').textContent='No table';$('selectTableBtn').textContent='Select table';
+      renderCart();resetMenuToStart();await updateSyncBox();
+      showToast(isNewLocalCheck?table.name+' · local Dine-in order created':table.name+' · local check updated');
+      if(isNewLocalCheck)await attemptInitialDineInCounterReceipt(localDraft.localOrderId);
+      return;
+    }
     if(order){
       const offlineQueue=window.FlameChickPosDineInOfflineQueue;
       if(!offlineQueue){showToast('The Dine-in offline safety module is unavailable. Nothing was changed.');return;}
