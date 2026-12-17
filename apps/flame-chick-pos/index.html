@@ -5487,7 +5487,13 @@ async function syncPendingUnifiedPosOrderPass(){
     (String(row?.fulfillmentType||'').toLowerCase()==='delivery'&&
       !!row?.serverOrderId&&!!row?.pendingPayment)
   ).map(row=>String(row.localOrderId||'')).filter(Boolean));
-  if(!catalogReady&&!deliveryCollectionQueueIds.size){
+  const v2FinalDineInQueueIds=new Set(orders.filter(row=>
+    row?.dineInLifecycleVersion===2&&
+    String(row.fulfillmentType||'').toLowerCase()==='dine-in'&&
+    row.localDineInClosedPendingSync===true&&!!row.pendingPayment&&
+    queueRows.some(queued=>String(queued.localOrderId||'')===String(row.localOrderId||''))
+  ).map(row=>String(row.localOrderId||'')).filter(Boolean));
+  if(!catalogReady&&!deliveryCollectionQueueIds.size&&!v2FinalDineInQueueIds.size){
     await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required. Local orders are preserved until the catalog is available.';return;
   }
   const byId=new Map();
@@ -5535,9 +5541,12 @@ async function syncPendingUnifiedPosOrderPass(){
   }
   candidates.sort((a,b)=>String(a.order.createdAt||'').localeCompare(String(b.order.createdAt||'')));
   if(!catalogReady){
-    candidates=candidates.filter(candidate=>deliveryCollectionQueueIds.has(String(candidate.id)));
+    candidates=candidates.filter(candidate=>
+      deliveryCollectionQueueIds.has(String(candidate.id))||
+      v2FinalDineInQueueIds.has(String(candidate.id))
+    );
     if(!candidates.length){
-      await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required for order creation; saved Delivery payments remain queued.';return;
+      await updateSyncBox();if($('syncText'))$('syncText').textContent='A verified V3 catalog is required for new orders; saved Delivery payments and locally closed Dine-in checks remain queued.';return;
     }
   }
   if(!candidates.length){
@@ -5629,25 +5638,7 @@ async function syncPendingUnifiedPosOrderPass(){
     buildOptions
   });
 
-  const dineInCreateDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
-    outbox:window.FlameChickPosOrderOutbox,
-    store:posOrderOutboxStore,
-    readOrder:localOrderId=>get(STORES.orders,localOrderId),
-    buildSyncPayload:window.FlameChickPosSyncV3.buildSyncPayload,
-    syncPayloadContentSignature:window.FlameChickPosSyncV3.syncPayloadContentSignature,
-    sendRequest:request=>flameChickOrderRequest(request.method,request.query,request.body),
-    acknowledgementMatches:window.FlameChickPosSyncV3.acknowledgementMatches,
-    paymentIntentAcknowledged:window.FlameChickPosSyncCoordinator.paymentIntentAcknowledged,
-    acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment,
-    getInitialDineInCoreChanges:offlineQueue.getInitialDineInCoreChanges,
-    buildDineInAppendItems,
-    enqueueAppend:offlineQueue.enqueueAppend,
-    applyServerState,
-    snapshot:catalogSnapshot,
-    branchId:flameChickStaffProfile.branch_id,
-    buildOptions,
-    createAppendRequestId:()=>crypto.randomUUID()
-  });
+  const dineInCreateDispatcher=createDineInCreateDispatcherForSession(offlineQueue);
 
   const dineInAppendDispatcher=window.FlameChickPosOrderOutboxDispatch.createDineInAppendDispatcher({
     outbox:window.FlameChickPosOrderOutbox,
@@ -5708,7 +5699,7 @@ async function syncPendingUnifiedPosOrderPass(){
     }
     if(isDineIn){
       const latestOrders=await all(STORES.orders);
-      if(offlineQueue.hasEarlierLocalClosePending(order,latestOrders)){
+      if(order.dineInLifecycleVersion!==2&&offlineQueue.hasEarlierLocalClosePending(order,latestOrders)){
         blockedByEarlierTableClose++;
         // Avoid a hot retry loop while the previous offline-paid check is
         // waiting ahead of this new order in the same table's sync sequence.
@@ -5729,8 +5720,9 @@ async function syncPendingUnifiedPosOrderPass(){
         const error=new Error('Scheduled Dine-in orders are no longer supported by this POS. The saved local check and its outbox operation are preserved for Manager review.');
         error.code='POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED';error.status=409;throw error;
       }
-      if(String(order.catalogPublicationId||'')!==String(catalogSnapshot.publicationId)||
-         Number(order.catalogVersion)!==Number(catalogSnapshot.publicationNumber)){
+      if(order.dineInLifecycleVersion!==2&&
+         (String(order.catalogPublicationId||'')!==String(catalogSnapshot?.publicationId||'')||
+          Number(order.catalogVersion)!==Number(catalogSnapshot?.publicationNumber))){
         const error=new Error('This order was saved against a different catalog publication. Refresh and review the items before syncing.');
         error.code='POS_CATALOG_STALE';error.status=409;throw error;
       }
@@ -6179,7 +6171,7 @@ async function syncPendingUnifiedPosOrderPass(){
         catch(reconcileError){console.warn('Could not verify completed payment; preserving local order.',reconcileError);}
       }
       let syncError=error;
-      if(Number(error?.status)===409&&error?.code!=='POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED'&&String(latest.fulfillmentType||'').toLowerCase()==='dine-in'){
+      if(latest.dineInLifecycleVersion!==2&&Number(error?.status)===409&&error?.code!=='POS_OUTBOX_DINEIN_SCHEDULED_UNSUPPORTED'&&String(latest.fulfillmentType||'').toLowerCase()==='dine-in'){
         try{
           const occupied=await findActiveProductionDineInCheck(latest);
           if(occupied){
