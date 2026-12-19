@@ -208,6 +208,44 @@ test('content signature ignores local revision/payment request but detects conte
   assert.notEqual(edited,first);
 });
 
+test('local-first Dine-in V2 freezes its original publication clock and lifecycle marker',()=>{
+  const s=snapshot();
+  const order=baseOrder({
+    fulfillmentType:'Dine-in',
+    dineInLifecycleVersion:2,
+    dineInBranchId:IDS.branch,
+    createdAt:'2026-11-24T08:01:00.000Z',
+    phone:'',
+    tableId:'T3',
+    tableNumber:'Table 3'
+  });
+  const payload=sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole:'cashier'});
+  assert.equal(payload.fulfillment_type,'dine_in');
+  assert.equal(payload.dine_in_lifecycle_version,2);
+  assert.equal(payload.catalog_database_now,s.databaseNow);
+  assert.equal(payload.pos_created_at,order.createdAt);
+  assert.equal(payload.publication_id,s.publicationId);
+  assert.equal(payload.table_reference,'T3');
+});
+
+test('local-first Dine-in V2 fails closed without its original catalog validation timestamp',()=>{
+  const s=snapshot();
+  delete s.databaseNow;
+  const order=baseOrder({
+    fulfillmentType:'Dine-in',
+    dineInLifecycleVersion:2,
+    dineInBranchId:IDS.branch,
+    createdAt:'2026-11-24T08:01:00.000Z',
+    phone:'',
+    tableId:'T3',
+    tableNumber:'Table 3'
+  });
+  assert.throws(
+    ()=>sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole:'cashier'}),
+    error=>error.code==='POS_DINEIN_CATALOG_TIME_MISSING'
+  );
+});
+
 test('server Dine-in comparison detects changed product variant, quantity and total',()=>{
   const s=snapshot(),order=baseOrder({fulfillmentType:'Dine-in',phone:'',tableId:'T3',tableNumber:'Table 3',total:550});
   const payload=sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView});
