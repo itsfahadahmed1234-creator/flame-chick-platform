@@ -978,12 +978,17 @@ async function buildStaffPosSyncPayload(
   if(!["delivery","pickup","dine_in"].includes(fulfillmentType)){
     return websiteError("POS_ORDER_FULFILLMENT_INVALID","A supported POS fulfilment type is required.",400);
   }
-  // Local-first Dine-in orders may be closed offline and synchronize after the
-  // menu changes. Only Dine-in is allowed to select an immutable historical
-  // publication; Takeaway and Delivery continue to validate against the current
-  // publication as before.
+  if(body.dine_in_lifecycle_version!==undefined&&
+     (fulfillmentType!=="dine_in"||Number(body.dine_in_lifecycle_version)!==2)){
+    return websiteError("POS_DINE_IN_LIFECYCLE_INVALID","The Dine-in lifecycle marker is not supported for this order.",400);
+  }
+  const isLocalFirstDineInV2=
+    fulfillmentType==="dine_in"&&Number(body.dine_in_lifecycle_version)===2;
+  // Only the explicitly versioned local-first Dine-in lifecycle selects its
+  // immutable historical publication. Legacy Dine-in retains the current
+  // publication behavior; Takeaway and Delivery are unchanged.
   const catalog = await readPublishedV3Catalog(
-    fulfillmentType==="dine_in"?requestedPublicationId:undefined
+    isLocalFirstDineInV2?requestedPublicationId:undefined
   );
   if (!catalog.ok) return catalog;
   const snapshot = catalog.snapshot;
@@ -1012,13 +1017,20 @@ async function buildStaffPosSyncPayload(
     posCreatedAt = new Date(createdAtMs).toISOString();
   }
 
-  if(fulfillmentType==="dine_in"&&posCreatedAt){
+  if(isLocalFirstDineInV2){
+    if(!posCreatedAt){
+      return websiteError(
+        "POS_CREATED_AT_REQUIRED",
+        "The original local Dine-in creation timestamp is required for safe offline synchronization.",
+        409
+      );
+    }
     const createdAtMs=Date.parse(posCreatedAt);
     const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
     const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
     const supersededAtMs=snapshot.supersededAt
-      ? Date.parse(String(snapshot.supersededAt))
-      : null;
+      ?Date.parse(String(snapshot.supersededAt))
+      :null;
     if(!Number.isFinite(publishedAtMs)||!Number.isFinite(trustedNowMs)||
        createdAtMs<publishedAtMs||
        (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||createdAtMs>=supersededAtMs))){
@@ -1028,47 +1040,39 @@ async function buildStaffPosSyncPayload(
         409
       );
     }
-  }else if(fulfillmentType==="dine_in"&&snapshot.supersededAt){
-    return websiteError(
-      "POS_CATALOG_PUBLICATION_TIME_REQUIRED",
-      "This older Dine-in catalog publication requires its original POS creation timestamp. The order has been preserved for Manager review.",
-      409
-    );
   }
 
   let pricingDatabaseNow=String(snapshot.databaseNow||"");
-  if(fulfillmentType==="dine_in"){
+  if(isLocalFirstDineInV2){
     const rawCatalogDatabaseNow=typeof body.catalog_database_now==="string"
       ?body.catalog_database_now.trim()
       :"";
-    if(!rawCatalogDatabaseNow&&snapshot.supersededAt){
+    if(!rawCatalogDatabaseNow){
       return websiteError(
         "POS_CATALOG_DATABASE_TIME_REQUIRED",
-        "This offline Dine-in order is missing the original catalog validation timestamp. Its saved order remains queued for Manager review.",
+        "The original trusted catalog timestamp is required for this offline Dine-in order. Its saved order remains queued for retry or Manager review.",
         409
       );
     }
-    if(rawCatalogDatabaseNow){
-      const catalogDatabaseNowMs=Date.parse(rawCatalogDatabaseNow);
-      const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
-      const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-      const supersededAtMs=snapshot.supersededAt
-        ?Date.parse(String(snapshot.supersededAt))
-        :null;
-      if(!Number.isFinite(catalogDatabaseNowMs)||
-         !Number.isFinite(publishedAtMs)||
-         !Number.isFinite(trustedNowMs)||
-         catalogDatabaseNowMs<publishedAtMs||
-         catalogDatabaseNowMs>trustedNowMs+5*60_000||
-         (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||catalogDatabaseNowMs>=supersededAtMs))){
-        return websiteError(
-          "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
-          "The original catalog validation time does not fall within the validity window of the menu publication used by this order.",
-          409
-        );
-      }
-      pricingDatabaseNow=new Date(catalogDatabaseNowMs).toISOString();
+    const catalogDatabaseNowMs=Date.parse(rawCatalogDatabaseNow);
+    const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
+    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
+    const supersededAtMs=snapshot.supersededAt
+      ?Date.parse(String(snapshot.supersededAt))
+      :null;
+    if(!Number.isFinite(catalogDatabaseNowMs)||
+       !Number.isFinite(publishedAtMs)||
+       !Number.isFinite(trustedNowMs)||
+       catalogDatabaseNowMs<publishedAtMs||
+       catalogDatabaseNowMs>trustedNowMs+5*60_000||
+       (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||catalogDatabaseNowMs>=supersededAtMs))){
+      return websiteError(
+        "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
+        "The original catalog validation time does not fall within the validity window of the menu publication used by this order.",
+        409
+      );
     }
+    pricingDatabaseNow=new Date(catalogDatabaseNowMs).toISOString();
   }
 
   if (context.role === "rider" || !["owner","admin","manager","cashier"].includes(context.role)) {
