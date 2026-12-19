@@ -1049,11 +1049,11 @@ async function buildStaffPosSyncPayload(
         userId:actorId,
         restaurantId:context.restaurant_id,
         branchId:context.branch_id,
-        publicationId:snapshot.publicationId,
-        publicationNumber:snapshot.publicationNumber,
-        versionId:snapshot.versionId,
-        snapshotSha256:snapshot.snapshotSha256,
-        publishedAt:snapshot.publishedAt
+        publicationId:String(snapshot.publicationId),
+        publicationNumber:Number(snapshot.publicationNumber),
+        versionId:String(snapshot.versionId),
+        snapshotSha256:String(snapshot.snapshotSha256),
+        publishedAt:String(snapshot.publishedAt)
       }
     });
     if(!lease.ok){
