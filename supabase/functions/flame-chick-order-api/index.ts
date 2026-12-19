@@ -1036,6 +1036,41 @@ async function buildStaffPosSyncPayload(
     );
   }
 
+  let pricingDatabaseNow=String(snapshot.databaseNow||"");
+  if(fulfillmentType==="dine_in"){
+    const rawCatalogDatabaseNow=typeof body.catalog_database_now==="string"
+      ?body.catalog_database_now.trim()
+      :"";
+    if(!rawCatalogDatabaseNow&&snapshot.supersededAt){
+      return websiteError(
+        "POS_CATALOG_DATABASE_TIME_REQUIRED",
+        "This offline Dine-in order is missing the original catalog validation timestamp. Its saved order remains queued for Manager review.",
+        409
+      );
+    }
+    if(rawCatalogDatabaseNow){
+      const catalogDatabaseNowMs=Date.parse(rawCatalogDatabaseNow);
+      const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
+      const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
+      const supersededAtMs=snapshot.supersededAt
+        ?Date.parse(String(snapshot.supersededAt))
+        :null;
+      if(!Number.isFinite(catalogDatabaseNowMs)||
+         !Number.isFinite(publishedAtMs)||
+         !Number.isFinite(trustedNowMs)||
+         catalogDatabaseNowMs<publishedAtMs||
+         catalogDatabaseNowMs>trustedNowMs+5*60_000||
+         (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||catalogDatabaseNowMs>=supersededAtMs))){
+        return websiteError(
+          "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
+          "The original catalog validation time does not fall within the validity window of the menu publication used by this order.",
+          409
+        );
+      }
+      pricingDatabaseNow=new Date(catalogDatabaseNowMs).toISOString();
+    }
+  }
+
   if (context.role === "rider" || !["owner","admin","manager","cashier"].includes(context.role)) {
     return websiteError("POS_STAFF_ROLE_REQUIRED","An active Cashier, Manager, Admin or Owner role is required to synchronize POS orders.",403);
   }
@@ -1075,7 +1110,7 @@ async function buildStaffPosSyncPayload(
     items:body.items
   };
   const priced = calculateWebsiteOrder(snapshot,pricingRequest,{
-    contract,dealView,databaseNow:snapshot.databaseNow,staffPos:true,staffPosRole:context.role
+    contract,dealView,databaseNow:pricingDatabaseNow,staffPos:true,staffPosRole:context.role
   });
   if (!isObject(priced)) return websiteError("POS_PRICING_INVALID","The POS cart could not be priced safely.",400);
   if (priced.ok !== true) {
@@ -1175,7 +1210,7 @@ async function buildStaffPosSyncPayload(
     }
     const fullPricingRequest={...pricingRequest,items:body.full_order_items};
     fullOrderPriced=calculateWebsiteOrder(snapshot,fullPricingRequest,{
-      contract,dealView,databaseNow:snapshot.databaseNow,staffPos:true,staffPosRole:context.role
+      contract,dealView,databaseNow:pricingDatabaseNow,staffPos:true,staffPosRole:context.role
     });
     if(!isObject(fullOrderPriced)||fullOrderPriced.ok!==true){
       const err=isObject(fullOrderPriced?.error)?fullOrderPriced.error:{};
