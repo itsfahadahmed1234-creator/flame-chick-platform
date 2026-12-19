@@ -269,11 +269,27 @@
     if (posCreatedAtText && !Number.isFinite(posCreatedAtMs)) {
       throw fail('The saved POS order creation time is invalid.', 'POS_CREATED_AT_INVALID');
     }
+    const isLocalFirstDineInV2 =
+      fulfillment_type === 'dine_in' && Number(identity.dineInLifecycleVersion) === 2;
+    const catalogDatabaseNowText = isLocalFirstDineInV2
+      ? String(snapshot.databaseNow || '').trim()
+      : '';
+    const catalogDatabaseNowMs = catalogDatabaseNowText ? Date.parse(catalogDatabaseNowText) : NaN;
+    if (isLocalFirstDineInV2 && (!catalogDatabaseNowText || !Number.isFinite(catalogDatabaseNowMs))) {
+      throw fail(
+        'The original trusted catalog timestamp for this offline Dine-in check is unavailable. Keep the closed check queued for Manager review.',
+        'POS_DINEIN_CATALOG_TIME_MISSING'
+      );
+    }
     const payload = {
       action: 'sync_pos_order',
       local_order_id: identity.syncOrderId,
       local_revision: identity.localRevision,
       ...(posCreatedAtText ? { pos_created_at: new Date(posCreatedAtMs).toISOString() } : {}),
+      ...(isLocalFirstDineInV2 ? {
+        dine_in_lifecycle_version: 2,
+        catalog_database_now: new Date(catalogDatabaseNowMs).toISOString()
+      } : {}),
       publication_id: snapshot.publicationId,
       version_id: snapshot.versionId,
       fulfillment_type,
