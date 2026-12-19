@@ -205,14 +205,13 @@
     const fulfillment_type = normalizeFulfillment(identity.fulfillmentType);
     const isLocalFirstDineInV2 =
       fulfillment_type === 'dine_in' && Number(identity.dineInLifecycleVersion) === 2;
-    const catalogDatabaseNowText = isLocalFirstDineInV2
-      ? String(snapshot.databaseNow || '').trim()
+    const catalogLeaseToken = isLocalFirstDineInV2
+      ? String(identity.catalogLeaseToken || '').trim()
       : '';
-    const catalogDatabaseNowMs = catalogDatabaseNowText ? Date.parse(catalogDatabaseNowText) : NaN;
-    if (isLocalFirstDineInV2 && (!catalogDatabaseNowText || !Number.isFinite(catalogDatabaseNowMs))) {
+    if (isLocalFirstDineInV2 && (!catalogLeaseToken || catalogLeaseToken.length > 4096)) {
       throw fail(
-        'The original trusted catalog timestamp for this offline Dine-in check is unavailable. Keep the closed check queued for Manager review.',
-        'POS_DINEIN_CATALOG_TIME_MISSING'
+        'The server-issued catalog authorization for this offline Dine-in check is unavailable. Keep the check queued until an authorized online refresh or Manager review.',
+        'POS_DINEIN_CATALOG_LEASE_MISSING'
       );
     }
     const customerName = String(identity.customerName || '').trim();
@@ -276,7 +275,9 @@
     if (proposedPaymentMethod !== null && !['cod', 'cash', 'card', 'online'].includes(proposedPaymentMethod)) {
       throw fail('Choose COD, Cash, Card or Online as the customer\'s preferred Delivery payment method.', 'POS_DELIVERY_PAYMENT_PREFERENCE_INVALID');
     }
-    const posCreatedAtText = fulfillment_type === 'dine_in' ? String(identity.createdAt || '').trim() : '';
+    const posCreatedAtText = fulfillment_type === 'dine_in' && !isLocalFirstDineInV2
+      ? String(identity.createdAt || '').trim()
+      : '';
     const posCreatedAtMs = posCreatedAtText ? Date.parse(posCreatedAtText) : NaN;
     if (posCreatedAtText && !Number.isFinite(posCreatedAtMs)) {
       throw fail('The saved POS order creation time is invalid.', 'POS_CREATED_AT_INVALID');
@@ -288,7 +289,7 @@
       ...(posCreatedAtText ? { pos_created_at: new Date(posCreatedAtMs).toISOString() } : {}),
       ...(isLocalFirstDineInV2 ? {
         dine_in_lifecycle_version: 2,
-        catalog_database_now: new Date(catalogDatabaseNowMs).toISOString()
+        catalog_lease_token: catalogLeaseToken
       } : {}),
       publication_id: snapshot.publicationId,
       version_id: snapshot.versionId,
