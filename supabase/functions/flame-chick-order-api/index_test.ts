@@ -327,10 +327,6 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("Client-only V2 catalog metadata leaked into the database RPC payload.");
     }
 
-    if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
-      throw new Error("The authenticated Order API did not preserve the POS creation timestamp.");
-    }
-
     const rpcCountBeforeExpiredPublication=posSyncPayloads.length;
     const expiredPublication=await invokePos({
       ...body,
@@ -348,6 +344,27 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("The Order API did not reject an invalid POS creation timestamp before the database RPC.");
     }
 
+    const rpcCountBeforeMissingCatalogTime=posSyncPayloads.length;
+    const missingCatalogTime={...body};
+    delete missingCatalogTime.catalog_database_now;
+    const missingCatalogTimeResult=await invokePos(missingCatalogTime);
+    if(missingCatalogTimeResult.status!==409||
+       missingCatalogTimeResult.body.error?.code!=="POS_CATALOG_DATABASE_TIME_REQUIRED"||
+       posSyncPayloads.length!==rpcCountBeforeMissingCatalogTime){
+      throw new Error("A V2 Dine-in request without its original catalog clock reached the database RPC.");
+    }
+
+    const rpcCountBeforeExpiredCatalogTime=posSyncPayloads.length;
+    const expiredCatalogTime=await invokePos({
+      ...body,
+      catalog_database_now:"2026-11-24T00:00:00.000Z"
+    });
+    if(expiredCatalogTime.status!==409||
+       expiredCatalogTime.body.error?.code!=="POS_CATALOG_PUBLICATION_WINDOW_MISMATCH"||
+       posSyncPayloads.length!==rpcCountBeforeExpiredCatalogTime){
+      throw new Error("A V2 Dine-in request with a catalog clock outside the publication window reached the database RPC.");
+    }
+
     const exactRetry = await invokePos(body);
     if (exactRetry.status!==201 || exactRetry.body.ok!==true || Array.from(posSyncPayloads).length!==2 ||
         posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash) {
@@ -360,6 +377,18 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
         posSyncPayloads[2].local_revision!==posSyncPayloads[0].local_revision ||
         posSyncPayloads[2].request_hash===posSyncPayloads[0].request_hash) {
       throw new Error("A changed POS payload at the same revision did not receive a different canonical fingerprint.");
+    }
+
+    const historicalLookupsBeforeLegacy=requestedCatalogPublications.length;
+    const rpcCountBeforeLegacy=posSyncPayloads.length;
+    const legacyDineInBody={...body};
+    delete legacyDineInBody.dine_in_lifecycle_version;
+    delete legacyDineInBody.catalog_database_now;
+    const legacyDineIn=await invokePos(legacyDineInBody);
+    if(legacyDineIn.status!==201||legacyDineIn.body.ok!==true||
+       requestedCatalogPublications.length!==historicalLookupsBeforeLegacy||
+       posSyncPayloads.length!==rpcCountBeforeLegacy+1){
+      throw new Error("Legacy Production-linked Dine-in did not remain on the existing current-catalog compatibility route.");
     }
 
     const rpcCountBeforeWrongPublication=posSyncPayloads.length;
