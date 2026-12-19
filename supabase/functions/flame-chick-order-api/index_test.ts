@@ -382,18 +382,21 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
 
     const countBeforeExactRetry=posSyncPayloads.length;
     const exactRetry = await invokePos(body);
+    const exactRetryPayload=posSyncPayloads[posSyncPayloads.length-1];
     if (exactRetry.status!==201 || exactRetry.body.ok!==true ||
         posSyncPayloads.length!==countBeforeExactRetry+1 ||
+        !exactRetryPayload ||
         posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash ||
-        posSyncPayloads[0].request_hash!==posSyncPayloads.at(-1).request_hash) {
+        posSyncPayloads[0].request_hash!==exactRetryPayload.request_hash) {
       throw new Error("An identical POS retry or a changed browser clock altered the canonical request fingerprint.");
     }
 
     const countBeforeChangedContent=posSyncPayloads.length;
     const changedSameRevision = await invokePos({...body,notes:"changed payload at the same local revision"});
-    const changedCanonical=posSyncPayloads.at(-1);
+    const changedCanonical=posSyncPayloads[posSyncPayloads.length-1];
     if (changedSameRevision.status!==201 || changedSameRevision.body.ok!==true ||
         posSyncPayloads.length!==countBeforeChangedContent+1 ||
+        !changedCanonical ||
         changedCanonical.local_order_id!==posSyncPayloads[0].local_order_id ||
         changedCanonical.local_revision!==posSyncPayloads[0].local_revision ||
         changedCanonical.request_hash===posSyncPayloads[0].request_hash) {
