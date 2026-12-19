@@ -380,17 +380,23 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     }
     databaseNow=initialNow;
 
+    const countBeforeExactRetry=posSyncPayloads.length;
     const exactRetry = await invokePos(body);
-    if (exactRetry.status!==201 || exactRetry.body.ok!==true || Array.from(posSyncPayloads).length!==2 ||
-        posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash) {
-      throw new Error("An identical POS retry did not produce the same canonical request fingerprint.");
+    if (exactRetry.status!==201 || exactRetry.body.ok!==true ||
+        posSyncPayloads.length!==countBeforeExactRetry+1 ||
+        posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash ||
+        posSyncPayloads[0].request_hash!==posSyncPayloads.at(-1).request_hash) {
+      throw new Error("An identical POS retry or a changed browser clock altered the canonical request fingerprint.");
     }
 
+    const countBeforeChangedContent=posSyncPayloads.length;
     const changedSameRevision = await invokePos({...body,notes:"changed payload at the same local revision"});
-    if (changedSameRevision.status!==201 || changedSameRevision.body.ok!==true || Array.from(posSyncPayloads).length!==3 ||
-        posSyncPayloads[2].local_order_id!==posSyncPayloads[0].local_order_id ||
-        posSyncPayloads[2].local_revision!==posSyncPayloads[0].local_revision ||
-        posSyncPayloads[2].request_hash===posSyncPayloads[0].request_hash) {
+    const changedCanonical=posSyncPayloads.at(-1);
+    if (changedSameRevision.status!==201 || changedSameRevision.body.ok!==true ||
+        posSyncPayloads.length!==countBeforeChangedContent+1 ||
+        changedCanonical.local_order_id!==posSyncPayloads[0].local_order_id ||
+        changedCanonical.local_revision!==posSyncPayloads[0].local_revision ||
+        changedCanonical.request_hash===posSyncPayloads[0].request_hash) {
       throw new Error("A changed POS payload at the same revision did not receive a different canonical fingerprint.");
     }
 
