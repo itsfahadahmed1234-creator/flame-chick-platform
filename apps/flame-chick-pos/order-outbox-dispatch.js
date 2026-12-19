@@ -69,6 +69,7 @@
     const paymentIntentAcknowledged = config.paymentIntentAcknowledged;
     const applyServerState = config.applyServerState;
     const snapshot = config.snapshot;
+    const resolveSnapshot = config.resolveSnapshot;
     const branchId = config.branchId;
     const buildOptions = config.buildOptions;
     const now = typeof config.now === 'function' ? config.now : () => new Date();
@@ -766,7 +767,7 @@
       );
     }
 
-    function buildRequest(operation) {
+    async function buildRequest(operation) {
       const source = operation.payload;
       if (!isRecord(source) || !isRecord(source.fullOrderSnapshot) ||
           !Array.isArray(source.items) || !source.items.length ||
@@ -791,8 +792,15 @@
           method: source.payment.payment_method
         };
       }
-      const payload = buildSyncPayload(appendOrder, snapshot, branchId, buildOptions);
-      const fullOrderPayload = buildSyncPayload(fullSnapshot, snapshot, branchId, buildOptions);
+      const pinnedSnapshot = typeof resolveSnapshot === 'function'
+        ? await resolveSnapshot(fullSnapshot)
+        : snapshot;
+      if (!pinnedSnapshot) {
+        throw fail('The original V3 catalog snapshot for this Dine-in append is unavailable. Keep the immutable append queued for Manager review.',
+          'POS_OUTBOX_DINEIN_CATALOG_SNAPSHOT_MISSING', 409);
+      }
+      const payload = buildSyncPayload(appendOrder, pinnedSnapshot, branchId, buildOptions);
+      const fullOrderPayload = buildSyncPayload(fullSnapshot, pinnedSnapshot, branchId, buildOptions);
       payload.amendment_mode = 'append';
       payload.base_server_revision = Number(operation.baseRevision);
       payload.amendment_request_id = operation.operationId;
@@ -885,7 +893,7 @@
           delete fullOrderPayload.base_server_revision;
           delete fullOrderPayload.amendment_request_id;
         } else {
-          const prepared = buildRequest(operation);
+          const prepared = await buildRequest(operation);
           const attached = await store.attachRequest(id, operation.operationId, prepared.descriptor);
           request = attached.operation?.request;
           fullOrderPayload = prepared.fullOrderPayload;
