@@ -190,6 +190,17 @@ BEGIN
      OR pointer_before IS DISTINCT FROM second_publication THEN
     RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_CHANGED_CURRENT_POINTER';
   END IF;
+
+  -- Restore the fixture's original current publication for the remaining
+  -- behavioral regression cases; the outer transaction rolls everything back.
+  UPDATE public.catalog_current_publication
+  SET publication_id=first_publication,updated_by=cashier,updated_at=clock_timestamp()
+  WHERE restaurant_id=r;
+
+  IF (SELECT publication_id FROM public.catalog_current_publication WHERE restaurant_id=r)
+       IS DISTINCT FROM first_publication THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_TEST_FIXTURE_RESTORE_FAILED';
+  END IF;
 END;
 $historical_catalog_read$;
 
