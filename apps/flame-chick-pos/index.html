@@ -5985,6 +5985,9 @@ async function syncPendingUnifiedPosOrderPass(){
     acknowledgeLocalPayment:offlineQueue.acknowledgeLocalPayment,
     applyServerState,
     snapshot:catalogSnapshot,
+    resolveSnapshot:source=>source?.dineInLifecycleVersion===2
+      ?resolveDineInCatalogSnapshot(source)
+      :catalogSnapshot,
     branchId:flameChickStaffProfile.branch_id,
     buildOptions
   });
