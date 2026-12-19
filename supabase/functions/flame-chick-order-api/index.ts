@@ -1035,7 +1035,7 @@ async function buildStaffPosSyncPayload(
     const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
     const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
     const supersededAtMs=catalog.supersededAt
-      ?Date.parse(String(snapshot.supersededAt))
+      ?Date.parse(String(catalog.supersededAt))
       :null;
     if(!Number.isFinite(publishedAtMs)||!Number.isFinite(trustedNowMs)||
        createdAtMs<publishedAtMs||
@@ -1063,8 +1063,8 @@ async function buildStaffPosSyncPayload(
     const catalogDatabaseNowMs=Date.parse(rawCatalogDatabaseNow);
     const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
     const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-    const supersededAtMs=snapshot.supersededAt
-      ?Date.parse(String(snapshot.supersededAt))
+    const supersededAtMs=catalog.supersededAt
+      ?Date.parse(String(catalog.supersededAt))
       :null;
     if(!Number.isFinite(catalogDatabaseNowMs)||
        !Number.isFinite(publishedAtMs)||
