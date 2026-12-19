@@ -285,6 +285,8 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       local_order_id:localOrderId,
       local_revision:1,
       pos_created_at:"2026-11-23T11:00:00.000Z",
+      dine_in_lifecycle_version:2,
+      catalog_database_now:"2026-11-23T10:45:00.000Z",
       publication_id:publicationId,
       version_id:"sha256:"+snapshotSha256,
       fulfillment_type:"dine_in",
@@ -316,6 +318,13 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     }
     if(requestedCatalogPublications[0]!==publicationId){
       throw new Error("The Order API did not resolve the exact publication ID pinned by the POS request.");
+    }
+    if(posSyncPayloads[0]?.pos_created_at!==body.pos_created_at){
+      throw new Error("The canonical RPC payload did not preserve the POS creation timestamp.");
+    }
+    if(posSyncPayloads[0]?.catalog_database_now!==undefined||
+       posSyncPayloads[0]?.dine_in_lifecycle_version!==undefined){
+      throw new Error("Client-only V2 catalog metadata leaked into the database RPC payload.");
     }
 
     if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
