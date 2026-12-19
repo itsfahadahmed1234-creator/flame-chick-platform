@@ -203,6 +203,18 @@
       throw fail('This order was saved against a different or older menu publication. Refresh the menu and review the items before syncing.', 'POS_CATALOG_STALE');
     }
     const fulfillment_type = normalizeFulfillment(identity.fulfillmentType);
+    const isLocalFirstDineInV2 =
+      fulfillment_type === 'dine_in' && Number(identity.dineInLifecycleVersion) === 2;
+    const catalogDatabaseNowText = isLocalFirstDineInV2
+      ? String(snapshot.databaseNow || '').trim()
+      : '';
+    const catalogDatabaseNowMs = catalogDatabaseNowText ? Date.parse(catalogDatabaseNowText) : NaN;
+    if (isLocalFirstDineInV2 && (!catalogDatabaseNowText || !Number.isFinite(catalogDatabaseNowMs))) {
+      throw fail(
+        'The original trusted catalog timestamp for this offline Dine-in check is unavailable. Keep the closed check queued for Manager review.',
+        'POS_DINEIN_CATALOG_TIME_MISSING'
+      );
+    }
     const customerName = String(identity.customerName || '').trim();
     const customerPhone = String(identity.phone || '').trim();
     if (!customerName || customerName.length > 160 ||
@@ -268,18 +280,6 @@
     const posCreatedAtMs = posCreatedAtText ? Date.parse(posCreatedAtText) : NaN;
     if (posCreatedAtText && !Number.isFinite(posCreatedAtMs)) {
       throw fail('The saved POS order creation time is invalid.', 'POS_CREATED_AT_INVALID');
-    }
-    const isLocalFirstDineInV2 =
-      fulfillment_type === 'dine_in' && Number(identity.dineInLifecycleVersion) === 2;
-    const catalogDatabaseNowText = isLocalFirstDineInV2
-      ? String(snapshot.databaseNow || '').trim()
-      : '';
-    const catalogDatabaseNowMs = catalogDatabaseNowText ? Date.parse(catalogDatabaseNowText) : NaN;
-    if (isLocalFirstDineInV2 && (!catalogDatabaseNowText || !Number.isFinite(catalogDatabaseNowMs))) {
-      throw fail(
-        'The original trusted catalog timestamp for this offline Dine-in check is unavailable. Keep the closed check queued for Manager review.',
-        'POS_DINEIN_CATALOG_TIME_MISSING'
-      );
     }
     const payload = {
       action: 'sync_pos_order',
