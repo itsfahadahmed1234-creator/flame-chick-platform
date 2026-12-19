@@ -1,3 +1,63 @@
+# CURRENT ACTIVE WORK — POS LOCAL-FIRST DINE-IN V2 HARDENING (2026-12-19)
+
+**This section supersedes the older December 16/11 POS status notes below.** Older sections are retained as historical project minutes; do not use their Worker versions, branch SHAs, review status or lifecycle descriptions as current truth.
+
+## Current source and pull request
+
+- Repository: `itsfahadahmed1234-creator/flame-chick-platform`
+- Continue on the existing branch only: `fix/pos-dinein-table-amendments-2026-12-09`
+- Existing PR: [#61](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/pull/61), base `release/pos-rider-delivery-optimization-2026-11-28`
+- Functional/test commit: `f18cefacb54a4b94ee54d37987c509372f8196b6`
+- PR remains open, Draft and unmerged. Do not create a replacement branch or PR.
+- Current governing design: [December 17 local-first Dine-in V2](docs/handoffs/2026-12-17-pos-local-first-dinein-v2.md). The V2 lifecycle supersedes older append-first designs for new Dine-in checks. Existing Production-linked orders and pending legacy operations remain on their separate compatibility/recovery path.
+
+## V2 lifecycle contract
+
+- New Dine-in create, save, reopen and additions are local IndexedDB operations only. Open V2 checks must not create a Production order, enqueue a Production sync, or create an append revision.
+- A table is a terminal-local selection and local board state, not a Production reservation. Multiple independent checks may refer to the same table; each has a separate local ID and synchronization UUID. Production retains table ID/label as order history metadata.
+- Initial Counter Receipt is attempted once after first local save commits. Additions/reopens do not print. Kitchen KOT remains disabled. Optional final receipt Skip does not reverse payment/closure or delete the sync request.
+- Take Payment & Close persists the Completed/Paid local order and full-balance payment intent, then freezes one final V3 create-plus-payment request using the exact pinned catalog publication/version and original authorised branch.
+- Reconnection retries the same frozen request and payment request ID. Local payment becomes Production-confirmed only after the exact order, revision, payment ID/request ID, amount, method and paid/zero-balance acknowledgement matches.
+- Legacy Production-linked Dine-in checks, pending append/settlement rows and Needs Review states must never be silently converted, discarded or overwritten. Takeaway and Delivery flows remain unchanged.
+
+## Latest automated validation — all green
+
+On functional/test commit `f18cefacb54a4b94ee54d37987c509372f8196b6`, all four PR workflows completed successfully:
+
+- [POS promotion and native Chromium acceptance](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/50476216399): full POS regression, native Chromium IndexedDB transaction/abort/reopen test, allowlisted public asset build and Wrangler Worker dry-run all passed.
+- [POS API/offline history regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/50476216298): history regressions, Order API TypeScript check and mocked Auth/POS sync/Website-route tests passed.
+- [Disposable local Supabase regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/50476216295): local database started without log services, full migration history applied, Dine-in/payment/replay/table-release SQL regression passed, stack stopped.
+- [Arrival chime and compact inbox regression](https://github.com/itsfahadahmed1234-creator/flame-chick-platform/actions/runs/50476216314): UX tests, build and Wrangler dry-run passed.
+
+The native Chromium acceptance now includes a V2 scenario: initial open save and item additions remain local with no queue; close produces one frozen full-cart/full-payment create; a simulated lost response preserves the original request; retry sends a byte-equivalent request; exact acknowledgement confirms payment and drains the outbox. Network responses are mocked; no Production request is made.
+
+## Hosted Production boundary — not released
+
+Read-only inspection on December 19 found:
+- Hosted Supabase migration ledger is applied only through `20261210103056`. The following PR migrations are not applied: `20261212100000_flame_chick_pos_dinein_payment_v1.sql`, `20261214130000_flame_chick_pos_operation_ack_correlation_v1.sql`, `20261216100000_flame_chick_pos_frozen_request_replay_v1.sql`, and `20261217100000_flame_chick_pos_dinein_local_first_v2.sql`.
+- Hosted `flame-chick-order-api` is version 22; it is not the current branch handler containing the complete V2 create/payment response contract.
+- The hosted table-reservation unique index is still present. The V2 migration drops it so Production will preserve table metadata without cross-terminal reservation. No hosted schema change has been made.
+- A read-only aggregate check found five active unpaid legacy Dine-in orders, each on a distinct table in one branch. Preserve those rows; do not use synthetic test orders/payments against Production.
+- The existing Cloudflare `dinein-review` alias is stale relative to the latest source and uses Production Supabase. Read-only visual checks only; every save, add, payment or close would be a real Production write.
+
+## Release and safety gates
+
+1. Complete source review of V2 UI, outbox, API and SQL migrations; resolve any mismatch before release.
+2. Only after explicit approval, apply hosted migrations in verified order and deploy the matching Order API handler. Do not infer readiness from local CI alone.
+3. Only after explicit approval, run the gated version-only review upload for the exact approved commit; it does not change Production traffic but its bindings use live Production Supabase.
+4. Perform read-only review first. No operational test order/payment/table-close on the Production-backed preview without separate explicit approval.
+5. Keep PR #61 Draft until the reviewed behavior and backend rollout are accepted. No merge, hosted migration, Edge Function deployment, Worker upload/deployment, traffic change, or review workflow dispatch without explicit approval.
+
+## Permanent operating restrictions
+
+- Do not use Supabase Logs, Logs Explorer, Log Query, or Log Ingestion.
+- Do not alter Website, Admin or Rider apps while hardening this POS change.
+- Do not change QZ signing keys, printer configuration, Cloudflare live deployment, or traffic allocations.
+- Do not replace or delete legacy Needs Review/outbox/payment evidence.
+- Work only on the existing PR #61 branch and preserve the live POS.
+
+---
+
 # CURRENT ACTIVE WORK — POS OFFLINE-FIRST RELIABILITY (2026-12-16)
 
 **Start every new Flame Chick POS chat by reading the latest implementation handoff first, then the approved plan/design:**
