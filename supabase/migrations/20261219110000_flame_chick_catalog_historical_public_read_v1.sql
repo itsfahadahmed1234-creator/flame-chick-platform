@@ -56,6 +56,7 @@ SECURITY DEFINER
 SET search_path=''
 AS $function$
 DECLARE
+  v_restaurant_id uuid;
   v_restaurant_active boolean;
   v_publication_id uuid;
   v_publication_number bigint;
@@ -65,6 +66,7 @@ DECLARE
   v_snapshot jsonb;
   v_snapshot_sha256 text;
   v_published_at timestamptz;
+  v_superseded_at timestamptz;
   v_calculated_sha256 text;
   v_database_now text;
 BEGIN
@@ -85,6 +87,7 @@ BEGIN
   );
 
   SELECT
+    r.id,
     r.is_active,
     p.id,
     p.publication_number,
@@ -95,6 +98,7 @@ BEGIN
     p.snapshot_sha256,
     p.published_at
   INTO
+    v_restaurant_id,
     v_restaurant_active,
     v_publication_id,
     v_publication_number,
@@ -127,6 +131,16 @@ BEGIN
       'snapshot',NULL
     );
   END IF;
+
+  -- Publication numbers are monotonically increasing per restaurant. The next
+  -- immutable publication timestamp closes the validity window for this version.
+  SELECT p_next.published_at
+  INTO v_superseded_at
+  FROM public.catalog_publications AS p_next
+  WHERE p_next.restaurant_id=v_restaurant_id
+    AND p_next.publication_number>v_publication_number
+  ORDER BY p_next.publication_number
+  LIMIT 1;
 
   IF v_snapshot IS NULL
      OR pg_catalog.jsonb_typeof(v_snapshot)<>'object'
@@ -168,6 +182,7 @@ BEGIN
     'pricingEngineVersion',v_pricing_engine_version,
     'snapshotSha256',v_snapshot_sha256,
     'publishedAt',v_published_at,
+    'supersededAt',v_superseded_at,
     'databaseNow',v_database_now,
     'snapshot',v_snapshot
   );
