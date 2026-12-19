@@ -343,7 +343,7 @@ async function hmacPhoneDigest(normalizedPhone: string): Promise<string | null> 
 }
 
 async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
-  {ok:true;snapshot:Record<string,unknown>} |
+  {ok:true;snapshot:Record<string,unknown>;supersededAt:string|null} |
   {ok:false;status:number;body:Record<string,unknown>}
 > {
   const contract = V3_RUNTIME.FlameChickCatalogV3;
@@ -431,11 +431,14 @@ async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
   if (!checked || checked.ok !== true) {
     return websiteError("CATALOG_INVALID","The published menu failed validation. Online ordering is temporarily unavailable.",503);
   }
-  // The next-publication boundary is trusted transport metadata, not part of
-  // the immutable V3 catalog schema. Attach it only after strict snapshot
-  // validation so the existing Website/current-catalog contract is unchanged.
-  snapshot.supersededAt=readHistorical?(data.supersededAt??null):null;
-  return {ok:true,snapshot};
+  // Keep the next-publication boundary outside the strict V3 snapshot contract.
+  // Pricing helpers may validate the snapshot again, so transport metadata
+  // must remain a sibling value rather than an added snapshot property.
+  return {
+    ok:true,
+    snapshot,
+    supersededAt:readHistorical?(data.supersededAt??null):null
+  };
 }
 
 let flameChickRestaurantCache:{expiresAt:number;value:{id:string;currencyCode:string;timezone:string}}|null=null;
@@ -1031,7 +1034,7 @@ async function buildStaffPosSyncPayload(
     const createdAtMs=Date.parse(posCreatedAt);
     const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
     const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-    const supersededAtMs=snapshot.supersededAt
+    const supersededAtMs=catalog.supersededAt
       ?Date.parse(String(snapshot.supersededAt))
       :null;
     if(!Number.isFinite(publishedAtMs)||!Number.isFinite(trustedNowMs)||
