@@ -100,7 +100,7 @@ export async function createPosCatalogLeaseToken({
  * exact staff/restaurant/branch/catalog identity before returning trusted claims.
  */
 export async function verifyPosCatalogLeaseToken({
-  token, secret, databaseNow, expected, supersededAt = null
+  token, secret, databaseNow, expected, supersededAt = /** @type {string | null} */ (null)
 } = {}) {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096 || token.split(".").length !== 2) {
     return { ok: false, code: "POS_CATALOG_LEASE_INVALID" };
