@@ -61,7 +61,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       branches:[{id:branchId,branch_code:"main",is_active:true}]
     });
   }
-  if (pathName.endsWith("/rpc/flame_chick_catalog_public_read") && method === "POST") {
+  if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version")) && method === "POST") {
     return json({
       published: true, snapshot, publicationId, publicationNumber, schemaVersion: 3,
       snapshotSha256, draftRevision: 92, pricingEngineVersion: "flame-chick-pricing-v1",
@@ -222,8 +222,9 @@ Deno.test("actual Website Order API issues, validates and replays signed quotes"
   }
 });
 
-Deno.test("authenticated POS sync prices from V3, derives trusted identity and fingerprints changed revisions", async () => {
+Deno.test("authenticated POS sync prices from its exact historical V3 publication and fingerprints changed revisions", async () => {
   const posSyncPayloads: Record<string, any>[] = [];
+  const requestedCatalogPublications: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl);
@@ -238,7 +239,11 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
         branches:[{id:branchId,branch_code:"main",is_active:true}]
       }),{status:200});
     }
-    if (pathName.endsWith("/rpc/flame_chick_catalog_public_read")) {
+    if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version"))) {
+      if(pathName.endsWith("/rpc/flame_chick_catalog_public_read_version")){
+        const lookup=JSON.parse(String(init?.body||"{}"));
+        requestedCatalogPublications.push(String(lookup.p_publication_id||""));
+      }
       return new Response(JSON.stringify({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
@@ -306,6 +311,9 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
         first.body.total!==Number(standaloneVariant.price)) {
       throw new Error("Authenticated V3 POS sync failed or trusted browser totals: "+JSON.stringify(first));
     }
+    if(requestedCatalogPublications[0]!==publicationId){
+      throw new Error("The Order API did not resolve the exact publication ID pinned by the POS request.");
+    }
 
     if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
       throw new Error("The authenticated Order API did not preserve the POS creation timestamp.");
@@ -331,7 +339,28 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       throw new Error("A changed POS payload at the same revision did not receive a different canonical fingerprint.");
     }
 
-    console.log("Authenticated POS Dine-in sync: staff auth, trusted branch, V3 price, original placement timestamp, exact-retry fingerprint stability and changed-payload fingerprint conflict passed.");
+    const rpcCountBeforeWrongPublication=posSyncPayloads.length;
+    const wrongPublication=await invokePos({
+      ...body,
+      publication_id:"cc000000-0000-4000-8000-000000000099"
+    });
+    if(wrongPublication.status!==409||
+       wrongPublication.body.error?.code!=="POS_CATALOG_PUBLICATION_MISMATCH"||
+       posSyncPayloads.length!==rpcCountBeforeWrongPublication||
+       requestedCatalogPublications.at(-1)!=="cc000000-0000-4000-8000-000000000099"){
+      throw new Error("The Order API did not fail closed when the historical catalog reader returned a different publication.");
+    }
+
+    const readsBeforeInvalidPublication=requestedCatalogPublications.length;
+    const invalidPublication=await invokePos({...body,publication_id:"not-a-uuid"});
+    if(invalidPublication.status!==400||
+       invalidPublication.body.error?.code!=="POS_CATALOG_PUBLICATION_ID_INVALID"||
+       requestedCatalogPublications.length!==readsBeforeInvalidPublication||
+       posSyncPayloads.length!==rpcCountBeforeWrongPublication){
+      throw new Error("An invalid POS publication ID reached the historical catalog reader or order RPC.");
+    }
+
+    console.log("Authenticated POS Dine-in sync: exact historical catalog lookup, trusted branch, server V3 price, original placement timestamp, request fingerprint and publication mismatch guards passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
@@ -362,7 +391,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
         branches:[{id:branchId,branch_code:"main",is_active:true}]
       });
     }
-    if (pathName.endsWith("/rpc/flame_chick_catalog_public_read")) {
+    if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version"))) {
       return json({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
@@ -677,7 +706,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         branches:[{id:branchId,branch_code:"main",is_active:true}]
       });
     }
-    if (pathName.endsWith("/rpc/flame_chick_catalog_public_read")) {
+    if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version"))) {
       return json({
         published: true, snapshot: source, publicationId, publicationNumber, schemaVersion: 3,
         snapshotSha256, draftRevision: 92, pricingEngineVersion: "flame-chick-pricing-v1",
@@ -1113,7 +1142,7 @@ Deno.test("POS Delivery exact accepted request replays after the configured fee 
         branches:[{id:branchId,branch_code:"main",is_active:true}]
       });
     }
-    if(pathname.endsWith("/rpc/flame_chick_catalog_public_read")&&method==="POST"){
+    if((pathname.endsWith("/rpc/flame_chick_catalog_public_read") || pathname.endsWith("/rpc/flame_chick_catalog_public_read_version"))&&method==="POST"){
       return json({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
