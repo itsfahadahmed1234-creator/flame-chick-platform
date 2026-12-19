@@ -155,7 +155,7 @@ export async function verifyPosCatalogLeaseToken({
     claims.publication_number === Number(expected.publicationNumber) &&
     claims.version_id === expected.versionId &&
     claims.snapshot_sha256 === expected.snapshotSha256 &&
-    isCanonicalIso(expected.publishedAt) &&
+    typeof expected.publishedAt === "string" && Number.isFinite(Date.parse(expected.publishedAt)) &&
     claims.published_at === new Date(Date.parse(expected.publishedAt)).toISOString();
   if (!same) return { ok: false, code: "POS_CATALOG_LEASE_SCOPE_MISMATCH" };
 
