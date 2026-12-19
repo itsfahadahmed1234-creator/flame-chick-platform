@@ -255,7 +255,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       const payload = JSON.parse(String(init?.body || "{}")).p_payload;
       posSyncPayloads.push(payload);
       if (payload.source!=="pos" || payload.actor_user_id!=="aa000000-0000-4000-8000-000000000001" ||
-          payload.branch_id!==branchId || payload.fulfillment_type!=="pickup" ||
+          payload.branch_id!==branchId || payload.fulfillment_type!=="dine_in" ||
           payload.payment_method_summary!==null || payload.total!==payload.subtotal ||
           !/^[0-9a-f]{64}$/.test(String(payload.request_hash))) {
         return new Response(JSON.stringify({message:"POS canonical payload invalid"}),{status:400});
@@ -264,7 +264,7 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
         ok:true,already_processed:false,order_id:"99000000-0000-4000-8000-000000000099",
         order_number:"FC-261124-0099",local_order_id:payload.local_order_id,
         local_revision:payload.local_revision,status:"new",payment_status:"unpaid",
-        fulfillment_type:"pickup",subtotal:payload.subtotal,delivery_fee:0,total:payload.total,
+        fulfillment_type:"dine_in",subtotal:payload.subtotal,delivery_fee:0,total:payload.total,
         paid_amount:0,balance_due:payload.total,currency_code:"PKR",created_at:databaseNow
       }),{status:200});
     }
@@ -276,9 +276,12 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       action:"sync_pos_order",
       local_order_id:localOrderId,
       local_revision:1,
+      pos_created_at:"2026-11-23T10:00:00.000Z",
       publication_id:publicationId,
       version_id:"sha256:"+snapshotSha256,
-      fulfillment_type:"pickup",
+      fulfillment_type:"dine_in",
+      table_reference:"TABLE-01",
+      table_label_snapshot:"Table 1",
       customer:{name:"Walk-in Customer",phone:""},
       items:[{
         kind:"product",productId,productVariantId:variantId,quantity:1,modifiers:[],
@@ -304,6 +307,16 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       throw new Error("Authenticated V3 POS sync failed or trusted browser totals: "+JSON.stringify(first));
     }
 
+    if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
+      throw new Error("The authenticated Order API did not preserve the POS creation timestamp.");
+    }
+    const payloadCountBeforeInvalidTime = posSyncPayloads.length;
+    const invalidTime = await invokePos({ ...body, pos_created_at: "not-a-valid-timestamp" });
+    if (invalidTime.status !== 400 || invalidTime.body.error?.code !== "POS_CREATED_AT_INVALID" ||
+        posSyncPayloads.length !== payloadCountBeforeInvalidTime) {
+      throw new Error("The Order API did not reject an invalid POS creation timestamp before the database RPC.");
+    }
+
     const exactRetry = await invokePos(body);
     if (exactRetry.status!==201 || exactRetry.body.ok!==true || Array.from(posSyncPayloads).length!==2 ||
         posSyncPayloads[0].request_hash!==posSyncPayloads[1].request_hash) {
@@ -318,12 +331,279 @@ Deno.test("authenticated POS sync prices from V3, derives trusted identity and f
       throw new Error("A changed POS payload at the same revision did not receive a different canonical fingerprint.");
     }
 
-    console.log("Authenticated POS sync: staff auth, trusted branch, V3 price, exact-retry fingerprint stability and changed-payload fingerprint conflict passed.");
+    console.log("Authenticated POS Dine-in sync: staff auth, trusted branch, V3 price, original placement timestamp, exact-retry fingerprint stability and changed-payload fingerprint conflict passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
 });
 
+
+Deno.test("authenticated POS Dine-in append validates the final cart and can atomically collect full payment", async () => {
+  const syncPayloads: Record<string, any>[] = [];
+  const readSyncPayloadCount=()=>syncPayloads.length;
+  let mismatchAppendAcknowledgement=false;
+  let mismatchPaymentAcknowledgement=false;
+  let replayLocalOrderId="";
+  let replayAmendmentId="";
+  let replayRequestId="";
+  let replayClientRequestHash="";
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const rawUrl = input instanceof Request ? input.url : String(input);
+    const url = new URL(rawUrl);
+    const pathName = url.pathname;
+    const method = String(init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (pathName.endsWith("/auth/v1/user")) {
+      return json({id:"aa000000-0000-4000-8000-000000000001"});
+    }
+    if (pathName.endsWith("/rpc/flame_chick_get_staff_context")) {
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if (pathName.endsWith("/rpc/flame_chick_catalog_public_read")) {
+      return json({
+        published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
+        snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
+        publishedAt,databaseNow
+      });
+    }
+    if (pathName.endsWith("/restaurants")) return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
+    if (pathName.endsWith("/branches")) return json([{id:branchId,branch_code:"main",name:"Main Branch",is_active:true}]);
+    if (pathName.endsWith("/orders") && method==="GET") {
+      return json([{
+        id:"99000000-0000-4000-8000-000000000077",
+        order_number:"FC-261209-0077",
+        local_order_id:replayLocalOrderId,
+        local_revision:2,
+        fulfillment_type:"dine_in",
+        status:"completed",
+        payment_status:"paid",
+        subtotal:Number(standaloneVariant.price)*2,
+        delivery_fee:0,
+        delivery_fee_waived:false,
+        delivery_fee_before_waiver:null,
+        total:Number(standaloneVariant.price)*2,
+        paid_amount:Number(standaloneVariant.price)*2,
+        balance_due:0,
+        currency_code:"PKR",
+        created_at:databaseNow,
+        pos_client_request_hash:replayClientRequestHash
+      }]);
+    }
+    if (pathName.endsWith("/order_status_history") && method==="GET") {
+      return json([{
+        request_id:replayAmendmentId,
+        metadata:{
+          local_order_id:replayLocalOrderId,
+          local_revision:2,
+          base_server_revision:1
+        }
+      }]);
+    }
+    if (pathName.endsWith("/payments") && method==="GET") {
+      return json([{
+        id:"ee000000-0000-4000-8000-000000000077",
+        amount:Number(standaloneVariant.price)*2,
+        payment_method:"cash",
+        status:"succeeded",
+        idempotency_key:replayRequestId
+      }]);
+    }
+    if (pathName.endsWith("/rpc/flame_chick_sync_pos_order") && method==="POST") {
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      syncPayloads.push(payload);
+      if(payload.notes==="changed details using the same local revision"){
+        return json({ok:false,error:{
+          code:"POS_ORDER_REVISION_CONFLICT",
+          message:"This revision was already used with different order details."
+        }});
+      }
+      const fullTotal=Number(payload.full_order_total);
+      if(payload.fulfillment_type!=="dine_in"||payload.amendment_mode!=="append"||
+         payload.base_server_revision!==1||payload.local_revision!==2||
+         payload.items?.length!==1||payload.payment?.amount!==fullTotal||
+         payload.total!==payload.subtotal||!Number.isFinite(fullTotal)||
+         !/^[0-9a-f]{64}$/.test(String(payload.request_hash))){
+        return json({message:"Dine-in append canonical payload invalid"},400);
+      }
+      return json({
+        ok:true,already_processed:false,order_id:"99000000-0000-4000-8000-000000000077",
+        order_number:"FC-261209-0077",local_order_id:payload.local_order_id,
+        local_revision:payload.local_revision,status:"completed",payment_status:"paid",
+        fulfillment_type:"dine_in",subtotal:fullTotal,delivery_fee:0,total:fullTotal,
+        paid_amount:fullTotal,balance_due:0,currency_code:"PKR",created_at:databaseNow,
+        amendment_request_id:mismatchAppendAcknowledgement
+          ?"ff000000-0000-4000-8000-000000000077":payload.amendment_request_id,
+        payment_id:"ee000000-0000-4000-8000-000000000077",
+        request_id:mismatchPaymentAcknowledgement
+          ?"ff000000-0000-4000-8000-000000000078":payload.payment.request_id,
+        amount:payload.payment.amount,
+        payment_method:payload.payment.payment_method
+      });
+    }
+    return json({message:"Unexpected synthetic request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+  try {
+    const localOrderId="bb000000-0000-4000-8000-000000000077";
+    const requestId="cc000000-0000-4000-8000-000000000077";
+    const amendmentId="dd000000-0000-4000-8000-000000000077";
+    const line={kind:"product",productId,productVariantId:variantId,quantity:1,modifiers:[]};
+    const body={
+      action:"sync_pos_order",local_order_id:localOrderId,local_revision:2,
+      publication_id:publicationId,version_id:"sha256:"+snapshotSha256,
+      fulfillment_type:"dine_in",customer:{name:"Table 7 QA",phone:""},notes:"",
+      table_reference:"TABLE-07",table_label_snapshot:"Table 7",kitchen_timing:"now",
+      items:[line],subtotal:0.01,total:0.01,
+      amendment_mode:"append",base_server_revision:1,amendment_request_id:amendmentId,
+      full_order_items:[line,line],
+      payment:{request_id:requestId,amount:Number(standaloneVariant.price)*2,payment_method:"cash"}
+    };
+    const stable=(value:unknown):string=>{
+      if(Array.isArray(value))return "["+value.map(stable).join(",")+"]";
+      if(value&&typeof value==="object"){
+        const record=value as Record<string,unknown>;
+        return "{"+Object.keys(record).sort().map(key=>JSON.stringify(key)+":"+stable(record[key])).join(",")+"}";
+      }
+      return JSON.stringify(value)??"null";
+    };
+    const hashBytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stable(body)));
+    const clientRequestHash=Array.from(new Uint8Array(hashBytes),byte=>byte.toString(16).padStart(2,"0")).join("");
+    replayLocalOrderId=localOrderId;
+    replayAmendmentId=amendmentId;
+    replayRequestId=requestId;
+    replayClientRequestHash=clientRequestHash;
+    async function invokePos(requestBody:Record<string,unknown>){
+      const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+        method:"POST",headers:{...headers,authorization:"Bearer synthetic-staff-token"},
+        body:JSON.stringify(requestBody)
+      });
+      const response=await handleOrderApiRequest(request);
+      return {status:response.status,body:await response.json() as Record<string,any>};
+    }
+
+    const invalid=await invokePos({...body,full_order_items:undefined});
+    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_APPEND_INVALID"||readSyncPayloadCount()!==0){
+      throw new Error("Append without the full final cart was not rejected before the database RPC: "+JSON.stringify(invalid));
+    }
+
+    const appended=await invokePos(body);
+    const expectedTotal=Number(standaloneVariant.price)*2;
+    if(appended.status!==201||appended.body.ok!==true||appended.body.local_revision!==2||
+       appended.body.status!=="completed"||appended.body.payment_status!=="paid"||
+       Number(appended.body.total)!==expectedTotal||Number(appended.body.balance_due)!==0||
+       appended.body.amendment_request_id!==amendmentId||
+       appended.body.request_id!==requestId||Number(appended.body.amount)!==expectedTotal||
+       appended.body.payment_method!=="cash"||
+       appended.body.payment_id!=="ee000000-0000-4000-8000-000000000077"||
+       readSyncPayloadCount()!==1){
+      throw new Error("Append plus full payment failed: "+JSON.stringify(appended));
+    }
+    const persistedPayload=syncPayloads[0];
+    if(persistedPayload.items.length!==1||Number(persistedPayload.full_order_subtotal)!==expectedTotal||
+       Number(persistedPayload.full_order_total)!==expectedTotal||
+       persistedPayload.amendment_request_id!==amendmentId||
+       persistedPayload.payment?.request_id!==requestId||
+       persistedPayload.payment?.amount!==expectedTotal){
+      throw new Error("The database RPC did not receive the verified delta, full cart total and atomic payment intent.");
+    }
+    mismatchAppendAcknowledgement=true;
+    const wrongAppendAck=await invokePos(body);
+    if(wrongAppendAck.status!==200||wrongAppendAck.body.ok!==true||
+       wrongAppendAck.body.already_processed!==true||
+       wrongAppendAck.body.amendment_request_id!==amendmentId||
+       wrongAppendAck.body.request_id!==requestId||
+       wrongAppendAck.body.payment_id!=="ee000000-0000-4000-8000-000000000077"){
+      throw new Error("The exact accepted Dine-in append/payment was not recovered from its database audit records after a wrong response echo: "+JSON.stringify(wrongAppendAck));
+    }
+    mismatchAppendAcknowledgement=false;
+
+    mismatchPaymentAcknowledgement=true;
+    const wrongPaymentAck=await invokePos(body);
+    if(wrongPaymentAck.status!==200||wrongPaymentAck.body.ok!==true||
+       wrongPaymentAck.body.already_processed!==true||
+       wrongPaymentAck.body.request_id!==requestId||
+       wrongPaymentAck.body.payment_id!=="ee000000-0000-4000-8000-000000000077"){
+      throw new Error("The exact accepted payment was not recovered from its database ledger after a wrong response echo: "+JSON.stringify(wrongPaymentAck));
+    }
+    mismatchPaymentAcknowledgement=false;
+
+    const changedSameRevision=await invokePos({...body,notes:"changed details using the same local revision"});
+    if(changedSameRevision.status!==409||
+       changedSameRevision.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"){
+      throw new Error("Changed Dine-in details at an already-accepted revision were not left in conflict: "+JSON.stringify(changedSameRevision));
+    }
+
+    console.log("Authenticated POS Dine-in append: final-cart V3 pricing, exact append UUID, exact payment UUID/amount/method/payment ID and mismatch rejection passed.");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+Deno.test("authenticated POS order board supports exact Table lookup and a branch-scoped active Dine-in board", async () => {
+  const orderQueries:URLSearchParams[]=[];
+  const tableOrderId="99000000-0000-4000-8000-000000000007";
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const rawUrl=input instanceof Request?input.url:String(input);
+    const url=new URL(rawUrl);
+    const pathName=url.pathname;
+    if(pathName.endsWith("/auth/v1/user"))return json({id:"aa000000-0000-4000-8000-000000000001"});
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context"))return json({
+      restaurant_id:restaurantId,
+      role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+      branches:[{id:branchId,branch_code:"main",is_active:true}]
+    });
+    if(pathName.endsWith("/orders")){
+      orderQueries.push(url.searchParams);
+      return json([{id:tableOrderId,branch_id:branchId,source:"pos",fulfillment_type:"dine_in",status:"served"}]);
+    }
+    return json({message:"Unexpected board request: "+pathName},500);
+  }) as typeof fetch;
+  try{
+    async function invokeBoard(query:string){
+      const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api?"+query,{
+        method:"GET",headers:{...headers,authorization:"Bearer synthetic-staff-token"}
+      });
+      const response=await handleOrderApiRequest(request);
+      return {status:response.status,body:await response.json() as Record<string,any>};
+    }
+    const open=await invokeBoard("board=open_dinein&limit=100&source=pos&fulfillment_type=dine_in");
+    const qOpen=orderQueries[0];
+    if(open.status!==200||open.body.ok!==true||
+       qOpen.get("branch_id")!=="eq."+branchId||
+       qOpen.get("source")!=="eq.pos"||
+       qOpen.get("fulfillment_type")!=="eq.dine_in"||
+       qOpen.get("status")!=="in.(new,accepted,preparing,ready,served)"){
+      throw new Error("Active Dine-in board was not filtered to this authorized branch: "+JSON.stringify({open,query:qOpen?.toString()}));
+    }
+    const exact=await invokeBoard("board=all&limit=1&source=pos&order_id="+tableOrderId);
+    const qExact=orderQueries[1];
+    if(exact.status!==200||exact.body.ok!==true||qExact.get("id")!=="eq."+tableOrderId||
+       qExact.get("branch_id")!=="eq."+branchId||qExact.get("source")!=="eq.pos"){
+      throw new Error("Exact Production order lookup did not enforce server ID and staff branch scope: "+JSON.stringify({exact,query:qExact?.toString()}));
+    }
+    const localOrderId="bb000000-0000-4000-8000-000000000007";
+    const byLocal=await invokeBoard("board=all&limit=1&source=pos&local_order_id="+localOrderId);
+    const qLocal=orderQueries[2];
+    if(byLocal.status!==200||byLocal.body.ok!==true||
+       qLocal.get("local_order_id")!=="eq."+localOrderId||
+       qLocal.get("branch_id")!=="eq."+branchId||qLocal.get("source")!=="eq.pos"){
+      throw new Error("Exact local POS order recovery did not enforce immutable local ID and staff branch scope: "+JSON.stringify({byLocal,query:qLocal?.toString()}));
+    }
+    const invalid=await invokeBoard("board=open_dinein&limit=100&source=pos");
+    if(invalid.status!==400||invalid.body.error?.code!=="DINE_IN_BOARD_FILTER_REQUIRED"||orderQueries.length!==3){
+      throw new Error("Open Dine-in board accepted missing fulfilment filter: "+JSON.stringify(invalid));
+    }
+    const invalidLocal=await invokeBoard("board=all&limit=1&source=pos&local_order_id=not-a-uuid");
+    if(invalidLocal.status!==400||invalidLocal.body.error?.code!=="LOCAL_ORDER_ID_INVALID"||orderQueries.length!==3){
+      throw new Error("Exact local POS recovery accepted an invalid local ID: "+JSON.stringify(invalidLocal));
+    }
+    console.log("POS order board: exact Table 7 lookup, exact local POS recovery and branch-scoped active Dine-in query passed.");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
 
 Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burger variant IDs", async () => {
   const ids = burgerFixture.IDS;
@@ -528,5 +808,401 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
     console.log("Authenticated POS Delivery sync: closed-schedule Flame Hour override audit, Burger pricing, Free Delivery waiver and strict flag validation passed.");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+
+Deno.test("authenticated Dine-in payment-only settlement derives trusted staff scope and exactly acknowledges idempotent payments", async () => {
+  const cashierId="aa100000-0000-4000-8000-000000000001";
+  const riderId="aa100000-0000-4000-8000-000000000002";
+  const orderId="99000000-0000-4000-8000-000000000099";
+  const localOrderId="bb100000-0000-4000-8000-000000000001";
+  const requestId="cc100000-0000-4000-8000-000000000001";
+  const paymentId="dd100000-0000-4000-8000-000000000001";
+  const rpcPayloads: Record<string, any>[]=[];
+  const readRpcCount=():number=>rpcPayloads.length;
+  let mismatchAcknowledgement=false;
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathName=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathName.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      if(authorization==="Bearer dinein-cashier-token")return json({id:cashierId});
+      if(authorization==="Bearer dinein-rider-token")return json({id:riderId});
+      return json({message:"Unauthorized"},401);
+    }
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      const userId=JSON.parse(String(init?.body||"{}")).p_user_id;
+      const isRider=userId===riderId;
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:isRider?"rider":"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathName.endsWith("/rpc/flame_chick_pos_settle_dinein_payment")&&method==="POST"){
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      rpcPayloads.push(payload);
+      if(payload.payment_method==="card"){
+        return json({ok:false,error:{code:"POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT",message:"The request ID was already used with different payment details."}});
+      }
+      return json({
+        ok:true,already_processed:readRpcCount()>1,
+        order_id:orderId,local_order_id:localOrderId,local_revision:4,
+        status:"completed",payment_status:mismatchAcknowledgement?"unpaid":"paid",
+        fulfillment_type:"dine_in",subtotal:765.5,delivery_fee:0,total:765.5,
+        paid_amount:765.5,balance_due:0,currency_code:"PKR",
+        payment_method_summary:"cash",payment_id:paymentId,
+        request_id:requestId,amount:765.5,payment_method:"cash"
+      });
+    }
+    return json({message:"Unexpected Dine-in payment test request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+
+  async function invoke(token:string,body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",headers:{...headers,authorization:"Bearer "+token},body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const body={
+      action:"settle_dinein_payment",order_id:orderId,local_order_id:localOrderId,
+      local_revision:4,request_id:requestId,amount:765.5,payment_method:"cash",
+      actor_user_id:riderId,branch_id:"aa200000-0000-4000-8000-000000000002",
+      restaurant_id:"aa200000-0000-4000-8000-000000000003"
+    };
+    const settled=await invoke("dinein-cashier-token",body);
+    if(settled.status!==201||settled.body.ok!==true||
+       settled.body.order_id!==orderId||settled.body.local_order_id!==localOrderId||
+       settled.body.local_revision!==4||settled.body.fulfillment_type!=="dine_in"||
+       settled.body.status!=="completed"||settled.body.payment_status!=="paid"||
+       settled.body.payment_id!==paymentId||Number(settled.body.balance_due)!==0||
+       readRpcCount()!==1){
+      throw new Error("The Dine-in payment-only action did not return the exact settlement acknowledgement: "+JSON.stringify(settled));
+    }
+    const trusted=rpcPayloads[0];
+    if(trusted.actor_user_id!==cashierId||trusted.branch_id!==branchId||
+       trusted.restaurant_id!==restaurantId||trusted.order_id!==orderId||
+       trusted.local_order_id!==localOrderId||trusted.request_id!==requestId){
+      throw new Error("Client-supplied staff, branch or restaurant context was trusted by the settlement API.");
+    }
+
+    const replay=await invoke("dinein-cashier-token",body);
+    if(replay.status!==200||replay.body.ok!==true||replay.body.already_processed!==true||
+       replay.body.payment_id!==paymentId||readRpcCount()!==2){
+      throw new Error("An exact lost-acknowledgement retry did not replay the same payment: "+JSON.stringify(replay));
+    }
+
+    const conflicting=await invoke("dinein-cashier-token",{...body,payment_method:"card"});
+    if(conflicting.status!==409||conflicting.body.error?.code!=="POS_DINE_IN_PAYMENT_IDEMPOTENCY_CONFLICT"||
+       readRpcCount()!==3){
+      throw new Error("Changed payment details under the same request ID were not rejected.");
+    }
+
+    const invalid=await invoke("dinein-cashier-token",{...body,amount:0});
+    if(invalid.status!==400||invalid.body.error?.code!=="POS_DINE_IN_PAYMENT_REQUEST_INVALID"||
+       readRpcCount()!==3){
+      throw new Error("An invalid payment amount reached the database RPC.");
+    }
+
+    const denied=await invoke("dinein-rider-token",body);
+    if(denied.status!==403||denied.body.error?.code!=="POS_DINE_IN_PAYMENT_STAFF_REQUIRED"||
+       readRpcCount()!==3){
+      throw new Error("A Rider was allowed to invoke Dine-in payment settlement.");
+    }
+
+    mismatchAcknowledgement=true;
+    const mismatched=await invoke("dinein-cashier-token",body);
+    if(mismatched.status!==503||mismatched.body.error?.code!=="POS_DINE_IN_PAYMENT_RESPONSE_MISMATCH"||
+       readRpcCount()!==4){
+      throw new Error("A non-matching database payment acknowledgement was not rejected.");
+    }
+    console.log("Authenticated Dine-in payment-only settlement: trusted staff scope, exact replay, changed-request rejection, role guard and acknowledgement verification passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
+
+
+Deno.test("authenticated Delivery payment collection requires exact order and payment request acknowledgements", async () => {
+  const cashierId="aa300000-0000-4000-8000-000000000001";
+  const orderId="bb300000-0000-4000-8000-000000000001";
+  const requestId="cc300000-0000-4000-8000-000000000001";
+  const paymentId="dd300000-0000-4000-8000-000000000001";
+  const rpcPayloads:Record<string,any>[]=[];
+  const rpcPayloadCount=()=>rpcPayloads.length;
+  let responseMode="exact";
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathName=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathName.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      return authorization==="Bearer delivery-payment-cashier-token"
+        ?json({id:cashierId})
+        :json({message:"Unauthorized"},401);
+    }
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathName.endsWith("/rpc/flame_chick_collect_order_payment")&&method==="POST"){
+      const payload=JSON.parse(String(init?.body||"{}")).p_payload;
+      rpcPayloads.push(payload);
+      return json({
+        ok:true,already_processed:rpcPayloads.length>1,
+        order_id:responseMode==="wrong-order"?"bb300000-0000-4000-8000-000000000099":orderId,
+        request_id:responseMode==="wrong-request"?"cc300000-0000-4000-8000-000000000099":requestId,
+        payment_id:responseMode==="missing-payment-id"?null:paymentId,
+        amount:responseMode==="wrong-amount"?49:50,
+        payment_method:responseMode==="wrong-method"?"cash":"bank",
+        order_status:"completed",payment_status:"paid",
+        paid_amount:150,balance_due:0,payment_method_summary:"mixed",
+        completed:true
+      });
+    }
+    return json({message:"Unexpected Delivery payment test request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+
+  async function invoke(body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",
+      headers:{...headers,authorization:"Bearer delivery-payment-cashier-token"},
+      body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const body={
+      action:"collect_payment",order_id:orderId,request_id:requestId,
+      amount:50,payment_method:"bank",actor_user_id:"aa300000-0000-4000-8000-000000000099"
+    };
+    const settled=await invoke(body);
+    if(settled.status!==200||settled.body.ok!==true||
+       settled.body.order_id!==orderId||settled.body.request_id!==requestId||
+       settled.body.payment_id!==paymentId||Number(settled.body.amount)!==50||
+       settled.body.payment_method!=="bank"||settled.body.completed!==true||
+       settled.body.order_status!=="completed"||settled.body.payment_status!=="paid"||
+       Number(settled.body.balance_due)!==0||rpcPayloadCount()!==1){
+      throw new Error("Delivery payment did not return its exact database acknowledgement: "+JSON.stringify(settled));
+    }
+    const trusted=rpcPayloads[0];
+    if(trusted.order_id!==orderId||trusted.request_id!==requestId||
+       trusted.actor_user_id!==cashierId||trusted.amount!==50||trusted.payment_method!=="bank"){
+      throw new Error("Delivery payment API trusted client identity or changed payment request data.");
+    }
+
+    const replay=await invoke(body);
+    if(replay.status!==200||replay.body.already_processed!==true||
+       replay.body.order_id!==orderId||replay.body.request_id!==requestId||
+       replay.body.payment_id!==paymentId||rpcPayloadCount()!==2){
+      throw new Error("Delivery payment exact retry did not preserve the original request identity: "+JSON.stringify(replay));
+    }
+
+    const invalid=await invoke({...body,order_id:"not-a-uuid"});
+    if(invalid.status!==400||invalid.body.error?.code!=="PAYMENT_ORDER_ID_REQUIRED"||rpcPayloadCount()!==2){
+      throw new Error("An invalid Delivery server order ID reached the payment RPC.");
+    }
+
+    responseMode="wrong-request";
+    const mismatch=await invoke(body);
+    if(mismatch.status!==503||mismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"||rpcPayloadCount()!==3){
+      throw new Error("A wrong Delivery payment request UUID was accepted as an acknowledgement: "+JSON.stringify(mismatch));
+    }
+
+    responseMode="wrong-order";
+    const orderMismatch=await invoke(body);
+    if(orderMismatch.status!==503||orderMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A payment for another server order was accepted as an acknowledgement.");
+    }
+
+    responseMode="wrong-amount";
+    const amountMismatch=await invoke(body);
+    if(amountMismatch.status!==503||amountMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A changed Delivery payment amount was accepted as an acknowledgement.");
+    }
+
+    responseMode="wrong-method";
+    const methodMismatch=await invoke(body);
+    if(methodMismatch.status!==503||methodMismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A changed Delivery payment method was accepted as an acknowledgement.");
+    }
+
+    responseMode="missing-payment-id";
+    const missingPaymentId=await invoke(body);
+    if(missingPaymentId.status!==503||missingPaymentId.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A Delivery collection without a payment ledger ID was acknowledged.");
+    }
+    console.log("Authenticated Delivery collection: exact order/request/amount/method/payment ID, idempotent replay and mismatch rejection passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
+
+
+Deno.test("POS Delivery exact accepted request replays after the configured fee changes; changed request is rejected", async () => {
+  const localOrderId="bb500000-0000-4000-8000-000000000001";
+  const serverOrderId="99000000-0000-4000-8000-000000000501";
+  const oldFee=50;
+  const currentFee=75;
+  const orderNumber="FC-261216-0501";
+  const requestBody:Record<string,unknown>={
+    action:"sync_pos_order",
+    local_order_id:localOrderId,
+    local_revision:1,
+    publication_id:publicationId,
+    version_id:"sha256:"+snapshotSha256,
+    fulfillment_type:"delivery",
+    customer:{name:"Fee Snapshot Replay QA",phone:"03001234567"},
+    proposed_payment_method:"cod",
+    notes:"",
+    delivery:{
+      selection_type:"listed_area",
+      area_id:areaId,
+      address:"House 12, Fee Replay QA Road",
+      instructions:"",
+      free_delivery:false,
+      fee_snapshot:oldFee
+    },
+    items:[{
+      kind:"product",
+      productId,
+      productVariantId:variantId,
+      quantity:1,
+      modifiers:[]
+    }]
+  };
+  const stable=(value:unknown):string=>{
+    if(Array.isArray(value))return "["+value.map(stable).join(",")+"]";
+    if(value&&typeof value==="object"){
+      const record=value as Record<string,unknown>;
+      return "{"+Object.keys(record).sort().map(key=>JSON.stringify(key)+":"+stable(record[key])).join(",")+"}";
+    }
+    return JSON.stringify(value)??"null";
+  };
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(stable(requestBody)));
+  const clientHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  let orderLookupCount=0;
+  let syncRpcCount=0;
+  let currentRequestHash=clientHash;
+  const originalFetch=globalThis.fetch;
+
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathname=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathname.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      return authorization==="Bearer fee-replay-cashier-token"
+        ?json({id:"aa500000-0000-4000-8000-000000000001"})
+        :json({message:"Unauthorized"},401);
+    }
+    if(pathname.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathname.endsWith("/rpc/flame_chick_catalog_public_read")&&method==="POST"){
+      return json({
+        published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
+        snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
+        publishedAt,databaseNow
+      });
+    }
+    if(pathname.endsWith("/restaurants")){
+      return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
+    }
+    if(pathname.endsWith("/branches")){
+      return json([{id:branchId,branch_code:"main",name:"Main Branch",is_active:true}]);
+    }
+    if(pathname.endsWith("/delivery_areas")){
+      return json([{id:areaId,name:"Synthetic Area",name_ur:null,delivery_fee:currentFee,sort_order:1}]);
+    }
+    if(pathname.endsWith("/branch_delivery_settings")){
+      return json([{not_listed_delivery_fee:null}]);
+    }
+    if(pathname.endsWith("/orders")&&method==="GET"){
+      orderLookupCount++;
+      if(url.searchParams.get("restaurant_id")!=="eq."+restaurantId||
+         url.searchParams.get("branch_id")!=="eq."+branchId||
+         url.searchParams.get("source")!=="eq.pos"||
+         url.searchParams.get("local_order_id")!=="eq."+localOrderId){
+        return json({message:"Replay lookup was not branch-scoped"},400);
+      }
+      return json([{
+        id:serverOrderId,
+        order_number:orderNumber,
+        local_order_id:localOrderId,
+        local_revision:1,
+        fulfillment_type:"delivery",
+        status:"new",
+        payment_status:"unpaid",
+        subtotal:Number(standaloneVariant.price),
+        delivery_fee:oldFee,
+        delivery_fee_waived:false,
+        delivery_fee_before_waiver:null,
+        total:Number(standaloneVariant.price)+oldFee,
+        paid_amount:0,
+        balance_due:Number(standaloneVariant.price)+oldFee,
+        currency_code:"PKR",
+        created_at:initialNow,
+        pos_client_request_hash:currentRequestHash
+      }]);
+    }
+    if(pathname.endsWith("/rpc/flame_chick_sync_pos_order")){
+      syncRpcCount++;
+      return json({message:"A stale fee snapshot must not reach the create/update RPC"},500);
+    }
+    return json({message:"Unexpected fee replay request: "+method+" "+pathname},500);
+  }) as typeof fetch;
+
+  async function invoke(body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",
+      headers:{...headers,authorization:"Bearer fee-replay-cashier-token"},
+      body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const replay=await invoke(requestBody);
+    if(replay.status!==200||replay.body.ok!==true||replay.body.already_processed!==true||
+       replay.body.order_id!==serverOrderId||replay.body.local_order_id!==localOrderId||
+       replay.body.local_revision!==1||replay.body.fulfillment_type!=="delivery"||
+       Number(replay.body.delivery_fee)!==oldFee||
+       Number(replay.body.total)!==Number(standaloneVariant.price)+oldFee||
+       Number(orderLookupCount)!==1||Number(syncRpcCount)!==0){
+      throw new Error("An exact Delivery request accepted before a fee change was not acknowledged from its saved database revision: "+JSON.stringify(replay));
+    }
+
+    const changedBody={...requestBody,notes:"cashier changed the order after the server accepted revision one"};
+    const conflict=await invoke(changedBody);
+    if(conflict.status!==409||conflict.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"||
+       Number(orderLookupCount)!==2||Number(syncRpcCount)!==0){
+      throw new Error("A different request at the already-used Delivery revision was not rejected safely: "+JSON.stringify(conflict));
+    }
+
+    currentRequestHash="f".repeat(64);
+    const changedHashConflict=await invoke(requestBody);
+    if(changedHashConflict.status!==409||changedHashConflict.body.error?.code!=="POS_ORDER_REVISION_CONFLICT"||
+       syncRpcCount!==0){
+      throw new Error("A Delivery replay whose request hash differs from the accepted snapshot was incorrectly acknowledged.");
+    }
+    console.log("POS Delivery fee change after accepted create: exact lost-ack replay, saved original total and changed-same-revision rejection passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
   }
 });

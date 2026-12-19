@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import payment from '../apps/flame-chick-pos/payment-collection.js';
+
+const posHtml = readFileSync(new URL('../apps/flame-chick-pos/index.html', import.meta.url), 'utf8');
 
 const ORDER='99000000-0000-4000-8000-000000000001';
 const REQUEST='aa000000-0000-4000-8000-000000000001';
@@ -66,3 +69,22 @@ test('a retry reuses the immutable payment ID and rejects changed amount or meth
   assert.throws(()=>payment.attachPendingPayment(order,{requestId:REQUEST,amount:599,method:'cash'}),/different payment details/);
 });
 
+
+
+test('Delivery collection UI requires the exact server payment acknowledgement before closing',()=>{
+  const start=posHtml.indexOf('async function submitOrderPaymentCollection');
+  const end=posHtml.indexOf('\nasync function confirmDeliveryReturn',start);
+  assert.ok(start>=0&&end>start,'Could not locate the Delivery collection handler.');
+  const handler=posHtml.slice(start,end);
+  for(const marker of [
+    'result.order_id!==state.orderId',
+    'result.request_id!==state.requestId',
+    'Number(result.amount)!==amount',
+    "String(result.payment_method||'').toLowerCase()!==method",
+    "paymentIdPattern.test(String(result.payment_id||''))",
+    "result.completed!==true",
+    "String(result.order_status||'').toLowerCase()!=='completed'",
+    "String(result.payment_status||'').toLowerCase()!=='paid'",
+    'Number(result.balance_due)!==0'
+  ]) assert.ok(handler.includes(marker),'Missing exact Delivery acknowledgement check: '+marker);
+});
