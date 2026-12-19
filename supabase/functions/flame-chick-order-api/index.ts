@@ -1008,7 +1008,16 @@ async function buildStaffPosSyncPayload(
 
   const localOrderId = typeof body.local_order_id === "string" ? body.local_order_id.trim() : "";
   const revision = body.local_revision;
-  const clientRequestHash = await sha256Hex(stableJson(body));
+  // Lease and browser-clock fields are transport/authentication metadata, not
+  // order content. Excluding them keeps request fingerprints stable when a
+  // lease is refreshed or a client tampers with ignored clock fields.
+  const fingerprintBody={...body};
+  if(isLocalFirstDineInV2){
+    delete fingerprintBody.catalog_lease_token;
+    delete fingerprintBody.catalog_database_now;
+    delete fingerprintBody.pos_created_at;
+  }
+  const clientRequestHash = await sha256Hex(stableJson(fingerprintBody));
   if (!POS_ID_RE.test(localOrderId) || !Number.isSafeInteger(revision) || Number(revision) < 1) {
     return websiteError("POS_ORDER_IDENTITY_INVALID","A UUID local order ID and positive revision are required.",400);
   }
