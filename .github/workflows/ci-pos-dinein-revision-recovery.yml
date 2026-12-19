@@ -58,6 +58,8 @@ jobs:
           grep -q "CREATE OR REPLACE FUNCTION public.flame_chick_catalog_public_read_version" supabase/migrations/20261219110000_flame_chick_catalog_historical_public_read_v1.sql
           grep -q "POS_HISTORICAL_CATALOG_READ_RPC_MISSING" supabase/tests/flame_chick_pos_order_sync_v1.sql
           grep -q "POS_HISTORICAL_CATALOG_READ_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
+          grep -q "POS_HISTORICAL_CATALOG_VALIDITY_WINDOW_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
+          grep -q "POS_HISTORICAL_CATALOG_TEST_FIXTURE_RESTORE_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
           grep -q "POS_DINE_IN_LEGACY_TABLE_RESERVATION_BLOCKED_V2_CREATE" supabase/tests/flame_chick_pos_order_sync_v1.sql
           grep -q "pos_dine_in_items_added" supabase/migrations/20261209100000_flame_chick_pos_dinein_append_v1.sql
           grep -q "POS_DINE_IN_APPEND_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
