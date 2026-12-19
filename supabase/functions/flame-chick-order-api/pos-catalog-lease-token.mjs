@@ -73,7 +73,7 @@ export async function createPosCatalogLeaseToken({
     publication_number: Number(publicationNumber),
     version_id: versionId,
     snapshot_sha256: snapshotSha256,
-    published_at: publishedAt,
+    published_at: Number.isFinite(Date.parse(publishedAt)) ? new Date(Date.parse(publishedAt)).toISOString() : "",
     issued_at: Number.isFinite(issuedAtMs) ? new Date(issuedAtMs).toISOString() : "",
     expires_at: Number.isFinite(issuedAtMs) ? new Date(issuedAtMs + TOKEN_TTL_MS).toISOString() : ""
   };
@@ -155,7 +155,8 @@ export async function verifyPosCatalogLeaseToken({
     claims.publication_number === Number(expected.publicationNumber) &&
     claims.version_id === expected.versionId &&
     claims.snapshot_sha256 === expected.snapshotSha256 &&
-    claims.published_at === expected.publishedAt;
+    isCanonicalIso(expected.publishedAt) &&
+    claims.published_at === new Date(Date.parse(expected.publishedAt)).toISOString();
   if (!same) return { ok: false, code: "POS_CATALOG_LEASE_SCOPE_MISMATCH" };
 
   return { ok: true, claims };
