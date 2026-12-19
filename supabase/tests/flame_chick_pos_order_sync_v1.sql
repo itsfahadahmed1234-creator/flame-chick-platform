@@ -118,60 +118,76 @@ DO $historical_catalog_read$
 DECLARE
   r uuid:=current_setting('qa.pos.restaurant_id')::uuid;
   cashier uuid:=current_setting('qa.pos.cashier_id')::uuid;
-  current_publication uuid:=current_setting('qa.pos.publication_id')::uuid;
-  historical_publication uuid:=gen_random_uuid();
+  first_publication uuid:=current_setting('qa.pos.publication_id')::uuid;
+  second_publication uuid:=gen_random_uuid();
   historical_snapshot jsonb;
   historical_hash text;
   result jsonb;
   pointer_before uuid;
+  second_published_at timestamptz;
 BEGIN
-  -- Insert a second, immutable publication row without moving the current pointer.
-  -- This models a POS order queued on a previous publication after a newer menu
-  -- publication has become available.
+  -- Publish a second immutable row and move the disposable current pointer.
+  -- The first publication remains available as an historical version.
   historical_snapshot:=pg_catalog.jsonb_build_object(
     'schemaVersion',3,
-    'publicationId',historical_publication
+    'publicationId',second_publication
   );
   historical_hash:=pg_catalog.encode(
     extensions.digest(pg_catalog.convert_to(historical_snapshot::text,'UTF8'),'sha256'),
     'hex'
   );
+  second_published_at:=clock_timestamp();
   INSERT INTO public.catalog_publications(
     id,restaurant_id,publication_number,draft_revision,schema_version,
     pricing_engine_version,snapshot,snapshot_sha256,published_by,published_at
   ) VALUES(
-    historical_publication,r,2,2,3,'qa-pos-sync-v1',
-    historical_snapshot,historical_hash,cashier,clock_timestamp()
+    second_publication,r,2,2,3,'qa-pos-sync-v1',
+    historical_snapshot,historical_hash,cashier,second_published_at
   );
 
+  UPDATE public.catalog_current_publication
+  SET publication_id=second_publication,updated_by=cashier,updated_at=clock_timestamp()
+  WHERE restaurant_id=r;
   SELECT publication_id INTO pointer_before
   FROM public.catalog_current_publication
   WHERE restaurant_id=r;
 
-  result:=public.flame_chick_catalog_public_read_version('flame-chick',historical_publication);
+  -- The older publication must expose the exact upper validity boundary set
+  -- by the next immutable publication, even though it is no longer current.
+  result:=public.flame_chick_catalog_public_read_version('flame-chick',first_publication);
   IF result->>'published'<>'true'
-     OR result->>'publicationId'<>historical_publication::text
+     OR result->>'publicationId'<>first_publication::text
+     OR result->>'supersededAt' IS NULL
+     OR (result->>'supersededAt')::timestamptz IS DISTINCT FROM second_published_at THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_VALIDITY_WINDOW_FAILED: %',result;
+  END IF;
+
+  result:=public.flame_chick_catalog_public_read_version('flame-chick',second_publication);
+  IF result->>'published'<>'true'
+     OR result->>'publicationId'<>second_publication::text
      OR (result->>'publicationNumber')::bigint<>2
      OR result->>'schemaVersion'<>'3'
      OR result->>'snapshotSha256'<>historical_hash
-     OR result->'snapshot'->>'publicationId'<>historical_publication::text
+     OR result->'snapshot'->>'publicationId'<>second_publication::text
+     OR result->'supersededAt'<>'null'::jsonb
      OR NULLIF(result->>'databaseNow','') IS NULL THEN
     RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_FAILED: %',result;
   END IF;
 
   result:=public.flame_chick_catalog_public_read_version('flame-chick',gen_random_uuid());
-  IF result->>'published'<>'false' OR result->'snapshot'<>'null'::jsonb THEN
+  IF result->>'published'<>'false' OR result->'snapshot'<>'null'::jsonb
+     OR result->'supersededAt'<>'null'::jsonb THEN
     RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_UNKNOWN_ID_NOT_HIDDEN: %',result;
   END IF;
 
-  result:=public.flame_chick_catalog_public_read_version('other-restaurant',historical_publication);
+  result:=public.flame_chick_catalog_public_read_version('other-restaurant',second_publication);
   IF result->>'published'<>'false' OR result->'snapshot'<>'null'::jsonb THEN
     RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_CROSS_RESTAURANT_READ: %',result;
   END IF;
 
   IF (SELECT publication_id FROM public.catalog_current_publication WHERE restaurant_id=r)
        IS DISTINCT FROM pointer_before
-     OR pointer_before IS DISTINCT FROM current_publication THEN
+     OR pointer_before IS DISTINCT FROM second_publication THEN
     RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_CHANGED_CURRENT_POINTER';
   END IF;
 END;
