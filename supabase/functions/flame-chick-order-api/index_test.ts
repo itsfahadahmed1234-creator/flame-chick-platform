@@ -7,6 +7,7 @@ Deno.env.set("FLAME_CHICK_WEBSITE_QUOTE_HMAC_SECRET", "local-test-quote-hmac-val
 Deno.env.set("FLAME_CHICK_ORDER_PHONE_HMAC_SECRET", "local-test-phone-hmac-value-longer-than-32-bytes");
 
 const require = createRequire(import.meta.url);
+const catalogContract = require("./catalog-v3.js");
 const fixture = require("../../../tests/fixtures/flame-chick-published-menu-v3-fixture.cjs");
 const burgerFixture = require("../../../tests/fixtures/catalog-v3-fixture.cjs");
 const snapshot = fixture.createPublishedMenuSnapshot();
@@ -18,6 +19,14 @@ const snapshotSha256 = "c".repeat(64);
 const publishedAt = "2026-11-23T10:27:36.307Z";
 const areaId = "22000000-0000-4000-8000-000000000001";
 const initialNow = "2026-11-24T01:00:00.000Z";
+Deno.test("published catalog API fixture satisfies the strict V3 contract", () => {
+  const candidate = { ...snapshot, databaseNow: initialNow };
+  const checked = catalogContract.validateSnapshot(candidate);
+  if (!checked || checked.ok !== true) {
+    throw new Error("Published V3 fixture validation details: " + JSON.stringify(checked?.errors ?? checked));
+  }
+});
+
 const standaloneVariant = snapshot.productVariants.find((row: any) => row.standaloneSellable === true);
 if (!standaloneVariant) throw new Error("No standalone variant in disposable published-menu fixture.");
 const productId = standaloneVariant.productId;
