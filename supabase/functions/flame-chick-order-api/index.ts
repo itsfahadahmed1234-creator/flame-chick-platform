@@ -5,6 +5,10 @@ import {
   createWebsiteOrderQuoteToken,
   verifyWebsiteOrderQuoteToken,
 } from "./website-order-quote-token.mjs";
+import {
+  createPosCatalogLeaseToken,
+  verifyPosCatalogLeaseToken,
+} from "./pos-catalog-lease-token.mjs";
 
 // Flame Chick order API v1.
 // Guest website order creation plus authenticated staff POS status controls.
@@ -1008,77 +1012,54 @@ async function buildStaffPosSyncPayload(
   if (!POS_ID_RE.test(localOrderId) || !Number.isSafeInteger(revision) || Number(revision) < 1) {
     return websiteError("POS_ORDER_IDENTITY_INVALID","A UUID local order ID and positive revision are required.",400);
   }
+  // The client clock is never used to authorize V2 offline menu or deal eligibility.
+  // Legacy Dine-in may still carry an optional display timestamp, but local-first
+  // V2 must use the HMAC-authenticated server-issued catalog lease below.
   let posCreatedAt: string | null = null;
-  if (body.pos_created_at !== undefined && body.pos_created_at !== null) {
+  if (!isLocalFirstDineInV2 && body.pos_created_at !== undefined && body.pos_created_at !== null) {
     if (fulfillmentType !== "dine_in") {
       return websiteError("POS_CREATED_AT_FULFILLMENT_INVALID","The original POS creation time is only valid for Dine-in orders.",400);
     }
     const rawCreatedAt = typeof body.pos_created_at === "string" ? body.pos_created_at.trim() : "";
     const createdAtMs = rawCreatedAt ? Date.parse(rawCreatedAt) : NaN;
-    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-    if (!rawCreatedAt || !Number.isFinite(createdAtMs) || !Number.isFinite(trustedNowMs) ||
-        createdAtMs > trustedNowMs + 5 * 60_000) {
-      return websiteError("POS_CREATED_AT_INVALID","The original POS order creation time is invalid.",400);
+    if (!rawCreatedAt || !Number.isFinite(createdAtMs)) {
+      return websiteError("POS_CREATED_AT_INVALID","The original POS creation time is invalid.",400);
     }
     posCreatedAt = new Date(createdAtMs).toISOString();
   }
 
-  if(isLocalFirstDineInV2){
-    if(!posCreatedAt){
-      return websiteError(
-        "POS_CREATED_AT_REQUIRED",
-        "The original local Dine-in creation timestamp is required for safe offline synchronization.",
-        409
-      );
-    }
-    const createdAtMs=Date.parse(posCreatedAt);
-    const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
-    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-    const supersededAtMs=catalog.supersededAt
-      ?Date.parse(String(catalog.supersededAt))
-      :null;
-    if(!Number.isFinite(publishedAtMs)||!Number.isFinite(trustedNowMs)||
-       createdAtMs<publishedAtMs||
-       (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||createdAtMs>=supersededAtMs))){
-      return websiteError(
-        "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
-        "The saved Dine-in creation time does not fall within the validity window of the menu publication used by this order.",
-        409
-      );
-    }
-  }
-
   let pricingDatabaseNow=String(snapshot.databaseNow||"");
   if(isLocalFirstDineInV2){
-    const rawCatalogDatabaseNow=typeof body.catalog_database_now==="string"
-      ?body.catalog_database_now.trim()
-      :"";
-    if(!rawCatalogDatabaseNow){
+    const leaseToken=typeof body.catalog_lease_token==="string"?body.catalog_lease_token.trim():"";
+    const lease=await verifyPosCatalogLeaseToken({
+      token:leaseToken,
+      secret:SERVICE_KEY,
+      databaseNow:String(snapshot.databaseNow||""),
+      supersededAt:catalog.supersededAt,
+      expected:{
+        userId:actorId,
+        restaurantId:context.restaurant_id,
+        branchId:context.branch_id,
+        publicationId:snapshot.publicationId,
+        publicationNumber:snapshot.publicationNumber,
+        versionId:snapshot.versionId,
+        snapshotSha256:snapshot.snapshotSha256,
+        publishedAt:snapshot.publishedAt
+      }
+    });
+    if(!lease.ok){
+      const expired=lease.code==="POS_CATALOG_LEASE_EXPIRED";
       return websiteError(
-        "POS_CATALOG_DATABASE_TIME_REQUIRED",
-        "The original trusted catalog timestamp is required for this offline Dine-in order. Its saved order remains queued for retry or Manager review.",
+        lease.code||"POS_CATALOG_LEASE_INVALID",
+        expired
+          ?"The saved offline Dine-in catalog authorization has expired. Keep this check queued for an online refresh or Manager review."
+          :"The saved offline Dine-in catalog authorization could not be verified for this staff account, branch or menu publication.",
         409
       );
     }
-    const catalogDatabaseNowMs=Date.parse(rawCatalogDatabaseNow);
-    const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
-    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
-    const supersededAtMs=catalog.supersededAt
-      ?Date.parse(String(catalog.supersededAt))
-      :null;
-    if(!Number.isFinite(catalogDatabaseNowMs)||
-       !Number.isFinite(publishedAtMs)||
-       !Number.isFinite(trustedNowMs)||
-       catalogDatabaseNowMs<publishedAtMs||
-       catalogDatabaseNowMs>trustedNowMs+5*60_000||
-       (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||catalogDatabaseNowMs>=supersededAtMs))){
-      return websiteError(
-        "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
-        "The original catalog validation time does not fall within the validity window of the menu publication used by this order.",
-        409
-      );
-    }
-    pricingDatabaseNow=new Date(catalogDatabaseNowMs).toISOString();
+    // Deal schedule eligibility uses the server time embedded in the signed lease,
+    // never pos_created_at or catalog_database_now supplied by the browser.
+    pricingDatabaseNow=lease.claims.issued_at;
   }
 
   if (context.role === "rider" || !["owner","admin","manager","cashier"].includes(context.role)) {
@@ -1600,6 +1581,61 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       return response({ok:false,error:{code:"WEBSITE_ORDER_RESPONSE_INVALID",message:"The order result could not be verified. Retry with the same checkout request ID."}},503);
     }
     return response(result.data,result.data.already_processed===true?200:201);
+  }
+
+  if (action === "issue_pos_catalog_lease") {
+    const authorization = req.headers.get("authorization") ?? "";
+    const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    const user = await verifyStaffUser(token, apiKey);
+    if (!user) {
+      return response({ok:false,error:{code:"STAFF_AUTH_REQUIRED",message:"Sign in with a Flame Chick staff account to authorize offline Dine-in."}},401);
+    }
+    const context = await resolveStaffContext(user.id);
+    if (!context || !["owner","admin","manager","cashier"].includes(context.role)) {
+      return response({ok:false,error:{code:"POS_CATALOG_LEASE_STAFF_REQUIRED",message:"An active Cashier, Manager, Admin or Owner role is required to authorize offline Dine-in."}},403);
+    }
+    const requestedPublicationId=typeof body.publication_id==="string"?body.publication_id.trim():"";
+    const requestedVersionId=typeof body.version_id==="string"?body.version_id.trim():"";
+    if(!POS_ID_RE.test(requestedPublicationId)||!/^sha256:[0-9a-f]{64}$/.test(requestedVersionId)){
+      return response({ok:false,error:{code:"POS_CATALOG_LEASE_REQUEST_INVALID",message:"The exact current catalog publication and version are required."}},400);
+    }
+    const catalog=await readPublishedV3Catalog();
+    if(!catalog.ok)return response(catalog.body,catalog.status);
+    const snapshot=catalog.snapshot;
+    const branchExists=Array.isArray(snapshot.branches)&&snapshot.branches.some((row:any)=>row?.branchId===context.branch_id);
+    if(snapshot.restaurantId!==context.restaurant_id||!branchExists){
+      return response({ok:false,error:{code:"POS_CATALOG_LEASE_SCOPE_INVALID",message:"The current catalog does not include your authorized restaurant branch."}},409);
+    }
+    if(snapshot.publicationId!==requestedPublicationId||snapshot.versionId!==requestedVersionId||catalog.supersededAt!==null){
+      return response({ok:false,error:{code:"POS_CATALOG_LEASE_CATALOG_STALE",message:"The published menu changed. Refresh the POS catalog before authorizing offline Dine-in."}},409);
+    }
+    const signed=await createPosCatalogLeaseToken({
+      userId:user.id,
+      restaurantId:context.restaurant_id,
+      branchId:context.branch_id,
+      publicationId:snapshot.publicationId,
+      publicationNumber:snapshot.publicationNumber,
+      versionId:snapshot.versionId,
+      snapshotSha256:snapshot.snapshotSha256,
+      publishedAt:snapshot.publishedAt,
+      databaseNow:String(snapshot.databaseNow||""),
+      secret:SERVICE_KEY
+    });
+    if(!signed.ok){
+      return response({ok:false,error:{code:signed.code,message:"A secure offline Dine-in authorization could not be issued. Refresh online and retry."}},503);
+    }
+    return response({
+      ok:true,
+      catalog_lease_token:signed.token,
+      issued_at:signed.issuedAt,
+      expires_at:signed.expiresAt,
+      restaurant_id:context.restaurant_id,
+      branch_id:context.branch_id,
+      publication_id:snapshot.publicationId,
+      publication_number:snapshot.publicationNumber,
+      version_id:snapshot.versionId,
+      staff_user_id:user.id
+    },201);
   }
 
   if (action === "settle_dinein_payment") {
