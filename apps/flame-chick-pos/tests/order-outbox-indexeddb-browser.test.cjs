@@ -126,9 +126,10 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
     const storeSource = readFileSync(join(__dirname, '..', 'order-outbox-store.js'), 'utf8');
     const dispatchSource = readFileSync(join(__dirname, '..', 'order-outbox-dispatch.js'), 'utf8');
     const offlineQueueSource = readFileSync(join(__dirname, '..', 'dinein-offline-queue.js'), 'utf8');
+    const paymentCollectionSource = readFileSync(join(__dirname, '..', 'payment-collection.js'), 'utf8');
     const backupRestoreSource = readFileSync(join(__dirname, '..', 'backup-restore.js'), 'utf8');
     const loaded = await cdp.send('Runtime.evaluate', {
-      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\n' + offlineQueueSource + '\n' + backupRestoreSource + '\ntrue',
+      expression: outboxSource + '\n' + storeSource + '\n' + dispatchSource + '\n' + offlineQueueSource + '\n' + paymentCollectionSource + '\n' + backupRestoreSource + '\ntrue',
       returnByValue: true
     }, sessionId);
     assert.equal(loaded.result?.value, true, 'The production outbox modules must load in the real browser.');
@@ -188,7 +189,8 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
         const Outbox = globalThis.FlameChickPosOrderOutbox;
         const StoreModule = globalThis.FlameChickPosOrderOutboxStore;
         const OfflineQueue = globalThis.FlameChickPosDineInOfflineQueue;
-        check(Outbox && StoreModule && OfflineQueue, 'The actual POS outbox and Dine-in modules did not register in Chromium.');
+        const PaymentCollection = globalThis.FlameChickPosPaymentCollection;
+        check(Outbox && StoreModule && OfflineQueue && PaymentCollection, 'The actual POS outbox, payment and Dine-in modules did not register in Chromium.');
         const localId1 = 'LOCAL-NATIVE-OUTBOX-1';
         const syncId1 = 'a1000000-0000-4000-8000-000000000001';
         let db = await openDatabase();
@@ -905,6 +907,265 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           'The native settlement dispatcher did not atomically preserve and advance the existing sequence watermark.');
 
 
+        // Exercise the actual V2 local-first lifecycle using the real IndexedDB adapter.
+        // Open saves and additions must stay local with no outbox row; only final paid closure
+        // creates one immutable create_order command. The network is mocked throughout.
+        const v2LocalOrderId='LOCAL-NATIVE-DINEIN-V2-1';
+        const v2SyncOrderId='a9100000-0000-4000-8000-000000000001';
+        const v2PaymentRequestId='a9200000-0000-4000-8000-000000000001';
+        const v2PaymentLedgerId='a9300000-0000-4000-8000-000000000001';
+        const v2CatalogSnapshot={
+          schemaVersion:3,
+          publicationId:'publication-v2-browser-test',
+          publicationNumber:48
+        };
+        const v2BaseItem={
+          productId:'v2-product-base',variantId:'v2-variant-base',
+          quantity:1,price:400,modifiers:[],note:''
+        };
+        const v2AddedItem={
+          productId:'v2-product-added',variantId:'v2-variant-added',
+          quantity:1,price:300,modifiers:[],note:''
+        };
+        const v2OpenOrder={
+          ...order(v2LocalOrderId,v2SyncOrderId),
+          fulfillmentType:'Dine-in',
+          dineInLifecycleVersion:2,
+          dineInBranchId:'branch-browser-test',
+          dineInCatalogSnapshotKey:'snapshot-publication-v2-48',
+          localRevision:1,
+          status:'Open',
+          checkoutPending:false,
+          syncStatus:'local_only',
+          customerName:'Native V2 Dine-in',
+          phone:'',
+          notes:'local-first browser acceptance',
+          tableId:'table-v2-native',
+          tableNumber:'Table V2 Native',
+          catalogPublicationId:v2CatalogSnapshot.publicationId,
+          catalogVersion:v2CatalogSnapshot.publicationNumber,
+          subtotal:400,
+          discount:0,
+          total:400,
+          paymentStatus:'Unpaid',
+          paidAmount:0,
+          balanceDue:400,
+          items:[v2BaseItem]
+        };
+        await store.persistOrderAndQueue(v2OpenOrder,false,{preserveLegacy:true});
+        let v2State=await store.read(v2LocalOrderId);
+        check(!!v2State.order&&!v2State.queue&&v2State.order.syncStatus==='local_only',
+          'An open V2 Dine-in check must persist locally without creating a Production outbox command.');
+
+        const v2EditedOrder={
+          ...v2State.order,
+          localRevision:2,
+          updatedAt:'2026-12-19T10:00:00.000Z',
+          items:[v2BaseItem,v2AddedItem],
+          subtotal:700,
+          total:700,
+          balanceDue:700
+        };
+        await store.persistOrderAndQueue(v2EditedOrder,false,{preserveLegacy:true});
+        v2State=await store.read(v2LocalOrderId);
+        check(!v2State.queue&&v2State.order.items.length===2&&
+          v2State.order.localRevision===2&&v2State.order.total===700,
+          'V2 item additions must remain in the local order and must not enqueue or dispatch an append.');
+
+        const v2WithPayment=PaymentCollection.attachPendingPayment(v2State.order,{
+          requestId:v2PaymentRequestId,
+          amount:700,
+          method:'Cash',
+          createdAt:'2026-12-19T10:01:00.000Z'
+        });
+        const v2ClosedOrder={
+          ...OfflineQueue.markLocalPaid(v2WithPayment),
+          dineInLifecycleVersion:2,
+          dineInBranchId:'branch-browser-test',
+          localDineInPaidAt:'2026-12-19T10:01:00.000Z',
+          syncStatus:'pending'
+        };
+        await store.persistOrderAndQueue(v2ClosedOrder,true,{preserveLegacy:true});
+        v2State=await store.read(v2LocalOrderId);
+        check(v2State.order.localDineInClosedPendingSync===true&&
+          v2State.order.paymentStatus==='Paid'&&v2State.order.status==='Completed'&&
+          v2State.queue&&v2State.queue.operations===undefined,
+          'Local payment closure must atomically persist the paid order and a recoverable legacy-compatible queue row.');
+
+        const v2FrozenRequests=[];
+        let v2SendAttempts=0;
+        const v2CreateDispatcher=globalThis.FlameChickPosOrderOutboxDispatch.createDineInCreateDispatcher({
+          outbox:Outbox,
+          store,
+          readOrder:async localOrderId=>(await store.read(localOrderId)).order,
+          buildSyncPayload:(savedOrder,snapshot,branchId)=>{
+            check(branchId==='branch-browser-test'&&
+              snapshot.publicationId===v2CatalogSnapshot.publicationId&&
+              snapshot.publicationNumber===v2CatalogSnapshot.publicationNumber,
+              'V2 create did not use its original branch and pinned catalog snapshot.');
+            const body={
+              action:'sync_pos_order',
+              local_order_id:savedOrder.syncOrderId,
+              local_revision:savedOrder.localRevision,
+              publication_id:snapshot.publicationId,
+              version_id:'version-v2-browser-test',
+              fulfillment_type:'dine_in',
+              customer:{name:savedOrder.customerName,phone:savedOrder.phone||null},
+              notes:savedOrder.notes||'',
+              table_reference:savedOrder.tableId,
+              table_label_snapshot:savedOrder.tableNumber,
+              items:(savedOrder.items||[]).map(item=>({
+                kind:'product',
+                product_id:item.productId,
+                product_variant_id:item.variantId,
+                quantity:item.quantity,
+                modifiers:[]
+              }))
+            };
+            if(savedOrder.pendingPayment){
+              body.payment={
+                request_id:savedOrder.pendingPayment.requestId,
+                amount:Number(savedOrder.pendingPayment.amount),
+                payment_method:String(savedOrder.pendingPayment.method).toLowerCase()
+              };
+            }
+            return body;
+          },
+          syncPayloadContentSignature:payload=>{
+            const copy={...payload};
+            delete copy.action;
+            delete copy.local_order_id;
+            delete copy.local_revision;
+            delete copy.payment;
+            return JSON.stringify(copy);
+          },
+          sendRequest:async request=>{
+            v2SendAttempts++;
+            v2FrozenRequests.push(JSON.parse(JSON.stringify(request)));
+            check(request.endpoint==='flame-chick-order-api'&&
+              request.method==='POST'&&
+              request.body.action==='sync_pos_order'&&
+              request.body.local_order_id===v2SyncOrderId&&
+              request.body.local_revision===2&&
+              request.body.fulfillment_type==='dine_in'&&
+              request.body.table_reference==='table-v2-native'&&
+              request.body.table_label_snapshot==='Table V2 Native'&&
+              request.body.items.length===2&&
+              request.body.payment.request_id===v2PaymentRequestId&&
+              Number(request.body.payment.amount)===700&&
+              request.body.payment.payment_method==='cash',
+              'V2 must send one final full-cart create with the exact table and payment details.');
+            if(v2SendAttempts===1)throw new TypeError('Failed to fetch');
+            return {
+              ok:true,
+              order_id:'a9400000-0000-4000-8000-000000000001',
+              order_number:'FC-NATIVE-DINEIN-V2-1',
+              local_order_id:v2SyncOrderId,
+              local_revision:2,
+              fulfillment_type:'dine_in',
+              status:'completed',
+              payment_status:'paid',
+              subtotal:700,
+              total:700,
+              paid_amount:700,
+              balance_due:0,
+              currency_code:'PKR',
+              payment_method_summary:'cash',
+              request_id:v2PaymentRequestId,
+              amount:700,
+              payment_method:'cash',
+              payment_id:v2PaymentLedgerId
+            };
+          },
+          acknowledgementMatches:(request,response)=>response.ok===true&&
+            response.local_order_id===request.local_order_id&&
+            Number(response.local_revision)===Number(request.local_revision)&&
+            Outbox.UUID_RE.test(String(response.order_id||'')),
+          paymentIntentAcknowledged:(requestPayment,pendingPayment,response)=>
+            requestPayment.request_id===pendingPayment.requestId&&
+            Number(requestPayment.amount)===Number(pendingPayment.amount)&&
+            requestPayment.payment_method===pendingPayment.method&&
+            response.request_id===requestPayment.request_id&&
+            Number(response.amount)===Number(requestPayment.amount)&&
+            response.payment_method===requestPayment.payment_method,
+          acknowledgeLocalPayment:OfflineQueue.acknowledgeLocalPayment,
+          getInitialDineInCoreChanges:OfflineQueue.getInitialDineInCoreChanges,
+          buildDineInAppendItems:OfflineQueue.buildDineInAppendItemsFromRemote,
+          enqueueAppend:OfflineQueue.enqueueAppend,
+          applyServerState:(savedOrder,response)=>({
+            ...savedOrder,
+            serverOrderId:response.order_id,
+            serverOrderNumber:response.order_number,
+            serverLocalOrderId:response.local_order_id,
+            serverLocalRevision:response.local_revision,
+            serverStatus:response.status,
+            serverPaymentStatus:response.payment_status,
+            serverPaidAmount:response.paid_amount,
+            serverBalanceDue:response.balance_due,
+            status:'Completed',
+            paymentStatus:'Paid',
+            paidAmount:response.paid_amount,
+            balanceDue:0,
+            checkoutPending:false,
+            syncStatus:'pending'
+          }),
+          snapshot:{schemaVersion:3,publicationId:v2CatalogSnapshot.publicationId,publicationNumber:48},
+          resolveSnapshot:async()=>v2CatalogSnapshot,
+          branchId:'branch-browser-test',
+          buildOptions:{},
+          now:()=>new Date('2026-12-19T10:02:00.000Z')
+        });
+        const v2Prepared=await v2CreateDispatcher.prepare(v2LocalOrderId);
+        check(v2Prepared.prepared===true&&v2SendAttempts===0&&
+          v2Prepared.request.body.items.length===2&&
+          v2Prepared.request.body.payment.request_id===v2PaymentRequestId,
+          'V2 prepare must freeze the final order and payment without sending it.');
+        v2State=await store.read(v2LocalOrderId);
+        check(v2State.queue.outboxSchemaVersion===Outbox.VERSION&&
+          v2State.queue.operations.length===1&&
+          v2State.queue.operations[0].kind==='create_order'&&
+          v2State.queue.operations[0].operationId===v2SyncOrderId&&
+          v2State.queue.operations[0].requestFingerprint===Outbox.stableStringify(v2Prepared.request),
+          'V2 final checkout must create exactly one durable frozen create operation.');
+
+        let v2FirstAttemptFailed=false;
+        try{
+          await v2CreateDispatcher.dispatch(v2LocalOrderId);
+        }catch(error){
+          v2FirstAttemptFailed=error instanceof TypeError;
+        }
+        check(v2FirstAttemptFailed&&v2SendAttempts===1,
+          'The native V2 retry test did not simulate the expected lost network acknowledgement.');
+        const v2AfterFailure=await store.read(v2LocalOrderId);
+        check(v2AfterFailure.queue.operations.length===1&&
+          v2AfterFailure.queue.operations[0].state==='syncing'&&
+          JSON.stringify(v2AfterFailure.queue.operations[0].request)===JSON.stringify(v2Prepared.request)&&
+          v2AfterFailure.order.pendingPayment.requestId===v2PaymentRequestId&&
+          v2AfterFailure.order.localDineInClosedPendingSync===true,
+          'A lost acknowledgement must preserve the original request, payment intent and local table release.');
+
+        const v2DispatchResult=await v2CreateDispatcher.dispatch(v2LocalOrderId);
+        check(v2DispatchResult.handled===true&&v2SendAttempts===2&&
+          JSON.stringify(v2FrozenRequests[0])===JSON.stringify(v2FrozenRequests[1])&&
+          JSON.stringify(v2FrozenRequests[1])===JSON.stringify(v2Prepared.request),
+          'V2 network retry must resend the byte-equivalent frozen request, never rebuild or recollect payment.');
+        const v2Acknowledged=await store.read(v2LocalOrderId);
+        check(v2Acknowledged.queue.operations.length===0&&
+          v2Acknowledged.queue.lastAcknowledgedSequence===1&&
+          v2Acknowledged.queue.lastAcknowledgedOperationId===v2SyncOrderId&&
+          v2Acknowledged.order.serverOrderId==='a9400000-0000-4000-8000-000000000001'&&
+          v2Acknowledged.order.serverLocalRevision===2&&
+          v2Acknowledged.order.localDineInClosedPendingSync===false&&
+          v2Acknowledged.order.pendingPayment===undefined&&
+          v2Acknowledged.order.localDineInPaymentSyncState==='confirmed'&&
+          v2Acknowledged.order.status==='Completed'&&
+          v2Acknowledged.order.paymentStatus==='Paid'&&
+          v2Acknowledged.order.paidAmount===700&&
+          v2Acknowledged.order.balanceDue===0&&
+          v2Acknowledged.order.tableId==='table-v2-native'&&
+          v2Acknowledged.order.syncStatus==='synced',
+          'The exact V2 Production acknowledgement must atomically confirm payment and preserve closed table history.');
+
         const restoreDbName='flame-chick-pos-native-backup-restore-acceptance';
         const restoreDefs=[
           {field:'menu',name:'menu',keyPath:'ID'},{field:'categories',name:'categories',keyPath:'ID'},
@@ -993,6 +1254,10 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
           deliveryCollectionSurvivedReopen: true,
           deliveryCollectionAcknowledgementPersisted: true,
           dineInCreateAppendHandoffPersisted: true,
+          v2OpenAndAdditionSavesRemainLocal: true,
+          v2FinalPaidCreateFrozenBeforeSend: true,
+          v2LostAcknowledgementRetriesIdenticalRequest: true,
+          v2ExactPaymentAcknowledgementReleasesOutbox: true,
           backupSnapshotIncludesAllStores: true,
           backupValidationPreventsEarlyWrites: true,
           backupRestoreAbortRollsBackAllStores: true,
@@ -1015,6 +1280,10 @@ test('native Chromium IndexedDB commits, aborts and survives a database reopen w
       deliveryCollectionSurvivedReopen: true,
       deliveryCollectionAcknowledgementPersisted: true,
       dineInCreateAppendHandoffPersisted: true,
+      v2OpenAndAdditionSavesRemainLocal: true,
+      v2FinalPaidCreateFrozenBeforeSend: true,
+      v2LostAcknowledgementRetriesIdenticalRequest: true,
+      v2ExactPaymentAcknowledgementReleasesOutbox: true,
       backupSnapshotIncludesAllStores: true,
       backupValidationPreventsEarlyWrites: true,
       backupRestoreAbortRollsBackAllStores: true,
