@@ -247,7 +247,10 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       return new Response(JSON.stringify({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
-        publishedAt,databaseNow
+        publishedAt,
+        supersededAt:pathName.endsWith("/rpc/flame_chick_catalog_public_read_version")
+          ?"2026-11-24T00:00:00.000Z":null,
+        databaseNow
       }),{status:200});
     }
     if (pathName.endsWith("/restaurants")) {
@@ -281,7 +284,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       action:"sync_pos_order",
       local_order_id:localOrderId,
       local_revision:1,
-      pos_created_at:"2026-11-23T10:00:00.000Z",
+      pos_created_at:"2026-11-23T11:00:00.000Z",
       publication_id:publicationId,
       version_id:"sha256:"+snapshotSha256,
       fulfillment_type:"dine_in",
@@ -317,6 +320,17 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
 
     if (posSyncPayloads[0]?.pos_created_at !== body.pos_created_at) {
       throw new Error("The authenticated Order API did not preserve the POS creation timestamp.");
+    }
+
+    const rpcCountBeforeExpiredPublication=posSyncPayloads.length;
+    const expiredPublication=await invokePos({
+      ...body,
+      pos_created_at:"2026-11-24T00:00:00.000Z"
+    });
+    if(expiredPublication.status!==409||
+       expiredPublication.body.error?.code!=="POS_CATALOG_PUBLICATION_WINDOW_MISMATCH"||
+       posSyncPayloads.length!==rpcCountBeforeExpiredPublication){
+      throw new Error("A Dine-in order created after the next menu publication was accepted against an older catalog.");
     }
     const payloadCountBeforeInvalidTime = posSyncPayloads.length;
     const invalidTime = await invokePos({ ...body, pos_created_at: "not-a-valid-timestamp" });
@@ -395,7 +409,7 @@ Deno.test("authenticated POS Dine-in append validates the final cart and can ato
       return json({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
-        publishedAt,databaseNow
+        publishedAt,supersededAt:null,databaseNow
       });
     }
     if (pathName.endsWith("/restaurants")) return json([{id:restaurantId,currency_code:"PKR",timezone:"Asia/Karachi"}]);
@@ -1146,7 +1160,7 @@ Deno.test("POS Delivery exact accepted request replays after the configured fee 
       return json({
         published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
         snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
-        publishedAt,databaseNow
+        publishedAt,supersededAt:null,databaseNow
       });
     }
     if(pathname.endsWith("/restaurants")){
