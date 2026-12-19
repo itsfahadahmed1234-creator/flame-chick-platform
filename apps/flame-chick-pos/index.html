@@ -1846,8 +1846,10 @@ function bindFlameChickStaffSessionLifecycle(){
       // On focus/pageshow/visibility return, flush the outbox after auth refresh.
       if(event?.type==='online'||typeof db==='undefined'||!db||!navigator.onLine||
          !flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id)return;
-      try{await syncPending();}
-      catch(error){console.warn('POS outbox resume will retry safely.',error?.message||error);}
+      try{
+        if(catalogSnapshot?.schemaVersion===3)await refreshPosCatalogLease(catalogSnapshot);
+        await syncPending();
+      }catch(error){console.warn('POS outbox resume will retry safely.',error?.message||error);}
       schedulePosOrderSyncRetry();
     })();
   };
@@ -3735,6 +3737,8 @@ async function fetchFlameChickCatalog(action){
 }
 function isPosCatalogLeaseUsable(lease,snapshot,branchId){
   if(!lease||typeof lease.catalog_lease_token!=='string'||lease.catalog_lease_token.length<20)return false;
+  const userId=String(flameChickStaffSession?.user?.id||'');
+  if(!userId||String(lease.staff_user_id||'')!==userId)return false;
   if(String(lease.branch_id||'')!==String(branchId||'')||
      String(lease.publication_id||'')!==String(snapshot?.publicationId||'')||
      Number(lease.publication_number)!==Number(snapshot?.publicationNumber)||
@@ -3757,6 +3761,8 @@ async function refreshPosCatalogLease(snapshot=catalogSnapshot){
      String(response.publication_id||'')!==String(snapshot.publicationId)||
      Number(response.publication_number)!==Number(snapshot.publicationNumber)||
      String(response.version_id||'')!==String(snapshot.versionId)||
+     String(response.restaurant_id||'')!==String(snapshot.restaurantId)||
+     String(response.staff_user_id||'')!==String(flameChickStaffSession?.user?.id||'')||
      !response.issued_at||!response.expires_at){
     throw new Error('The Order API did not confirm the exact staff, branch and catalog authorization.');
   }
