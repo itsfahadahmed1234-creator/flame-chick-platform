@@ -425,13 +425,16 @@ async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
     pricingEngineVersion:data.pricingEngineVersion,
     snapshotSha256:data.snapshotSha256,
     publishedAt:data.publishedAt,
-    supersededAt:data.supersededAt??null,
     databaseNow:data.databaseNow
   } as Record<string,unknown>;
   const checked = contract.validateSnapshot(snapshot);
   if (!checked || checked.ok !== true) {
     return websiteError("CATALOG_INVALID","The published menu failed validation. Online ordering is temporarily unavailable.",503);
   }
+  // The next-publication boundary is trusted transport metadata, not part of
+  // the immutable V3 catalog schema. Attach it only after strict snapshot
+  // validation so the existing Website/current-catalog contract is unchanged.
+  snapshot.supersededAt=readHistorical?(data.supersededAt??null):null;
   return {ok:true,snapshot};
 }
 
