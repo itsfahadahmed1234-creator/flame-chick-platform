@@ -289,13 +289,38 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
   }) as typeof fetch;
   try {
     const localOrderId = "bb000000-0000-4000-8000-000000000001";
+    async function invokePos(requestBody: Record<string, unknown>) {
+      const request = new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+        method:"POST",
+        headers:{...headers,authorization:"Bearer synthetic-staff-token"},
+        body:JSON.stringify(requestBody)
+      });
+      const response = await handleOrderApiRequest(request);
+      return {status:response.status,body:await response.json() as Record<string,any>};
+    }
+    // Issue while this publication is still current, then sync after it has
+    // been superseded. The server-signed lease must preserve the exact offline
+    // publication without trusting a browser timestamp.
+    databaseNow="2026-11-23T23:30:00.000Z";
+    const issuedLease=await invokePos({
+      action:"issue_pos_catalog_lease",
+      publication_id:publicationId,
+      version_id:"sha256:"+snapshotSha256
+    });
+    if(issuedLease.status!==201||issuedLease.body.ok!==true||
+       issuedLease.body.publication_id!==publicationId||
+       issuedLease.body.branch_id!==branchId||
+       issuedLease.body.staff_user_id!=="aa000000-0000-4000-8000-000000000001"||
+       typeof issuedLease.body.catalog_lease_token!=="string"){
+      throw new Error("The staff Order API did not issue the exact catalog lease: "+JSON.stringify(issuedLease));
+    }
+    databaseNow=initialNow;
     const body = {
       action:"sync_pos_order",
       local_order_id:localOrderId,
       local_revision:1,
-      pos_created_at:"2026-11-23T11:00:00.000Z",
       dine_in_lifecycle_version:2,
-      catalog_database_now:"2026-11-23T10:45:00.000Z",
+      catalog_lease_token:issuedLease.body.catalog_lease_token,
       publication_id:publicationId,
       version_id:"sha256:"+snapshotSha256,
       fulfillment_type:"dine_in",
@@ -309,15 +334,6 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       subtotal:0.01,total:0.01,branch_id:"aa000000-0000-4000-8000-000000000099",
       actor_user_id:"aa000000-0000-4000-8000-000000000098"
     };
-    async function invokePos(requestBody: Record<string, unknown>) {
-      const request = new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
-        method:"POST",
-        headers:{...headers,authorization:"Bearer synthetic-staff-token"},
-        body:JSON.stringify(requestBody)
-      });
-      const response = await handleOrderApiRequest(request);
-      return {status:response.status,body:await response.json() as Record<string,any>};
-    }
     const first = await invokePos(body);
     if (first.status!==201 || first.body.ok!==true ||
         first.body.order_id!=="99000000-0000-4000-8000-000000000099" ||
@@ -328,50 +344,41 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     if(requestedCatalogPublications[0]!==publicationId){
       throw new Error("The Order API did not resolve the exact publication ID pinned by the POS request.");
     }
-    if(posSyncPayloads[0]?.pos_created_at!==body.pos_created_at){
-      throw new Error("The canonical RPC payload did not preserve the POS creation timestamp.");
-    }
-    if(posSyncPayloads[0]?.catalog_database_now!==undefined||
+    if(posSyncPayloads[0]?.pos_created_at!==null||
+       posSyncPayloads[0]?.catalog_database_now!==undefined||
+       posSyncPayloads[0]?.catalog_lease_token!==undefined||
        posSyncPayloads[0]?.dine_in_lifecycle_version!==undefined){
-      throw new Error("Client-only V2 catalog metadata leaked into the database RPC payload.");
+      throw new Error("Client-only timestamps or signed authorization metadata leaked into the database RPC payload.");
     }
 
-    const rpcCountBeforeExpiredPublication=posSyncPayloads.length;
-    const expiredPublication=await invokePos({
+    const rpcCountBeforeForgedClock=posSyncPayloads.length;
+    const forgedBrowserClock=await invokePos({
       ...body,
-      pos_created_at:"2026-11-24T00:00:00.000Z"
+      pos_created_at:"1900-01-01T00:00:00.000Z",
+      catalog_database_now:"2999-01-01T00:00:00.000Z"
     });
-    if(expiredPublication.status!==409||
-       expiredPublication.body.error?.code!=="POS_CATALOG_PUBLICATION_WINDOW_MISMATCH"||
-       posSyncPayloads.length!==rpcCountBeforeExpiredPublication){
-      throw new Error("A Dine-in order created after the next menu publication was accepted against an older catalog.");
-    }
-    const payloadCountBeforeInvalidTime = posSyncPayloads.length;
-    const invalidTime = await invokePos({ ...body, pos_created_at: "not-a-valid-timestamp" });
-    if (invalidTime.status !== 400 || invalidTime.body.error?.code !== "POS_CREATED_AT_INVALID" ||
-        posSyncPayloads.length !== payloadCountBeforeInvalidTime) {
-      throw new Error("The Order API did not reject an invalid POS creation timestamp before the database RPC.");
+    if(forgedBrowserClock.status!==201||posSyncPayloads.length!==rpcCountBeforeForgedClock+1||
+       posSyncPayloads.at(-1)?.pos_created_at!==null){
+      throw new Error("Browser timestamps affected V2 pricing or reached the Production RPC.");
     }
 
-    const rpcCountBeforeMissingCatalogTime=posSyncPayloads.length;
-    const {catalog_database_now: _missingCatalogClock, ...missingCatalogTime}=body;
-    const missingCatalogTimeResult=await invokePos(missingCatalogTime);
-    if(missingCatalogTimeResult.status!==409||
-       missingCatalogTimeResult.body.error?.code!=="POS_CATALOG_DATABASE_TIME_REQUIRED"||
-       posSyncPayloads.length!==rpcCountBeforeMissingCatalogTime){
-      throw new Error("A V2 Dine-in request without its original catalog clock reached the database RPC.");
+    const rpcCountBeforeTamperedLease=posSyncPayloads.length;
+    const leaseParts=String(body.catalog_lease_token).split(".");
+    const leaseSignature=(leaseParts[1][0]==="A"?"B":"A")+leaseParts[1].slice(1);
+    const tamperedLease=await invokePos({...body,catalog_lease_token:leaseParts[0]+"."+leaseSignature});
+    if(tamperedLease.status!==409||tamperedLease.body.error?.code!=="POS_CATALOG_LEASE_INVALID"||
+       posSyncPayloads.length!==rpcCountBeforeTamperedLease){
+      throw new Error("A tampered offline catalog lease was accepted.");
     }
 
-    const rpcCountBeforeExpiredCatalogTime=posSyncPayloads.length;
-    const expiredCatalogTime=await invokePos({
-      ...body,
-      catalog_database_now:"2026-11-24T00:00:00.000Z"
-    });
-    if(expiredCatalogTime.status!==409||
-       expiredCatalogTime.body.error?.code!=="POS_CATALOG_PUBLICATION_WINDOW_MISMATCH"||
-       posSyncPayloads.length!==rpcCountBeforeExpiredCatalogTime){
-      throw new Error("A V2 Dine-in request with a catalog clock outside the publication window reached the database RPC.");
+    const rpcCountBeforeExpiredLease=posSyncPayloads.length;
+    databaseNow=issuedLease.body.expires_at;
+    const expiredLease=await invokePos(body);
+    if(expiredLease.status!==409||expiredLease.body.error?.code!=="POS_CATALOG_LEASE_EXPIRED"||
+       posSyncPayloads.length!==rpcCountBeforeExpiredLease){
+      throw new Error("An expired offline catalog lease was accepted.");
     }
+    databaseNow=initialNow;
 
     const exactRetry = await invokePos(body);
     if (exactRetry.status!==201 || exactRetry.body.ok!==true || Array.from(posSyncPayloads).length!==2 ||
@@ -391,7 +398,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     const rpcCountBeforeLegacy=posSyncPayloads.length;
     const {
       dine_in_lifecycle_version: _legacyLifecycleVersion,
-      catalog_database_now: _legacyCatalogClock,
+      catalog_lease_token: _legacyCatalogLease,
       ...legacyDineInBody
     }=body;
     const legacyDineIn=await invokePos(legacyDineInBody);
@@ -422,7 +429,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("An invalid POS publication ID reached the historical catalog reader or order RPC.");
     }
 
-    console.log("Authenticated POS Dine-in sync: exact historical catalog lookup, trusted branch, server V3 price, original placement timestamp, request fingerprint and publication mismatch guards passed.");
+    console.log("Authenticated POS Dine-in sync: exact historical catalog lookup, trusted branch, server V3 price, signed catalog lease, historical publication continuity, tamper/expiry rejection, browser-clock independence and legacy compatibility passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
