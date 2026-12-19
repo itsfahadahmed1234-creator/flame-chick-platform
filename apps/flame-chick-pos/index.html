@@ -3746,11 +3746,11 @@ function isPosCatalogLeaseUsable(lease,snapshot,branchId){
   const expiry=Date.parse(String(lease.expires_at||''));
   return Number.isFinite(expiry)&&expiry>Date.now()+30_000;
 }
-async function refreshPosCatalogLease(snapshot=catalogSnapshot){
+async function refreshPosCatalogLease(snapshot=catalogSnapshot,force=false){
   const branchId=String(flameChickStaffProfile?.branch_id||'');
   if(!snapshot||snapshot.schemaVersion!==3||!branchId||
      !flameChickStaffSession?.access_token||!navigator.onLine)return false;
-  if(isPosCatalogLeaseUsable(posCatalogLease,snapshot,branchId))return true;
+  if(!force&&isPosCatalogLeaseUsable(posCatalogLease,snapshot,branchId))return true;
   const response=await flameChickOrderRequest('POST',null,{
     action:'issue_pos_catalog_lease',
     publication_id:snapshot.publicationId,
@@ -5310,7 +5310,7 @@ async function saveLocalOrder(){
       }
       if(isNewLocalCheck){
         if(navigator.onLine){
-          try{await refreshPosCatalogLease(pinnedSnapshot);}
+          try{await refreshPosCatalogLease(pinnedSnapshot,true);}
           catch(error){console.warn('Could not obtain offline Dine-in catalog authorization.',error?.message||error);}
         }
         if(!isPosCatalogLeaseUsable(posCatalogLease,pinnedSnapshot,activeBranchId)){
