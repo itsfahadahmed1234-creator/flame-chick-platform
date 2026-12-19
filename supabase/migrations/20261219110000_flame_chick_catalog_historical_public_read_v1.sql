@@ -127,6 +127,7 @@ BEGIN
       'pricingEngineVersion',NULL,
       'snapshotSha256',NULL,
       'publishedAt',NULL,
+      'supersededAt',NULL,
       'databaseNow',v_database_now,
       'snapshot',NULL
     );
