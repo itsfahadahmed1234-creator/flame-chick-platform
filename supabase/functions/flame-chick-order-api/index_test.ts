@@ -345,8 +345,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     }
 
     const rpcCountBeforeMissingCatalogTime=posSyncPayloads.length;
-    const missingCatalogTime={...body};
-    delete missingCatalogTime.catalog_database_now;
+    const {catalog_database_now: _missingCatalogClock, ...missingCatalogTime}=body;
     const missingCatalogTimeResult=await invokePos(missingCatalogTime);
     if(missingCatalogTimeResult.status!==409||
        missingCatalogTimeResult.body.error?.code!=="POS_CATALOG_DATABASE_TIME_REQUIRED"||
@@ -381,9 +380,11 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
 
     const historicalLookupsBeforeLegacy=requestedCatalogPublications.length;
     const rpcCountBeforeLegacy=posSyncPayloads.length;
-    const legacyDineInBody={...body};
-    delete legacyDineInBody.dine_in_lifecycle_version;
-    delete legacyDineInBody.catalog_database_now;
+    const {
+      dine_in_lifecycle_version: _legacyLifecycleVersion,
+      catalog_database_now: _legacyCatalogClock,
+      ...legacyDineInBody
+    }=body;
     const legacyDineIn=await invokePos(legacyDineInBody);
     if(legacyDineIn.status!==201||legacyDineIn.body.ok!==true||
        requestedCatalogPublications.length!==historicalLookupsBeforeLegacy||
