@@ -342,15 +342,33 @@ async function hmacPhoneDigest(normalizedPhone: string): Promise<string | null> 
   return toHex(new Uint8Array(signed));
 }
 
-async function readPublishedV3Catalog(): Promise<
+async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
   {ok:true;snapshot:Record<string,unknown>} |
   {ok:false;status:number;body:Record<string,unknown>}
 > {
   const contract = V3_RUNTIME.FlameChickCatalogV3;
   if (!SUPABASE_URL || !SERVICE_KEY || !contract) {
-    return websiteError("CATALOG_RUNTIME_UNAVAILABLE","The current published menu is not available.",503);
+    return websiteError("CATALOG_RUNTIME_UNAVAILABLE","The published menu is not available.",503);
   }
-  const endpoint = new URL("/rest/v1/rpc/flame_chick_catalog_public_read",SUPABASE_URL);
+
+  const requestedPublicationId=String(expectedPublicationId||"").trim();
+  const readHistorical=!!requestedPublicationId;
+  if(readHistorical&&!POS_ID_RE.test(requestedPublicationId)){
+    return websiteError("POS_CATALOG_PUBLICATION_ID_INVALID","The original POS catalog publication ID is invalid.",400);
+  }
+
+  // Website quote/checkout continues to read the current publication. Authenticated
+  // POS sync supplies its saved immutable publication ID and must receive that exact
+  // historical snapshot; never silently substitute the current menu.
+  const endpoint = new URL(
+    readHistorical
+      ? "/rest/v1/rpc/flame_chick_catalog_public_read_version"
+      : "/rest/v1/rpc/flame_chick_catalog_public_read",
+    SUPABASE_URL
+  );
+  const requestBody=readHistorical
+    ? {p_restaurant_slug:"flame-chick",p_publication_id:requestedPublicationId}
+    : {p_restaurant_slug:"flame-chick"};
   const res = await fetch(endpoint,{
     method:"POST",
     headers:{
@@ -359,17 +377,25 @@ async function readPublishedV3Catalog(): Promise<
       "Content-Type":"application/json",
       Accept:"application/json"
     },
-    body:JSON.stringify({p_restaurant_slug:"flame-chick"}),
+    body:JSON.stringify(requestBody),
     cache:"no-store"
   });
   const raw = await res.text();
   let data: unknown = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
   if (!res.ok || !isObject(data)) {
-    return websiteError("CATALOG_READ_FAILED","The published menu could not be verified. Please try again.",503);
+    return websiteError(
+      readHistorical?"POS_CATALOG_PUBLICATION_READ_FAILED":"CATALOG_READ_FAILED",
+      readHistorical
+        ? "The original published menu could not be verified. Keep the POS order queued for retry or Manager review."
+        : "The published menu could not be verified. Please try again.",
+      503
+    );
   }
   if (data.published !== true || !isObject(data.snapshot)) {
-    return websiteError("CATALOG_UNPUBLISHED","The Flame Chick menu is not currently published.",503);
+    return readHistorical
+      ? websiteError("POS_CATALOG_PUBLICATION_UNAVAILABLE","The exact menu publication used by this POS order is not available. No replacement menu was used.",409)
+      : websiteError("CATALOG_UNPUBLISHED","The Flame Chick menu is not currently published.",503);
   }
   if (
     typeof data.publicationId !== "string" ||
@@ -377,9 +403,14 @@ async function readPublishedV3Catalog(): Promise<
     data.schemaVersion !== 3 ||
     typeof data.snapshotSha256 !== "string" ||
     !/^[0-9a-f]{64}$/.test(data.snapshotSha256) ||
-    typeof data.databaseNow !== "string"
+    typeof data.databaseNow !== "string" ||
+    !Number.isFinite(Date.parse(data.databaseNow)) ||
+    !Number.isFinite(Date.parse(String(data.publishedAt||"")))
   ) {
     return websiteError("CATALOG_METADATA_INVALID","The published menu metadata could not be verified.",503);
+  }
+  if(readHistorical&&data.publicationId!==requestedPublicationId){
+    return websiteError("POS_CATALOG_PUBLICATION_MISMATCH","The catalog service did not return the exact publication requested by this POS order.",409);
   }
   const snapshot = {
     ...data.snapshot,
@@ -934,7 +965,11 @@ async function buildStaffPosSyncPayload(
   context: StaffContext,
   actorId: string,
 ): Promise<{ok:true;payload:Record<string,unknown>;presentation:Record<string,unknown>}|{ok:false;status:number;body:Record<string,unknown>}> {
-  const catalog = await readPublishedV3Catalog();
+  const requestedPublicationId=typeof body.publication_id==="string"?body.publication_id.trim():"";
+  if(!POS_ID_RE.test(requestedPublicationId)){
+    return websiteError("POS_CATALOG_PUBLICATION_ID_INVALID","The exact V3 catalog publication used by this POS order is required.",400);
+  }
+  const catalog = await readPublishedV3Catalog(requestedPublicationId);
   if (!catalog.ok) return catalog;
   const snapshot = catalog.snapshot;
   const contract = V3_RUNTIME.FlameChickCatalogV3;
