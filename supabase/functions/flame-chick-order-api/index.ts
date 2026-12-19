@@ -405,7 +405,11 @@ async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
     !/^[0-9a-f]{64}$/.test(data.snapshotSha256) ||
     typeof data.databaseNow !== "string" ||
     !Number.isFinite(Date.parse(data.databaseNow)) ||
-    !Number.isFinite(Date.parse(String(data.publishedAt||"")))
+    !Number.isFinite(Date.parse(String(data.publishedAt||""))) ||
+    (readHistorical&&!Object.prototype.hasOwnProperty.call(data,"supersededAt")) ||
+    (data.supersededAt!==undefined&&data.supersededAt!==null&&
+      (typeof data.supersededAt!=="string"||!Number.isFinite(Date.parse(data.supersededAt))||
+       Date.parse(data.supersededAt)<=Date.parse(String(data.publishedAt||""))))
   ) {
     return websiteError("CATALOG_METADATA_INVALID","The published menu metadata could not be verified.",503);
   }
@@ -421,6 +425,7 @@ async function readPublishedV3Catalog(expectedPublicationId?: string): Promise<
     pricingEngineVersion:data.pricingEngineVersion,
     snapshotSha256:data.snapshotSha256,
     publishedAt:data.publishedAt,
+    supersededAt:data.supersededAt??null,
     databaseNow:data.databaseNow
   } as Record<string,unknown>;
   const checked = contract.validateSnapshot(snapshot);
@@ -969,7 +974,17 @@ async function buildStaffPosSyncPayload(
   if(!POS_ID_RE.test(requestedPublicationId)){
     return websiteError("POS_CATALOG_PUBLICATION_ID_INVALID","The exact V3 catalog publication used by this POS order is required.",400);
   }
-  const catalog = await readPublishedV3Catalog(requestedPublicationId);
+  const fulfillmentType = String(body.fulfillment_type ?? "").trim().toLowerCase();
+  if(!["delivery","pickup","dine_in"].includes(fulfillmentType)){
+    return websiteError("POS_ORDER_FULFILLMENT_INVALID","A supported POS fulfilment type is required.",400);
+  }
+  // Local-first Dine-in orders may be closed offline and synchronize after the
+  // menu changes. Only Dine-in is allowed to select an immutable historical
+  // publication; Takeaway and Delivery continue to validate against the current
+  // publication as before.
+  const catalog = await readPublishedV3Catalog(
+    fulfillmentType==="dine_in"?requestedPublicationId:undefined
+  );
   if (!catalog.ok) return catalog;
   const snapshot = catalog.snapshot;
   const contract = V3_RUNTIME.FlameChickCatalogV3;
@@ -979,10 +994,8 @@ async function buildStaffPosSyncPayload(
   const localOrderId = typeof body.local_order_id === "string" ? body.local_order_id.trim() : "";
   const revision = body.local_revision;
   const clientRequestHash = await sha256Hex(stableJson(body));
-  const fulfillmentType = String(body.fulfillment_type ?? "").trim().toLowerCase();
-  if (!POS_ID_RE.test(localOrderId) || !Number.isSafeInteger(revision) || Number(revision) < 1 ||
-      !["delivery","pickup","dine_in"].includes(fulfillmentType)) {
-    return websiteError("POS_ORDER_IDENTITY_INVALID","A UUID local order ID, positive revision and supported fulfilment type are required.",400);
+  if (!POS_ID_RE.test(localOrderId) || !Number.isSafeInteger(revision) || Number(revision) < 1) {
+    return websiteError("POS_ORDER_IDENTITY_INVALID","A UUID local order ID and positive revision are required.",400);
   }
   let posCreatedAt: string | null = null;
   if (body.pos_created_at !== undefined && body.pos_created_at !== null) {
@@ -991,10 +1004,36 @@ async function buildStaffPosSyncPayload(
     }
     const rawCreatedAt = typeof body.pos_created_at === "string" ? body.pos_created_at.trim() : "";
     const createdAtMs = rawCreatedAt ? Date.parse(rawCreatedAt) : NaN;
-    if (!rawCreatedAt || !Number.isFinite(createdAtMs) || createdAtMs > Date.now() + 5 * 60_000) {
+    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
+    if (!rawCreatedAt || !Number.isFinite(createdAtMs) || !Number.isFinite(trustedNowMs) ||
+        createdAtMs > trustedNowMs + 5 * 60_000) {
       return websiteError("POS_CREATED_AT_INVALID","The original POS order creation time is invalid.",400);
     }
     posCreatedAt = new Date(createdAtMs).toISOString();
+  }
+
+  if(fulfillmentType==="dine_in"&&posCreatedAt){
+    const createdAtMs=Date.parse(posCreatedAt);
+    const publishedAtMs=Date.parse(String(snapshot.publishedAt||""));
+    const trustedNowMs=Date.parse(String(snapshot.databaseNow||""));
+    const supersededAtMs=snapshot.supersededAt
+      ? Date.parse(String(snapshot.supersededAt))
+      : null;
+    if(!Number.isFinite(publishedAtMs)||!Number.isFinite(trustedNowMs)||
+       createdAtMs<publishedAtMs||
+       (supersededAtMs!==null&&(!Number.isFinite(supersededAtMs)||createdAtMs>=supersededAtMs))){
+      return websiteError(
+        "POS_CATALOG_PUBLICATION_WINDOW_MISMATCH",
+        "The saved Dine-in creation time does not fall within the validity window of the menu publication used by this order.",
+        409
+      );
+    }
+  }else if(fulfillmentType==="dine_in"&&snapshot.supersededAt){
+    return websiteError(
+      "POS_CATALOG_PUBLICATION_TIME_REQUIRED",
+      "This older Dine-in catalog publication requires its original POS creation timestamp. The order has been preserved for Manager review.",
+      409
+    );
   }
 
   if (context.role === "rider" || !["owner","admin","manager","cashier"].includes(context.role)) {
