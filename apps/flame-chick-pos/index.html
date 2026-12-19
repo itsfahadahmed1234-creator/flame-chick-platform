@@ -1634,7 +1634,7 @@ let lastAddedCartKey='';
 const FLAME_CHICK_CATALOG_API='https://adkrxfnawdiljhjaavnj.supabase.co/functions/v1/flame-chick-catalog';
 const FLAME_CHICK_PUBLISHABLE_KEY='sb_publishable_89MQIj_drF15IrF05ZLt0w_txUjPMxy';
 const FLAME_CHICK_ORDER_API_READY=true;
-let catalogSnapshot=null,posDeals=[];
+let catalogSnapshot=null,posDeals=[],posCatalogLease=null;
 let pizzaCategoryIds=new Set();
 let posPizzaChoice=null;
 let posModifierChoice=null;
@@ -1878,6 +1878,10 @@ async function restoreFlameChickStaffSession(){
     saveFlameChickStaffSession({...refreshed,user:{id:user.id,email:user.email}});
     flameChickStaffProfile={...role,email:user.email};
     hideStaffLoginGate();$('staffLoginBtn').textContent='Sign out · '+role.role;
+    if(catalogSnapshot?.schemaVersion===3){
+      try{await refreshPosCatalogLease(catalogSnapshot);}
+      catch(error){console.warn('Could not refresh offline Dine-in catalog authorization.',error?.message||error);}
+    }
     return true;
   }catch(error){
     flameChickStaffProfile=null;
@@ -1911,11 +1915,15 @@ async function flameChickStaffSignIn(event){
     if($('staffGatePassword'))$('staffGatePassword').value='';if($('staffPassword'))$('staffPassword').value='';
     hideStaffLoginGate();closeModal('staffAuthModal');$('staffLoginBtn').textContent='Sign out · '+role.role;
     await ensureDeliveryAreas();
+    if(catalogSnapshot?.schemaVersion===3){
+      try{await refreshPosCatalogLease(catalogSnapshot);}
+      catch(leaseError){console.warn('Could not prepare offline Dine-in authorization.',leaseError?.message||leaseError);}
+    }
     await startFlameChickRealtime();await loadInitialOnlineInbox();await syncPending();showToast('Signed in to Flame Chick as '+role.role);
   }catch(e){if(error)error.textContent=e.message||'Sign in failed.';showStaffLoginGate(e.message||'Sign in failed.');}
   finally{if(btn){btn.disabled=false;btn.textContent='Sign in';}}
 }
-function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;inboxOrders.clear();setOnlineInboxStatus('signed-out','Sign in','Staff session signed out.');renderKanban();showStaffLoginGate();showToast('Signed out');}
+function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;posCatalogLease=null;inboxOrders.clear();setOnlineInboxStatus('signed-out','Sign in','Staff session signed out.');renderKanban();showStaffLoginGate();showToast('Signed out');}
 async function flameChickStaffApiFetch(url,method,body){
   await flameChickEnsureFreshStaffSession();
   const send=()=>fetch(url,{
@@ -3687,13 +3695,14 @@ async function init(){
 async function loadLocal(){
   const c=await get(STORES.catalog,'snapshot');
   const saved=c?.value||null;
+  posCatalogLease=c?.lease||null;
   if(!saved||saved.schemaVersion!==3){
     // Never let an old V2 cache appear as the current Production menu.
     // Keep keyed dinein-v3:<publication>:<version> snapshots: open V2 checks
     // depend on them for offline edits and final payment synchronization.
     await Promise.all([clearStore(STORES.menu),clearStore(STORES.categories),clearStore(STORES.deliveryAreas),del(STORES.catalog,'snapshot')]);
     await del(STORES.settings,'menuVersion');
-    menu=[];categories=[];deliveryAreas=[];catalogSnapshot=null;posDeals=[];menuVersion='';pizzaCategoryIds=new Set();
+    menu=[];categories=[];deliveryAreas=[];catalogSnapshot=null;posDeals=[];posCatalogLease=null;menuVersion='';pizzaCategoryIds=new Set();
     return;
   }
   catalogSnapshot=saved;
@@ -3723,6 +3732,52 @@ async function fetchFlameChickCatalog(action){
   return fetchJSON(FLAME_CHICK_CATALOG_API+'?action='+encodeURIComponent(action),{
     timeoutMs:15000,headers:{apikey:FLAME_CHICK_PUBLISHABLE_KEY,Accept:'application/json'}
   });
+}
+function isPosCatalogLeaseUsable(lease,snapshot,branchId){
+  if(!lease||typeof lease.catalog_lease_token!=='string'||lease.catalog_lease_token.length<20)return false;
+  if(String(lease.branch_id||'')!==String(branchId||'')||
+     String(lease.publication_id||'')!==String(snapshot?.publicationId||'')||
+     Number(lease.publication_number)!==Number(snapshot?.publicationNumber)||
+     String(lease.version_id||'')!==String(snapshot?.versionId||''))return false;
+  const expiry=Date.parse(String(lease.expires_at||''));
+  return Number.isFinite(expiry)&&expiry>Date.now()+30_000;
+}
+async function refreshPosCatalogLease(snapshot=catalogSnapshot){
+  const branchId=String(flameChickStaffProfile?.branch_id||'');
+  if(!snapshot||snapshot.schemaVersion!==3||!branchId||
+     !flameChickStaffSession?.access_token||!navigator.onLine)return false;
+  if(isPosCatalogLeaseUsable(posCatalogLease,snapshot,branchId))return true;
+  const response=await flameChickOrderRequest('POST',null,{
+    action:'issue_pos_catalog_lease',
+    publication_id:snapshot.publicationId,
+    version_id:snapshot.versionId
+  });
+  if(!response?.ok||typeof response.catalog_lease_token!=='string'||
+     String(response.branch_id||'')!==branchId||
+     String(response.publication_id||'')!==String(snapshot.publicationId)||
+     Number(response.publication_number)!==Number(snapshot.publicationNumber)||
+     String(response.version_id||'')!==String(snapshot.versionId)||
+     !response.issued_at||!response.expires_at){
+    throw new Error('The Order API did not confirm the exact staff, branch and catalog authorization.');
+  }
+  posCatalogLease={
+    catalog_lease_token:response.catalog_lease_token,
+    issued_at:response.issued_at,
+    expires_at:response.expires_at,
+    restaurant_id:response.restaurant_id,
+    branch_id:response.branch_id,
+    publication_id:response.publication_id,
+    publication_number:response.publication_number,
+    version_id:response.version_id,
+    staff_user_id:response.staff_user_id
+  };
+  const saved=await get(STORES.catalog,'snapshot');
+  if(saved?.value&&String(saved.value.publicationId)===String(snapshot.publicationId)&&
+     String(saved.value.versionId)===String(snapshot.versionId)){
+    saved.lease=posCatalogLease;
+    await put(STORES.catalog,saved);
+  }
+  return true;
 }
 function adaptFlameChickCatalog(snapshot){
   const result=window.FlameChickPosCatalogV3?.adapt(snapshot,{
@@ -3839,6 +3894,10 @@ async function refreshMenu(force=false){
   if(healthCheck.published!==true||!healthCheck.versionId)throw new Error('Flame Chick V3 menu is not published yet.');
   const current=await get(STORES.settings,'menuVersion');
   if(!force&&String(current?.value||'')===String(healthCheck.versionId)&&menu.length&&catalogSnapshot?.schemaVersion===3){
+    if(flameChickStaffSession?.access_token&&flameChickStaffProfile?.branch_id){
+      try{await refreshPosCatalogLease(catalogSnapshot);}
+      catch(error){console.warn('Could not refresh offline Dine-in catalog authorization.',error?.message||error);}
+    }
     $('notice').textContent='Published V3 menu is up to date · '+menu.length+' variants';$('notice').className='notice ok';
     return;
   }
@@ -3855,10 +3914,15 @@ async function refreshMenu(force=false){
   for(const row of adapted.menu)await put(STORES.menu,row);
   for(const row of adapted.categories)await put(STORES.categories,row);
   for(const row of adapted.deliveryAreas)await put(STORES.deliveryAreas,row);
-  await put(STORES.catalog,{key:'snapshot',versionId:snapshot.versionId,schemaVersion:3,value:snapshot,savedAt:new Date().toISOString(),publicationId:snapshot.publicationId,publicationNumber:snapshot.publicationNumber});
+  posCatalogLease=null;
+  await put(STORES.catalog,{key:'snapshot',versionId:snapshot.versionId,schemaVersion:3,value:snapshot,savedAt:new Date().toISOString(),publicationId:snapshot.publicationId,publicationNumber:snapshot.publicationNumber,lease:null});
   await put(STORES.settings,{key:'menuVersion',value:snapshot.versionId,updatedAt:new Date().toISOString()});
   menu=adapted.menu;categories=adapted.categories;deliveryAreas=adapted.deliveryAreas;
   catalogSnapshot=snapshot;posDeals=adapted.deals||[];pizzaCategoryIds=adapted.pizzaCategoryIds;menuVersion=snapshot.versionId;
+  if(flameChickStaffSession?.access_token&&flameChickStaffProfile?.branch_id){
+    try{await refreshPosCatalogLease(snapshot);}
+    catch(error){console.warn('Offline Dine-in authorization was not refreshed; new offline checks will remain disabled.',error?.message||error);}
+  }
   // Resume a saved outbox as soon as the verified catalog is available.
   if(flameChickStaffSession?.access_token&&flameChickStaffProfile?.branch_id){
     void syncPending().catch(error=>console.warn('Saved POS orders remain safely queued after catalog refresh.',error?.message||error));
@@ -5238,6 +5302,16 @@ async function saveLocalOrder(){
         showToast('The original V3 menu snapshot for this local check is unavailable. Its saved items are preserved; do not replace the menu or reprice the check.');
         return;
       }
+      if(isNewLocalCheck){
+        if(navigator.onLine){
+          try{await refreshPosCatalogLease(pinnedSnapshot);}
+          catch(error){console.warn('Could not obtain offline Dine-in catalog authorization.',error?.message||error);}
+        }
+        if(!isPosCatalogLeaseUsable(posCatalogLease,pinnedSnapshot,activeBranchId)){
+          showToast('Connect to Flame Chick and refresh the menu while signed in before starting a new offline Dine-in check. The server must issue a valid catalog authorization first.');
+          return;
+        }
+      }
       const discount=isNewLocalCheck?0:(Number(order.discount)||0);
       const total=Math.max(0,subtotal-discount);
       let localDraft={
@@ -5248,8 +5322,9 @@ async function saveLocalOrder(){
         subtotal,discount,total,paymentMethod,paymentStatus:'Unpaid',status:'Open',
         notes:$('notes').value.trim(),tableId:table.id,tableNumber:table.name,
         items:cart.map(line=>({...line})),checkoutPending:false,
-        dineInLifecycleVersion:2,dineInBranchId:activeBranchId,syncStatus:'local_only',
-        updatedAt:now
+        dineInLifecycleVersion:2,dineInBranchId:activeBranchId,
+        catalogLeaseToken:isNewLocalCheck?String(posCatalogLease?.catalog_lease_token||''):String(order.catalogLeaseToken||''),
+        syncStatus:'local_only',updatedAt:now
       };
       if(isNewLocalCheck){
         const snapshotKey=await retainDineInCatalogSnapshot(pinnedSnapshot);
