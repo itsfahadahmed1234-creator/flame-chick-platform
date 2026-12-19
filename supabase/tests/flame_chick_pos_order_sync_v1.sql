@@ -93,7 +93,18 @@ BEGIN
     id,restaurant_id,publication_number,draft_revision,schema_version,pricing_engine_version,
     snapshot,snapshot_sha256,published_by,published_at
   ) VALUES(publication,r,1,1,3,'qa-pos-sync-v1',
-    jsonb_build_object('schemaVersion',3,'publicationId',publication),repeat('a',64),cashier,now_at);
+    jsonb_build_object('schemaVersion',3,'publicationId',publication),
+    pg_catalog.encode(
+      extensions.digest(
+        pg_catalog.convert_to(
+          pg_catalog.jsonb_build_object('schemaVersion',3,'publicationId',publication)::text,
+          'UTF8'
+        ),
+        'sha256'
+      ),
+      'hex'
+    ),
+    cashier,now_at);
   INSERT INTO public.catalog_current_publication(restaurant_id,publication_id,updated_by)
   VALUES(r,publication,cashier);
 
