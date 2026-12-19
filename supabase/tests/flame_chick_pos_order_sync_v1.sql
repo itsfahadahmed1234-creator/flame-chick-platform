@@ -19,6 +19,9 @@ BEGIN
   IF pg_catalog.to_regprocedure('public.flame_chick_pos_settle_dinein_payment(jsonb)') IS NULL THEN
     RAISE EXCEPTION 'POS_DINE_IN_PAYMENT_ONLY_RPC_MISSING';
   END IF;
+  IF pg_catalog.to_regprocedure('public.flame_chick_catalog_public_read_version(text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_RPC_MISSING';
+  END IF;
 END;
 $preflight$;
 
@@ -110,6 +113,69 @@ BEGIN
   PERFORM set_config('qa.pos.delivery_area_id',area::text,true);
 END;
 $fixtures$;
+
+DO $historical_catalog_read$
+DECLARE
+  r uuid:=current_setting('qa.pos.restaurant_id')::uuid;
+  cashier uuid:=current_setting('qa.pos.cashier_id')::uuid;
+  current_publication uuid:=current_setting('qa.pos.publication_id')::uuid;
+  historical_publication uuid:=gen_random_uuid();
+  historical_snapshot jsonb;
+  historical_hash text;
+  result jsonb;
+  pointer_before uuid;
+BEGIN
+  -- Insert a second, immutable publication row without moving the current pointer.
+  -- This models a POS order queued on a previous publication after a newer menu
+  -- publication has become available.
+  historical_snapshot:=pg_catalog.jsonb_build_object(
+    'schemaVersion',3,
+    'publicationId',historical_publication
+  );
+  historical_hash:=pg_catalog.encode(
+    extensions.digest(pg_catalog.convert_to(historical_snapshot::text,'UTF8'),'sha256'),
+    'hex'
+  );
+  INSERT INTO public.catalog_publications(
+    id,restaurant_id,publication_number,draft_revision,schema_version,
+    pricing_engine_version,snapshot,snapshot_sha256,published_by,published_at
+  ) VALUES(
+    historical_publication,r,2,2,3,'qa-pos-sync-v1',
+    historical_snapshot,historical_hash,cashier,clock_timestamp()
+  );
+
+  SELECT publication_id INTO pointer_before
+  FROM public.catalog_current_publication
+  WHERE restaurant_id=r;
+
+  result:=public.flame_chick_catalog_public_read_version('flame-chick',historical_publication);
+  IF result->>'published'<>'true'
+     OR result->>'publicationId'<>historical_publication::text
+     OR (result->>'publicationNumber')::bigint<>2
+     OR result->>'schemaVersion'<>'3'
+     OR result->>'snapshotSha256'<>historical_hash
+     OR result->'snapshot'->>'publicationId'<>historical_publication::text
+     OR NULLIF(result->>'databaseNow','') IS NULL THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_FAILED: %',result;
+  END IF;
+
+  result:=public.flame_chick_catalog_public_read_version('flame-chick',gen_random_uuid());
+  IF result->>'published'<>'false' OR result->'snapshot'<>'null'::jsonb THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_UNKNOWN_ID_NOT_HIDDEN: %',result;
+  END IF;
+
+  result:=public.flame_chick_catalog_public_read_version('other-restaurant',historical_publication);
+  IF result->>'published'<>'false' OR result->'snapshot'<>'null'::jsonb THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_CROSS_RESTAURANT_READ: %',result;
+  END IF;
+
+  IF (SELECT publication_id FROM public.catalog_current_publication WHERE restaurant_id=r)
+       IS DISTINCT FROM pointer_before
+     OR pointer_before IS DISTINCT FROM current_publication THEN
+    RAISE EXCEPTION 'POS_HISTORICAL_CATALOG_READ_CHANGED_CURRENT_POINTER';
+  END IF;
+END;
+$historical_catalog_read$;
 
 DO $behavior$
 DECLARE
