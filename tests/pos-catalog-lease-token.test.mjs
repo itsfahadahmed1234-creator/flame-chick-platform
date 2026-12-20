@@ -31,6 +31,10 @@ const expected = {
   publishedAt: input.publishedAt
 };
 
+test('catalog lease lifetime is exactly 24 hours', () => {
+  assert.equal(POS_CATALOG_LEASE_TTL_MS, 24 * 60 * 60 * 1000);
+});
+
 test('issues a lease bound to the exact staff, branch, publication and server time', async () => {
   const issued = await createPosCatalogLeaseToken(input);
   assert.equal(issued.ok, true);
@@ -79,6 +83,19 @@ test('rejects a lease issued for a different staff user, restaurant or branch', 
     assert.equal(checked.ok, false);
     assert.equal(checked.code, 'POS_CATALOG_LEASE_SCOPE_MISMATCH');
   }
+});
+
+test('accepts a lease through the last second of its 24-hour authorization window', async () => {
+  const issued = await createPosCatalogLeaseToken(input);
+  const beforeExpiry = new Date(Date.parse(issued.expiresAt) - 1).toISOString();
+  const checked = await verifyPosCatalogLeaseToken({
+    token: issued.token,
+    secret,
+    databaseNow: beforeExpiry,
+    expected
+  });
+  assert.equal(checked.ok, true);
+  assert.equal(Date.parse(issued.expiresAt) - Date.parse(issued.issuedAt), 24 * 60 * 60 * 1000);
 });
 
 test('rejects the lease at its exact server-side expiry instant', async () => {
