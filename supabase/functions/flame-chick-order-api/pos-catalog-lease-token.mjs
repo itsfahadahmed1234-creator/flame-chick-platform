@@ -96,8 +96,8 @@ export async function createPosCatalogLeaseToken({
 }
 
 /**
- * Verifies signature, bounded lifetime, database time, publication window and
- * exact staff/restaurant/branch/catalog identity before returning trusted claims.
+ * Verifies signature, token lifetime metadata, database time, publication window
+ * and exact staff/restaurant/branch/catalog identity before returning trusted claims.
  * @param {{token: string, secret: string, databaseNow: string, expected: {
  *   userId: string, restaurantId: string, branchId: string, publicationId: string,
  *   publicationNumber: number, versionId: string, snapshotSha256: string, publishedAt: string
