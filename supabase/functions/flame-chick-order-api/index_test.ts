@@ -326,6 +326,27 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
        typeof issuedLease.body.catalog_lease_token!=="string"){
       throw new Error("The staff Order API did not issue the exact catalog lease: "+JSON.stringify(issuedLease));
     }
+    if(Date.parse(issuedLease.body.expires_at)-Date.parse(issuedLease.body.issued_at)!==24*60*60*1000){
+      throw new Error("The Order API did not issue a full 24-hour offline Dine-in authorization.");
+    }
+
+    // The cashier completed the local check against publication 2. Before it
+    // reconnects, Admin publishes a new price in publication 3. The original
+    // publication remains the source of truth for that completed check.
+    const completedAtPrice=Number(standaloneVariant.price);
+    const updatedMenuPrice=completedAtPrice+125;
+    const changedCurrentSnapshot=JSON.parse(JSON.stringify(snapshot));
+    const changedCurrentVariant=changedCurrentSnapshot.productVariants.find((row:any)=>row.variantId===variantId);
+    if(!changedCurrentVariant)throw new Error("The synthetic updated menu lost the target product variant.");
+    changedCurrentVariant.price=updatedMenuPrice;
+    currentCatalog={
+      snapshot:changedCurrentSnapshot,
+      publicationId:"cc000000-0000-4000-8000-000000000099",
+      publicationNumber:3,
+      snapshotSha256:"d".repeat(64),
+      publishedAt:"2026-11-24T00:00:00.000Z",
+      versionId:"sha256:"+"d".repeat(64)
+    };
     databaseNow=initialNow;
     const body = {
       action:"sync_pos_order",
