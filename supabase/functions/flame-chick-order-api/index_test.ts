@@ -347,7 +347,9 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       publishedAt:"2026-11-24T00:00:00.000Z",
       versionId:"sha256:"+"d".repeat(64)
     };
-    databaseNow=initialNow;
+    // The local check remains queued beyond the full 24-hour lease window.
+    // Sync must still be automatic and price from the exact original publication.
+    databaseNow=new Date(Date.parse(issuedLease.body.expires_at)+60*60*1000).toISOString();
     const body = {
       action:"sync_pos_order",
       local_order_id:localOrderId,
@@ -410,14 +412,6 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("A tampered offline catalog lease was accepted.");
     }
 
-    const rpcCountBeforeExpiredLease=posSyncPayloads.length;
-    databaseNow=issuedLease.body.expires_at;
-    const expiredLease=await invokePos(body);
-    if(expiredLease.status!==409||expiredLease.body.error?.code!=="POS_CATALOG_LEASE_EXPIRED"||
-       posSyncPayloads.length!==rpcCountBeforeExpiredLease){
-      throw new Error("An expired offline catalog lease was accepted.");
-    }
-    databaseNow=initialNow;
 
     const countBeforeExactRetry=posSyncPayloads.length;
     const exactRetry = await invokePos(body);
@@ -481,7 +475,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("An invalid POS publication ID reached the historical catalog reader or order RPC.");
     }
 
-    console.log("Authenticated POS Dine-in sync: exact historical catalog lookup, trusted branch, server V3 price, signed catalog lease, historical publication continuity, tamper/expiry rejection, browser-clock independence and legacy compatibility passed.");
+    console.log("Authenticated POS Dine-in sync: exact historical catalog lookup, trusted branch, original server V3 price after menu updates and 24-hour expiry, signed proof/tamper rejection, browser-clock independence and legacy compatibility passed.");
   } finally {
     globalThis.fetch=originalFetch;
   }
