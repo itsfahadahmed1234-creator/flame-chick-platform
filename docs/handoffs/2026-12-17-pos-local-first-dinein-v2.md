@@ -23,6 +23,14 @@ The table is locally OPEN while this browser profile has one or more active loca
 6. **Sync:** after closure, send one `sync_pos_order` create request with the final items, table ID/label snapshot, and exact full-payment request. Production stores the completed order/payment and acknowledges the immutable identities. A lost response replays the same frozen request; do not collect or create a second order.
 7. **Optional final customer receipt:** after local closure is durably committed, show a receipt preview with **Print Receipt** and **Skip**. Printing is optional. Skip only closes the popup; it must not undo closure, remove the outbox item, or cancel synchronization. Printer failure never reopens the order or table.
 
+## Catalog price changes and delayed synchronization
+
+- Each V2 local check is pinned to the exact immutable V3 publication and snapshot that priced it. That snapshot covers product/variant prices and the modifier, add-on and deal data used by the pricing engine.
+- Publishing a new burger, drink, modifier or other menu price changes the catalog for **new checks only**. An already-open or completed local check keeps its pinned snapshot; additions to that same check also use the original snapshot.
+- On synchronization, the Order API resolves the exact historical publication ID saved on the order and calculates from that snapshot. It must never substitute the current catalog or silently reprice the order.
+- The signed catalog authorization is issued with a 24-hour window, but that expiry is **not a synchronization deadline**. Once a local check has its signed proof, the proof remains valid for eventual sync after expiry, subject to HMAC, staff, restaurant, branch, publication, checksum and issue-before-supersession verification.
+- A menu price change or elapsed 24-hour window must not send a saved order to Manager Review, require staff to refresh/rebuild/reprice it, or interrupt automatic retry. New checks still require a currently authorized catalog.
+
 ## Table board behavior
 
 - The board reads local IndexedDB orders for local availability; Production does not reserve or release tables.
@@ -74,5 +82,6 @@ Current System settings keep Kitchen KOT disabled. Use the existing Counter Rece
 - Closing one order records the full local payment once, releases only that order, creates one frozen final create+payment command, and displays Print Receipt / Skip.
 - Skip closes the optional receipt without affecting payment/order state or the sync queue.
 - Exact retry after a lost response or catalog refresh produces one Production order and one payment ledger entry with matching table metadata.
+- If the menu price changes after a local check was opened/completed, that check and its later additions retain the pinned prices. Synchronization after more than 24 hours still succeeds from the exact historical publication without staff repricing or manual review.
 - Old server-linked Dine-in records and their pending outbox operations remain recoverable without reinterpretation.
 - Takeaway and Delivery regression tests remain unchanged and pass.
