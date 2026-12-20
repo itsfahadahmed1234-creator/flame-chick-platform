@@ -370,9 +370,10 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     const first = await invokePos(body);
     if (first.status!==201 || first.body.ok!==true ||
         first.body.order_id!=="99000000-0000-4000-8000-000000000099" ||
-        first.body.presentation.subtotal!==Number(standaloneVariant.price) ||
-        first.body.total!==Number(standaloneVariant.price)) {
-      throw new Error("Authenticated V3 POS sync failed or trusted browser totals: "+JSON.stringify(first));
+        first.body.presentation.subtotal!==completedAtPrice ||
+        first.body.total!==completedAtPrice ||
+        first.body.total===updatedMenuPrice) {
+      throw new Error("The completed Dine-in order did not retain the price from its original publication after the current catalog price changed: "+JSON.stringify(first));
     }
     if(requestedCatalogPublications[0]!==publicationId){
       throw new Error("The Order API did not resolve the exact publication ID pinned by the POS request.");
@@ -443,7 +444,11 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       catalog_lease_token: _legacyCatalogLease,
       ...legacyDineInBody
     }=body;
-    const legacyDineIn=await invokePos(legacyDineInBody);
+    const legacyDineIn=await invokePos({
+      ...legacyDineInBody,
+      publication_id:currentCatalog.publicationId,
+      version_id:currentCatalog.versionId
+    });
     if(legacyDineIn.status!==201||legacyDineIn.body.ok!==true||
        requestedCatalogPublications.length!==historicalLookupsBeforeLegacy||
        posSyncPayloads.length!==rpcCountBeforeLegacy+1){
