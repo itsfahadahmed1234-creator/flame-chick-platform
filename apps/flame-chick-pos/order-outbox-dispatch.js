@@ -713,6 +713,7 @@
     const acknowledgeLocalPayment = config.acknowledgeLocalPayment;
     const applyServerState = config.applyServerState;
     const snapshot = config.snapshot;
+    const resolveSnapshot = typeof config.resolveSnapshot === 'function' ? config.resolveSnapshot : null;
     const branchId = config.branchId;
     const buildOptions = config.buildOptions;
     const now = typeof config.now === 'function' ? config.now : () => new Date();
