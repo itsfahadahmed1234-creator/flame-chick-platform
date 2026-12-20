@@ -1045,6 +1045,7 @@ async function buildStaffPosSyncPayload(
       secret:SERVICE_KEY,
       databaseNow:String(snapshot.databaseNow||""),
       supersededAt:catalog.supersededAt,
+      allowExpiredForSync:true,
       expected:{
         userId:actorId,
         restaurantId:context.restaurant_id,
@@ -1057,12 +1058,9 @@ async function buildStaffPosSyncPayload(
       }
     });
     if(!lease.ok){
-      const expired=lease.code==="POS_CATALOG_LEASE_EXPIRED";
       return websiteError(
         lease.code||"POS_CATALOG_LEASE_INVALID",
-        expired
-          ?"The saved offline Dine-in catalog authorization has expired. Keep this check queued for an online refresh or Manager review."
-          :"The saved offline Dine-in catalog authorization could not be verified for this staff account, branch or menu publication.",
+        "The saved offline Dine-in catalog proof could not be verified for this staff account, branch or original menu publication. The order was not repriced.",
         409
       );
     }
