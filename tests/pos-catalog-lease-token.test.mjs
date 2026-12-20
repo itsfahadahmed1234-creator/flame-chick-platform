@@ -123,6 +123,19 @@ test('accepts an expired signed lease for a saved-order sync when explicitly all
   assert.equal(checked.claims.issued_at, input.databaseNow);
 });
 
+test('accepts an expired signed lease for a saved-order sync when explicitly allowed', async () => {
+  const issued = await createPosCatalogLeaseToken(input);
+  const checked = await verifyPosCatalogLeaseToken({
+    token: issued.token,
+    secret,
+    databaseNow: new Date(Date.parse(issued.expiresAt) + 60 * 60 * 1000).toISOString(),
+    expected,
+    allowExpiredForSync: true
+  });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.claims.issued_at, input.databaseNow);
+});
+
 test('rejects tokens created after a publication was superseded', async () => {
   const issued = await createPosCatalogLeaseToken(input);
   const checked = await verifyPosCatalogLeaseToken({
