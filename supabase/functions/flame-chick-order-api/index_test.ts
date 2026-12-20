@@ -384,6 +384,11 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
        posSyncPayloads[0]?.dine_in_lifecycle_version!==undefined){
       throw new Error("Client-only timestamps or signed authorization metadata leaked into the database RPC payload.");
     }
+    if(Number(posSyncPayloads[0]?.subtotal)!==completedAtPrice||
+       Number(posSyncPayloads[0]?.total)!==completedAtPrice||
+       posSyncPayloads[0]?.catalog_publication_id!==publicationId){
+      throw new Error("The database RPC payload did not preserve the completed order's original publication and price.");
+    }
 
     const rpcCountBeforeForgedClock=posSyncPayloads.length;
     const forgedBrowserClock=await invokePos({
