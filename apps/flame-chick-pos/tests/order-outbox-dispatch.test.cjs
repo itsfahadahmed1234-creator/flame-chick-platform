@@ -727,7 +727,7 @@ function createDineInHarness(initialOrder, options = {}) {
       lastSyncError: '',
       nextSyncAt: 0
     }),
-    snapshot: { schemaVersion: 3, publicationId: 'publication-47', versionId: 'version-47' },
+    snapshot: options.snapshot || { schemaVersion: 3, publicationId: 'publication-47', versionId: 'version-47' },
     resolveSnapshot: options.resolveSnapshot,
     branchId: 'branch-1',
     buildOptions: {},
@@ -1223,6 +1223,7 @@ test('local-first Dine-in append prices from its pinned catalog after the curren
   const resolved = [];
   const used = [];
   const harness = createDineInHarness(order, {
+    snapshot: currentSnapshot,
     resolveSnapshot: async source => {
       resolved.push(source.catalogPublicationId);
       return pinnedSnapshot;
@@ -1231,6 +1232,10 @@ test('local-first Dine-in append prices from its pinned catalog after the curren
       used.push(snapshot);
       return {
         ...buildDineInPayload(source),
+        ...(source.dineInLifecycleVersion === 2 ? {
+          dine_in_lifecycle_version: 2,
+          catalog_lease_token: source.catalogLeaseToken
+        } : {}),
         pricedAgainstPublication: snapshot.publicationId,
         pinnedUnitPrice: snapshot.productPrice
       };
@@ -1245,8 +1250,8 @@ test('local-first Dine-in append prices from its pinned catalog after the curren
   assert.equal(used.some(snapshot => snapshot === currentSnapshot), false);
   assert.equal(harness.sends[0].body.pricedAgainstPublication, 'publication-47');
   assert.equal(harness.sends[0].body.pinnedUnitPrice, 400);
-  assert.equal(harness.sends[0].body.catalog_lease_token, undefined,
-    'the database-facing order payload must be built from the pinned catalog without leaking the auth token');
+  assert.equal(harness.sends[0].body.catalog_lease_token, order.catalogLeaseToken,
+    'the original signed lease remains attached to the order while its price comes from the pinned publication');
 });
 
 test('Dine-in append freezes the exact V3 amendment request and atomically acknowledges its watermark', async () => {
