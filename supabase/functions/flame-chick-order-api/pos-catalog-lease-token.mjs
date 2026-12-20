@@ -101,10 +101,12 @@ export async function createPosCatalogLeaseToken({
  * @param {{token: string, secret: string, databaseNow: string, expected: {
  *   userId: string, restaurantId: string, branchId: string, publicationId: string,
  *   publicationNumber: number, versionId: string, snapshotSha256: string, publishedAt: string
- * }, supersededAt?: string | null}} options
+ * }, supersededAt?: string | null, allowExpiredForSync?: boolean}} options
  */
 export async function verifyPosCatalogLeaseToken({
-  token, secret, databaseNow, expected, supersededAt = /** @type {string | null} */ (null)
+  token, secret, databaseNow, expected,
+  supersededAt = /** @type {string | null} */ (null),
+  allowExpiredForSync = false
 } = {}) {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096 || token.split(".").length !== 2) {
     return { ok: false, code: "POS_CATALOG_LEASE_INVALID" };
@@ -150,7 +152,13 @@ export async function verifyPosCatalogLeaseToken({
       return { ok: false, code: "POS_CATALOG_LEASE_PUBLICATION_WINDOW_INVALID" };
     }
   }
-  if (nowMs >= expiresAtMs) return { ok: false, code: "POS_CATALOG_LEASE_EXPIRED" };
+  // The 24-hour window limits a fresh offline catalog authorization. Once an
+  // order has been saved locally, its signed publication proof must remain
+  // usable for eventual synchronization; expiry must never force staff to
+  // reprice, recreate, or manually review an otherwise valid saved order.
+  if (!allowExpiredForSync && nowMs >= expiresAtMs) {
+    return { ok: false, code: "POS_CATALOG_LEASE_EXPIRED" };
+  }
 
   const same = expected && claims.sub === expected.userId &&
     claims.restaurant_id === expected.restaurantId &&
