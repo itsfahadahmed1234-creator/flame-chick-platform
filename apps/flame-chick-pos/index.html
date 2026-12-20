@@ -6110,8 +6110,16 @@ async function syncPendingUnifiedPosOrderPass(){
           const remoteRevision=Number(recovered.serverLocalRevision||0);
           const remoteStatus=String(raw.status||recovered.status||'').toLowerCase();
           const remotePayment=String(raw.payment_status||recovered.paymentStatus||'unpaid').toLowerCase();
+          const baselineCatalogSnapshot=baseline?.dineInLifecycleVersion===2
+            ?await resolveDineInCatalogSnapshot(baseline)
+            :catalogSnapshot;
+          if(!baselineCatalogSnapshot){
+            const error=new Error('The original Dine-in catalog publication is unavailable for recovery. Its saved items and payment remain queued for Manager review.');
+            error.code='POS_DINE_IN_CATALOG_SNAPSHOT_MISSING';error.status=409;
+            throw error;
+          }
           const baselinePayload=window.FlameChickPosSyncV3.buildSyncPayload(
-            baseline,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
+            baseline,baselineCatalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
           );
           const remoteIdentityMatches=
             String(raw.local_order_id||recovered.serverLocalOrderId||'')===String(order.syncOrderId)&&
@@ -6284,11 +6292,19 @@ async function syncPendingUnifiedPosOrderPass(){
             localRevision:Number(operation.localRevision)
           };
           if(includePayment)payloadOrder.pendingPayment=order.pendingPayment;
+          const appendCatalogSnapshot=order.dineInLifecycleVersion===2
+            ?await resolveDineInCatalogSnapshot(order)
+            :catalogSnapshot;
+          if(!appendCatalogSnapshot){
+            const error=new Error('The original catalog publication for this Dine-in append is unavailable. The immutable revision and payment remain queued for Manager review.');
+            error.code='POS_DINE_IN_CATALOG_SNAPSHOT_MISSING';error.status=409;
+            throw error;
+          }
           const payload=window.FlameChickPosSyncV3.buildSyncPayload(
-            payloadOrder,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
+            payloadOrder,appendCatalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
           );
           const fullOrderPayload=window.FlameChickPosSyncV3.buildSyncPayload(
-            fullSnapshot,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
+            fullSnapshot,appendCatalogSnapshot,flameChickStaffProfile.branch_id,buildOptions
           );
           payload.amendment_mode='append';
           payload.base_server_revision=Number(operation.baseServerRevision);
@@ -6424,7 +6440,15 @@ async function syncPendingUnifiedPosOrderPass(){
         latestBefore.lastSyncAttemptAt=new Date().toISOString();latestBefore.lastSyncError='';latestBefore.nextSyncAt=0;
         await persistPosOrderAndQueue(latestBefore,true);
       }
-      const payload=window.FlameChickPosSyncV3.buildSyncPayload(orderToSend,catalogSnapshot,flameChickStaffProfile.branch_id,buildOptions);
+      const syncCatalogSnapshot=orderToSend?.dineInLifecycleVersion===2
+        ?await resolveDineInCatalogSnapshot(orderToSend)
+        :catalogSnapshot;
+      if(!syncCatalogSnapshot){
+        const error=new Error('The original V3 catalog publication for this saved Dine-in order is unavailable. Its completed check and payment remain queued for Manager review.');
+        error.code='POS_DINE_IN_CATALOG_SNAPSHOT_MISSING';error.status=409;
+        throw error;
+      }
+      const payload=window.FlameChickPosSyncV3.buildSyncPayload(orderToSend,syncCatalogSnapshot,flameChickStaffProfile.branch_id,buildOptions);
       if($('syncText'))$('syncText').textContent='Syncing '+(index+1)+' / '+candidates.length+' · '+String(order.fulfillmentType||'POS');
       const response=await flameChickOrderRequest('POST',null,payload);
       if(!window.FlameChickPosSyncV3.acknowledgementMatches(payload,response)){
