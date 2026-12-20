@@ -234,6 +234,14 @@ Deno.test("actual Website Order API issues, validates and replays signed quotes"
 Deno.test("authenticated POS sync prices from its exact historical V3 publication and fingerprints changed revisions", async () => {
   const posSyncPayloads: Record<string, any>[] = [];
   const requestedCatalogPublications: string[] = [];
+  let currentCatalog = {
+    snapshot,
+    publicationId,
+    publicationNumber,
+    snapshotSha256,
+    publishedAt,
+    versionId: "sha256:" + snapshotSha256
+  };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl);
@@ -249,16 +257,20 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       }),{status:200});
     }
     if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version"))) {
-      if(pathName.endsWith("/rpc/flame_chick_catalog_public_read_version")){
+      const historical=pathName.endsWith("/rpc/flame_chick_catalog_public_read_version");
+      if(historical){
         const lookup=JSON.parse(String(init?.body||"{}"));
         requestedCatalogPublications.push(String(lookup.p_publication_id||""));
       }
+      const source=historical
+        ?{snapshot,publicationId,publicationNumber,snapshotSha256,publishedAt}
+        :currentCatalog;
       return new Response(JSON.stringify({
-        published:true,snapshot,publicationId,publicationNumber,schemaVersion:3,
-        snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
-        publishedAt,
-        supersededAt:pathName.endsWith("/rpc/flame_chick_catalog_public_read_version")
-          ?"2026-11-24T00:00:00.000Z":null,
+        published:true,snapshot:source.snapshot,publicationId:source.publicationId,
+        publicationNumber:source.publicationNumber,schemaVersion:3,
+        snapshotSha256:source.snapshotSha256,draftRevision:92,pricingEngineVersion:"flame-chick-pricing-v1",
+        publishedAt:source.publishedAt,
+        supersededAt:historical?currentCatalog.publishedAt:null,
         databaseNow
       }),{status:200});
     }
