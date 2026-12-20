@@ -662,7 +662,9 @@ function createDineInHarness(initialOrder, options = {}) {
   const dispatcher = Dispatch.createDineInAppendDispatcher({
     outbox: Outbox,
     store,
-    buildSyncPayload: buildDineInPayload,
+    buildSyncPayload: (...args) => options.buildSyncPayload
+      ? options.buildSyncPayload(...args)
+      : buildDineInPayload(...args),
     syncPayloadContentSignature: SyncV3.syncPayloadContentSignature,
     sendRequest: async request => {
       sends.push(cloneForTest(request));
@@ -726,6 +728,7 @@ function createDineInHarness(initialOrder, options = {}) {
       nextSyncAt: 0
     }),
     snapshot: { schemaVersion: 3, publicationId: 'publication-47', versionId: 'version-47' },
+    resolveSnapshot: options.resolveSnapshot,
     branchId: 'branch-1',
     buildOptions: {},
     now: () => new Date('2026-12-15T09:05:00.000Z')
@@ -1198,6 +1201,52 @@ test('initial Dine-in create can carry the exact local full-payment request when
   assert.equal(harness.order.localDineInPaymentSyncState, 'confirmed');
   assert.equal(harness.order.pendingPayment, undefined);
   assert.equal(harness.order.syncStatus, 'synced');
+});
+
+test('local-first Dine-in append prices from its pinned catalog after the current menu changes', async () => {
+  const order = dineInOrder();
+  order.dineInLifecycleVersion = 2;
+  order.dineInBranchId = 'branch-1';
+  order.catalogLeaseToken = 'signed-lease-for-publication-47';
+  order.pendingDineInAppends[0].fullOrderSnapshot.dineInLifecycleVersion = 2;
+  order.pendingDineInAppends[0].fullOrderSnapshot.dineInBranchId = 'branch-1';
+  order.pendingDineInAppends[0].fullOrderSnapshot.catalogLeaseToken = order.catalogLeaseToken;
+
+  const currentSnapshot = {
+    schemaVersion: 3, publicationId: 'publication-48', publicationNumber: 48,
+    versionId: 'version-48', productPrice: 999
+  };
+  const pinnedSnapshot = {
+    schemaVersion: 3, publicationId: 'publication-47', publicationNumber: 47,
+    versionId: 'version-47', productPrice: 400
+  };
+  const resolved = [];
+  const used = [];
+  const harness = createDineInHarness(order, {
+    resolveSnapshot: async source => {
+      resolved.push(source.catalogPublicationId);
+      return pinnedSnapshot;
+    },
+    buildSyncPayload: (source, snapshot) => {
+      used.push(snapshot);
+      return {
+        ...buildDineInPayload(source),
+        pricedAgainstPublication: snapshot.publicationId,
+        pinnedUnitPrice: snapshot.productPrice
+      };
+    }
+  });
+  const result = await harness.dispatcher.dispatch(DINEIN_LOCAL_ID);
+  assert.equal(result.handled, true);
+  assert.equal(resolved.length, 1);
+  assert.equal(resolved[0], 'publication-47');
+  assert.ok(used.length >= 2);
+  assert.ok(used.every(snapshot => snapshot === pinnedSnapshot));
+  assert.equal(used.some(snapshot => snapshot === currentSnapshot), false);
+  assert.equal(harness.sends[0].body.pricedAgainstPublication, 'publication-47');
+  assert.equal(harness.sends[0].body.pinnedUnitPrice, 400);
+  assert.equal(harness.sends[0].body.catalog_lease_token, undefined,
+    'the database-facing order payload must be built from the pinned catalog without leaking the auth token');
 });
 
 test('Dine-in append freezes the exact V3 amendment request and atomically acknowledges its watermark', async () => {
