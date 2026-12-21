@@ -110,6 +110,20 @@ test('rejects the lease at its exact server-side expiry instant', async () => {
   assert.equal(checked.code, 'POS_CATALOG_LEASE_EXPIRED');
 });
 
+test('allows another authenticated staff member to use the same-branch lease while preserving its original issuer', async () => {
+  const issued = await createPosCatalogLeaseToken(input);
+  const { userId: _issuerUserId, ...sameBranchScope } = expected;
+  const checked = await verifyPosCatalogLeaseToken({
+    token: issued.token,
+    secret,
+    databaseNow: '2026-12-19T10:00:00.000Z',
+    expected: sameBranchScope,
+    allowExpiredForSync: true
+  });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.claims.sub, input.userId);
+});
+
 test('accepts an expired signed lease for a saved-order sync when explicitly allowed', async () => {
   const issued = await createPosCatalogLeaseToken(input);
   const checked = await verifyPosCatalogLeaseToken({

@@ -234,6 +234,10 @@ Deno.test("actual Website Order API issues, validates and replays signed quotes"
 Deno.test("authenticated POS sync prices from its exact historical V3 publication and fingerprints changed revisions", async () => {
   const posSyncPayloads: Record<string, any>[] = [];
   const requestedCatalogPublications: string[] = [];
+  const leaseIssuerUserId = "aa000000-0000-4000-8000-000000000001";
+  const sameBranchCashierUserId = "aa000000-0000-4000-8000-000000000002";
+  let authenticatedUserId = leaseIssuerUserId;
+  let authenticatedStaffBranchId = branchId;
   let currentCatalog = {
     snapshot,
     publicationId,
@@ -247,13 +251,13 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     const url = new URL(rawUrl);
     const pathName = url.pathname;
     if (pathName.endsWith("/auth/v1/user")) {
-      return new Response(JSON.stringify({id:"aa000000-0000-4000-8000-000000000001"}),{status:200});
+      return new Response(JSON.stringify({id:authenticatedUserId}),{status:200});
     }
     if (pathName.endsWith("/rpc/flame_chick_get_staff_context")) {
       return new Response(JSON.stringify({
         restaurant_id:restaurantId,
-        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
-        branches:[{id:branchId,branch_code:"main",is_active:true}]
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:authenticatedStaffBranchId,is_active:true}],
+        branches:[{id:authenticatedStaffBranchId,branch_code:"main",is_active:true}]
       }),{status:200});
     }
     if ((pathName.endsWith("/rpc/flame_chick_catalog_public_read") || pathName.endsWith("/rpc/flame_chick_catalog_public_read_version"))) {
@@ -283,7 +287,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     if (pathName.endsWith("/rpc/flame_chick_sync_pos_order")) {
       const payload = JSON.parse(String(init?.body || "{}")).p_payload;
       posSyncPayloads.push(payload);
-      if (payload.source!=="pos" || payload.actor_user_id!=="aa000000-0000-4000-8000-000000000001" ||
+      if (payload.source!=="pos" || payload.actor_user_id!==authenticatedUserId ||
           payload.branch_id!==branchId || payload.fulfillment_type!=="dine_in" ||
           payload.payment_method_summary!==null || payload.total!==payload.subtotal ||
           !/^[0-9a-f]{64}$/.test(String(payload.request_hash))) {
@@ -322,13 +326,17 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     if(issuedLease.status!==201||issuedLease.body.ok!==true||
        issuedLease.body.publication_id!==publicationId||
        issuedLease.body.branch_id!==branchId||
-       issuedLease.body.staff_user_id!=="aa000000-0000-4000-8000-000000000001"||
+       issuedLease.body.staff_user_id!==leaseIssuerUserId||
        typeof issuedLease.body.catalog_lease_token!=="string"){
       throw new Error("The staff Order API did not issue the exact catalog lease: "+JSON.stringify(issuedLease));
     }
     if(Date.parse(issuedLease.body.expires_at)-Date.parse(issuedLease.body.issued_at)!==24*60*60*1000){
       throw new Error("The Order API did not issue a full 24-hour offline Dine-in authorization.");
     }
+
+    // The original cashier can finish their shift. A second active cashier
+    // on the same branch must be able to reconnect and sync the saved check.
+    authenticatedUserId=sameBranchCashierUserId;
 
     // The cashier completed the local check against publication 2. Before it
     // reconnects, Admin publishes a new price in publication 3. The original
@@ -402,6 +410,16 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
        posSyncPayloads.at(-1)?.pos_created_at!==null){
       throw new Error("Browser timestamps affected V2 pricing or reached the Production RPC.");
     }
+
+    const rpcCountBeforeWrongBranch=posSyncPayloads.length;
+    authenticatedStaffBranchId="aa000000-0000-4000-8000-000000000099";
+    const wrongBranch=await invokePos(body);
+    if(wrongBranch.status!==409||
+       wrongBranch.body.error?.code!=="POS_CATALOG_LEASE_SCOPE_MISMATCH"||
+       posSyncPayloads.length!==rpcCountBeforeWrongBranch){
+      throw new Error("A cashier from another branch was able to synchronize this saved Dine-in order.");
+    }
+    authenticatedStaffBranchId=branchId;
 
     const rpcCountBeforeTamperedLease=posSyncPayloads.length;
     const leaseParts=String(body.catalog_lease_token).split(".");

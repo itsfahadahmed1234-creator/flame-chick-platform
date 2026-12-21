@@ -1047,7 +1047,10 @@ async function buildStaffPosSyncPayload(
       supersededAt:catalog.supersededAt,
       allowExpiredForSync:true,
       expected:{
-        userId:actorId,
+        // The signed subject is the original authorization issuer. The
+        // current request has already been authenticated and resolved to an
+        // active authorized staff role for this exact branch; a different
+        // cashier on the same branch may safely resume this saved order.
         restaurantId:context.restaurant_id,
         branchId:context.branch_id,
         publicationId:String(snapshot.publicationId),
@@ -1060,7 +1063,7 @@ async function buildStaffPosSyncPayload(
     if(!lease.ok){
       return websiteError(
         lease.code||"POS_CATALOG_LEASE_INVALID",
-        "The saved offline Dine-in catalog proof could not be verified for this staff account, branch or original menu publication. The order was not repriced.",
+        "The saved offline Dine-in catalog proof could not be verified for this restaurant, branch or original menu publication. The order was not repriced.",
         409
       );
     }

@@ -99,7 +99,7 @@ export async function createPosCatalogLeaseToken({
  * Verifies signature, token lifetime metadata, database time, publication window
  * and exact staff/restaurant/branch/catalog identity before returning trusted claims.
  * @param {{token: string, secret: string, databaseNow: string, expected: {
- *   userId: string, restaurantId: string, branchId: string, publicationId: string,
+ *   userId?: string, restaurantId: string, branchId: string, publicationId: string,
  *   publicationNumber: number, versionId: string, snapshotSha256: string, publishedAt: string
  * }, supersededAt?: string | null, allowExpiredForSync?: boolean}} options
  */
@@ -160,7 +160,12 @@ export async function verifyPosCatalogLeaseToken({
     return { ok: false, code: "POS_CATALOG_LEASE_EXPIRED" };
   }
 
-  const same = expected && claims.sub === expected.userId &&
+  // When userId is supplied, bind the lease to that exact staff member.
+  // POS synchronization intentionally omits it: the signed subject records
+  // who originally authorized the cached catalog, while the Order API has
+  // independently authenticated the current cashier and scoped them to the
+  // same restaurant and branch. This permits a same-branch staff handoff.
+  const same = expected && (expected.userId === undefined || claims.sub === expected.userId) &&
     claims.restaurant_id === expected.restaurantId &&
     claims.branch_id === expected.branchId &&
     claims.publication_id === expected.publicationId &&

@@ -28,7 +28,8 @@ The table is locally OPEN while this browser profile has one or more active loca
 - Each V2 local check is pinned to the exact immutable V3 publication and snapshot that priced it. That snapshot covers product/variant prices and the modifier, add-on and deal data used by the pricing engine.
 - Publishing a new burger, drink, modifier or other menu price changes the catalog for **new checks only**. An already-open or completed local check keeps its pinned snapshot; additions to that same check also use the original snapshot.
 - On synchronization, the Order API resolves the exact historical publication ID saved on the order and calculates from that snapshot. It must never substitute the current catalog or silently reprice the order.
-- The signed catalog authorization is issued with a 24-hour window, but that expiry is **not a synchronization deadline**. Once a local check has its signed proof, the proof remains valid for eventual sync after expiry, subject to HMAC, staff, restaurant, branch, publication, checksum and issue-before-supersession verification.
+- The signed catalog authorization is issued with a 24-hour window, but that expiry is **not a synchronization deadline**. Once a local check has its signed proof, the proof remains valid for eventual sync after expiry, subject to HMAC, restaurant, branch, publication, checksum and issue-before-supersession verification.
+- The signed subject identifies the original cashier who authorized the cached catalog; it is provenance, not an exclusive ownership lock. Any currently authenticated Cashier, Manager, Admin or Owner authorized for the same restaurant and exact branch can resume synchronization. Cross-branch staff and roles without POS sync permission remain rejected.
 - A menu price change or elapsed 24-hour window must not send a saved order to Manager Review, require staff to refresh/rebuild/reprice it, or interrupt automatic retry. New checks still require a currently authorized catalog.
 
 ## Table board behavior
@@ -83,5 +84,6 @@ Current System settings keep Kitchen KOT disabled. Use the existing Counter Rece
 - Skip closes the optional receipt without affecting payment/order state or the sync queue.
 - Exact retry after a lost response or catalog refresh produces one Production order and one payment ledger entry with matching table metadata.
 - If the menu price changes after a local check was opened/completed, that check and its later additions retain the pinned prices. Synchronization after more than 24 hours still succeeds from the exact historical publication without staff repricing or manual review.
+- A different currently authorized POS staff member on the same branch can synchronize the saved check when the original cashier is no longer signed in; a different branch cannot.
 - Old server-linked Dine-in records and their pending outbox operations remain recoverable without reinterpretation.
 - Takeaway and Delivery regression tests remain unchanged and pass.
