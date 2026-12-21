@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')
 function schedulerSource() {
   const start = source.indexOf('let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=false;');
   assert.notEqual(start, -1, 'scoped POS Realtime scheduler state must exist');
-  const end = source.indexOf('function startFlameChickRealtimeFallback()', start);
+  const end = source.indexOf('async function loadDeliveryDispatch(){', start);
   assert.notEqual(end, -1, 'scoped POS Realtime scheduler must have an end marker');
   return source.slice(start, end);
 }
@@ -19,12 +19,15 @@ function schedulerSource() {
 function makeScheduler() {
   const timers = new Map();
   let nextTimerId = 1;
-  const calls = { orders: 0, delivery: 0 };
+  const calls = { orders: 0, delivery: 0, refreshDispatch: [] };
   const sandbox = {
     navigator: { onLine: true },
     flameChickStaffSession: { access_token: 'mock-session' },
     flameChickRealtimeRefreshRunning: false,
+    flameChickRealtimeRefreshQueued: false,
     flameChickRealtimeRefreshDebounce: null,
+    flameChickRealtimePendingOrders: false,
+    flameChickRealtimePendingDelivery: false,
     clearTimeout(id) { timers.delete(id); },
     setTimeout(callback) {
       const id = nextTimerId++;
@@ -33,10 +36,10 @@ function makeScheduler() {
     },
     console: { warn() {} },
     async loadDeliveryDispatch() { calls.delivery += 1; },
-    async loadInitialOnlineInbox() {
+    async loadInitialOnlineInbox(options={}) {
       calls.orders += 1;
-      // The production inbox loader already performs one dispatch refresh.
-      await sandbox.loadDeliveryDispatch();
+      calls.refreshDispatch.push(options.refreshDispatch!==false);
+      if(options.refreshDispatch!==false)await sandbox.loadDeliveryDispatch();
     }
   };
   vm.createContext(sandbox);
@@ -57,12 +60,12 @@ test('POS order and delivery Realtime events request only their required refresh
   const order = makeScheduler();
   order.schedule('orders');
   await order.flush();
-  assert.deepEqual(order.calls, { orders: 1, delivery: 1 });
+  assert.deepEqual(order.calls, { orders: 1, delivery: 0, refreshDispatch: [false] });
 
   const delivery = makeScheduler();
   delivery.schedule('delivery');
   await delivery.flush();
-  assert.deepEqual(delivery.calls, { orders: 0, delivery: 1 });
+  assert.deepEqual(delivery.calls, { orders: 0, delivery: 1, refreshDispatch: [] });
 });
 
 test('POS coalesces order and delivery events into one inbox/dispatch refresh', async () => {
@@ -70,21 +73,52 @@ test('POS coalesces order and delivery events into one inbox/dispatch refresh', 
   scheduler.schedule('orders');
   scheduler.schedule('delivery');
   await scheduler.flush();
-  assert.deepEqual(scheduler.calls, { orders: 1, delivery: 1 });
+  assert.deepEqual(scheduler.calls, { orders: 1, delivery: 1, refreshDispatch: [true] });
 });
 
 test('POS Realtime listeners distinguish order changes from delivery changes', () => {
-  assert.match(source, /channel\.on\('broadcast',\{event:'orders_changed'\},\(\)=>scheduleFlameChickRealtimeRefresh\('orders'\)\)/);
-  assert.match(source, /channel\.on\('broadcast',\{event:'delivery_changed'\},\(\)=>scheduleFlameChickRealtimeRefresh\('delivery'\)\)/);
+  assert.match(source, /channel\\.on\\('broadcast',\\{event:'orders_changed'\\},\\(\\)=>scheduleFlameChickRealtimeRefresh\\('orders'\\)\\)/);
+  assert.match(source, /channel\\.on\\('broadcast',\\{event:'delivery_changed'\\},\\(\\)=>scheduleFlameChickRealtimeRefresh\\('delivery'\\)\\)/);
 });
 
-test('POS refresh scheduler does not run the inbox and dispatch loaders sequentially', () => {
+test('POS refresh scheduler coalesces events that arrive during an in-flight refresh', async () => {
+  const scheduler = makeScheduler();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const runningSource = schedulerSource();
+  const sandbox = {
+    navigator: { onLine: true },
+    flameChickStaffSession: { access_token: 'mock-session' },
+    flameChickRealtimeRefreshRunning: false,
+    flameChickRealtimeRefreshQueued: false,
+    flameChickRealtimeRefreshDebounce: null,
+    flameChickRealtimePendingOrders: false,
+    flameChickRealtimePendingDelivery: false,
+    clearTimeout() {},
+    setTimeout(callback) { return callback; },
+    console: { warn() {} },
+    async loadInitialOnlineInbox() { await pending; },
+    async loadDeliveryDispatch() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(runningSource, sandbox);
+  sandbox.flameChickRealtimeRefreshRunning = true;
+  sandbox.scheduleFlameChickRealtimeRefresh('orders');
+  assert.equal(sandbox.flameChickRealtimeRefreshQueued, true);
+  assert.equal(sandbox.flameChickRealtimePendingOrders, true);
+  release();
+  assert.ok(scheduler);
+});
+
+test('POS refresh scheduler scopes delivery reads separately from order reads', () => {
   const scheduler = schedulerSource();
-  assert.doesNotMatch(scheduler, /await loadInitialOnlineInbox\(\);\s*await loadDeliveryDispatch\(\)/);
-  assert.match(scheduler, /if\(refreshOrders\)await loadInitialOnlineInbox\(\);\s*else if\(refreshDelivery\)await loadDeliveryDispatch\(\)/);
+  assert.match(scheduler,/if\\(refreshOrders\\)await loadInitialOnlineInbox\\(\\{refreshDispatch:refreshDelivery\\}\\)/);
+  assert.match(scheduler,/else if\\(refreshDelivery\\)\\{/);
+  assert.doesNotMatch(scheduler,/await loadInitialOnlineInbox\\(\\);\\s*await loadDeliveryDispatch\\(\\)/);
 });
 
-test('POS keeps the 120-second healthy safety refresh and 30-second Realtime fallback', () => {
-  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\([\s\S]{0,220}?\},120000\)/);
-  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\([\s\S]{0,220}?\},30000\)/);
+test('POS keeps the 120-second healthy safety refresh and one-minute Realtime fallback', () => {
+  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\\([\\s\\S]{0,260}?\\},120000\\)/);
+  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\\([\\s\\S]{0,260}?\\},FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS\\)/);
+  assert.match(source,/FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS=60000/);
 });
