@@ -958,7 +958,7 @@ test("Online Orders shows Realtime health separately from refresh activity and b
   assert.match(realtime,/scheduleFlameChickRealtimeRefresh\('queued'\)/);
   assert.match(realtime,/FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS\)/);
   assert.match(realtime,/did not confirm its subscription within 15 seconds/);
-  assert.match(realtime,/Realtime SUBSCRIBED/);
+  assert.match(realtime,/status==='SUBSCRIBED'/);
   assert.match(realtime,/loadInitialOnlineInbox\(\{refreshDispatch:refreshDelivery\}\)/);
   assert.doesNotMatch(realtime,/scheduleFlameChickRealtimeRefresh\('all'\);\s*return;\s*\}/);
   const rider=readFileSync("apps/flame-chick-rider/index.html","utf8");
