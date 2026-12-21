@@ -54,7 +54,8 @@ DECLARE
 BEGIN
   v_definition:=pg_catalog.pg_get_functiondef(v_oid);
 
-  v_old:=$old$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_revision bigint;$old$;
+  v_old:=$old$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_revision bigint;
+  v_catalog_lease_issuer_user_id uuid;$old$;
   v_new:=$new$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_client_request_hash text; v_revision bigint;$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_DECLARATION_PATCH_MISMATCH'; END IF;
@@ -62,6 +63,12 @@ BEGIN
 
   v_old:=$old$  v_request_hash:=COALESCE(p_payload->>'request_hash',''); v_fulfillment:=COALESCE(p_payload->>'fulfillment_type','');$old$;
   v_new:=$new$  v_request_hash:=COALESCE(p_payload->>'request_hash','');
+  -- The Order API supplies this only after verifying the signed catalog lease.
+  -- Retain the original local-check issuer as the order creator/cashier while
+  -- v_actor_id continues to identify the staff member performing the sync.
+  v_catalog_lease_issuer_user_id:=COALESCE(
+    NULLIF(p_payload->>'catalog_lease_issuer_user_id','')::uuid,v_actor_id
+  );
   -- Older approved POS clients do not send the raw-body hash. Keep their
   -- retry path backward compatible by falling back to the canonical hash.
   v_client_request_hash:=COALESCE(p_payload->>'client_request_hash',p_payload->>'request_hash','');
@@ -83,6 +90,15 @@ BEGIN
         local_revision=v_revision,customer_name=v_customer_name,$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_UPDATE_PATCH_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
+  -- The order's creator/cashier is the original signed local-check issuer;
+  -- the RPC actor remains the currently authenticated staff member and is
+  -- separately written to order_status_history for the sync operation.
+  v_old:=$old$v_notes,v_actor_id,v_actor_id,$old$;
+  v_new:=$new$v_notes,v_catalog_lease_issuer_user_id,v_catalog_lease_issuer_user_id,$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_ISSUER_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
   -- Dine-in append updates only the revision totals, not the complete order
@@ -111,6 +127,9 @@ BEGIN
   );
 
   IF pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
+     OR pg_catalog.strpos(v_definition,'v_catalog_lease_issuer_user_id uuid')=0
+     OR pg_catalog.strpos(v_definition,'v_catalog_lease_issuer_user_id:=COALESCE(')=0
+     OR pg_catalog.strpos(v_definition,'v_notes,v_catalog_lease_issuer_user_id,v_catalog_lease_issuer_user_id,')=0
      OR pg_catalog.strpos(v_definition,'v_client_request_hash:=COALESCE(p_payload->>''client_request_hash'',p_payload->>''request_hash'','''')')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
      OR pg_catalog.strpos(v_definition,'UPDATE public.orders SET request_hash=v_request_hash,pos_client_request_hash=v_client_request_hash,local_revision=v_revision')=0
@@ -134,6 +153,8 @@ BEGIN
   IF v_oid IS NULL
      OR pg_catalog.to_regclass('public.orders') IS NULL
      OR pg_catalog.strpos(v_definition,'v_client_request_hash text')=0
+     OR pg_catalog.strpos(v_definition,'v_catalog_lease_issuer_user_id uuid')=0
+     OR pg_catalog.strpos(v_definition,'v_notes,v_catalog_lease_issuer_user_id,v_catalog_lease_issuer_user_id,')=0
      OR pg_catalog.strpos(v_definition,'pos_client_request_hash=v_client_request_hash')=0
      OR pg_catalog.strpos(v_definition,'UPDATE public.orders SET request_hash=v_request_hash,pos_client_request_hash=v_client_request_hash,local_revision=v_revision')=0
      OR pg_catalog.strpos(v_definition,'v_request_hash,v_client_request_hash,v_revision,''pos''')=0

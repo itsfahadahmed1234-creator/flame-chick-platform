@@ -1038,6 +1038,7 @@ async function buildStaffPosSyncPayload(
   }
 
   let pricingDatabaseNow=String(snapshot.databaseNow||"");
+  let catalogLeaseIssuerUserId:string|null=null;
   if(isLocalFirstDineInV2){
     const leaseToken=typeof body.catalog_lease_token==="string"?body.catalog_lease_token.trim():"";
     const lease=await verifyPosCatalogLeaseToken({
@@ -1067,6 +1068,10 @@ async function buildStaffPosSyncPayload(
         409
       );
     }
+    if(!POS_ID_RE.test(lease.claims.sub)){
+      return websiteError("POS_CATALOG_LEASE_SUBJECT_INVALID","The original catalog authorization issuer could not be verified.",409);
+    }
+    catalogLeaseIssuerUserId=lease.claims.sub;
     // Deal schedule eligibility uses the server time embedded in the signed lease,
     // never pos_created_at or catalog_database_now supplied by the browser.
     pricingDatabaseNow=lease.claims.issued_at;
@@ -1276,6 +1281,7 @@ async function buildStaffPosSyncPayload(
     restaurant_id:context.restaurant_id,
     branch_id:context.branch_id,
     actor_user_id:actorId,
+    ...(catalogLeaseIssuerUserId?{catalog_lease_issuer_user_id:catalogLeaseIssuerUserId}:{}),
     local_order_id:localOrderId,
     idempotency_key:"flame-chick-pos-"+localOrderId,
     local_revision:Number(revision),

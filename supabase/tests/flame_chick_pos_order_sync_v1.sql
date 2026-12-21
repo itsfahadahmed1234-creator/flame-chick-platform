@@ -260,6 +260,7 @@ BEGIN
   -- Dine-in walk-in: no phone, no payment method, table is server persisted.
   payload:=jsonb_build_object(
     'source','pos','restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
+    'catalog_lease_issuer_user_id',manager,
     'local_order_id',dine_local::text,'idempotency_key','flame-chick-pos-'||dine_local::text,
     'request_hash',repeat('1',64),'client_request_hash',repeat('a',64),'local_revision',2,
     'pos_created_at',pos_created_at,
@@ -283,6 +284,13 @@ BEGIN
      OR result->>'fulfillment_type'<>'dine_in' OR (result->>'balance_due')::numeric<>100
      OR (SELECT customer_phone FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
      OR (SELECT payment_method_summary FROM public.orders WHERE local_order_id=dine_local::text) IS NOT NULL
+     OR (SELECT cashier_id FROM public.orders WHERE local_order_id=dine_local::text) IS DISTINCT FROM manager
+     OR (SELECT created_by_user_id FROM public.orders WHERE local_order_id=dine_local::text) IS DISTINCT FROM manager
+     OR NOT EXISTS(
+       SELECT 1 FROM public.order_status_history
+       WHERE order_id=(SELECT id FROM public.orders WHERE local_order_id=dine_local::text)
+         AND actor_user_id=cashier
+     )
      OR (SELECT placed_at FROM public.orders WHERE local_order_id=dine_local::text) IS DISTINCT FROM pos_created_at
      OR (SELECT created_at FROM public.orders WHERE local_order_id=dine_local::text)<=pos_created_at THEN
     RAISE EXCEPTION 'POS_DINE_IN_WALKIN_CREATE_FAILED: %',result;
