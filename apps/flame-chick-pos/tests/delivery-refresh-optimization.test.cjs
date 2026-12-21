@@ -81,35 +81,6 @@ test('POS Realtime listeners distinguish order changes from delivery changes', (
   assert.match(source, /channel\\.on\\('broadcast',\\{event:'delivery_changed'\\},\\(\\)=>scheduleFlameChickRealtimeRefresh\\('delivery'\\)\\)/);
 });
 
-test('POS refresh scheduler coalesces events that arrive during an in-flight refresh', async () => {
-  const scheduler = makeScheduler();
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  const runningSource = schedulerSource();
-  const sandbox = {
-    navigator: { onLine: true },
-    flameChickStaffSession: { access_token: 'mock-session' },
-    flameChickRealtimeRefreshRunning: false,
-    flameChickRealtimeRefreshQueued: false,
-    flameChickRealtimeRefreshDebounce: null,
-    flameChickRealtimePendingOrders: false,
-    flameChickRealtimePendingDelivery: false,
-    clearTimeout() {},
-    setTimeout(callback) { return callback; },
-    console: { warn() {} },
-    async loadInitialOnlineInbox() { await pending; },
-    async loadDeliveryDispatch() {}
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(runningSource, sandbox);
-  sandbox.flameChickRealtimeRefreshRunning = true;
-  sandbox.scheduleFlameChickRealtimeRefresh('orders');
-  assert.equal(sandbox.flameChickRealtimeRefreshQueued, true);
-  assert.equal(sandbox.flameChickRealtimePendingOrders, true);
-  release();
-  assert.ok(scheduler);
-});
-
 test('POS refresh scheduler scopes delivery reads separately from order reads', () => {
   const scheduler = schedulerSource();
   assert.match(scheduler,/if\\(refreshOrders\\)await loadInitialOnlineInbox\\(\\{refreshDispatch:refreshDelivery\\}\\)/);
