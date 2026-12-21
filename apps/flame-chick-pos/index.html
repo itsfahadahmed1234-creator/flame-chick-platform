@@ -4862,7 +4862,7 @@ async function renderTablesModal(){
   $('tablesModalTitle').textContent=moving?'Move Legacy Check':'Open Tables';
   $('tablesModalHint').textContent=moving
     ?'Legacy checks can be moved only before their Production order identity is created.'
-    :'Table availability is local to this POS. Only an open local V2 order keeps a table open; completed orders release it before Production sync. Production does not reserve tables.';
+    :'Table availability is local to this POS. A local V2 order keeps its table open until Take Payment & Close Table completes locally; it is released before Production sync. Production does not reserve tables.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{

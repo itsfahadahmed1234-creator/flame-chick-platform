@@ -113,17 +113,17 @@ test("Production table and payment verification do not rely on the newest Histor
 
   const openBoard = sourceBetween(html, "async function fetchServerOpenDineInChecks(){", "function mergeHistoryRows(");
   assert.match(openBoard, /board:'open_dinein',limit:'100',source:'pos',fulfillment_type:'dine_in'/);
-  const openBoardCache = sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
-  assert.match(openBoardCache,/await fetchServerOpenDineInChecks\(\)/);
-  assert.match(openBoardCache,/STORES\.settings/);
-  assert.match(openBoardCache,/open-dinein-production-v1:/);
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
-  assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
-  const legacyChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
-  assert.match(legacyChooser,/data-open-legacy-remote/);
-  assert.match(legacyChooser,/openRemoteDineInCheck\(remote,table\)/);
-  assert.match(legacyChooser,/Take Payment & Close Table/);
-  assert.doesNotMatch(legacyChooser,/New independent order|data-new-v2-check/);
+  assert.match(tables,/openModal\('tablesModal'\)/);
+  assert.ok(tables.indexOf("openModal('tablesModal')")<tables.indexOf("await all(STORES.orders)"));
+  assert.doesNotMatch(tables,/hydrateRemoteDineInTableIndex|fetchServerOpenDineInChecks|remoteDineChecksByTable/);
+  assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
+  assert.match(tables,/Only an open local V2 order keeps a table open/);
+  assert.match(tables,/Take Payment & Close Table completes locally/);
+  assert.match(tables,/Production does not reserve tables/);
+  const localChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","let tablesModalRenderGeneration=");
+  assert.match(localChooser,/v2Checks\.length===1[\s\S]*openLocalDineInV2Check/);
+  assert.doesNotMatch(localChooser,/fetchServerOpenDineInChecks|remoteDineChecksByTable|data-open-legacy-remote/);
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
@@ -175,27 +175,20 @@ test("Dine-in amendments are append-only and the database preserves kitchen line
   assert.match(posSyncSqlTest,/POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED/);
 });
 
-test("Dine-in V2 table availability is terminal-local while legacy Production checks remain separate recovery choices", () => {
+test("Dine-in V2 table availability is local-only and legacy Production records cannot reserve a table", () => {
   const localLookup=sourceBetween(html,"function getOpenDineCheckForTable_","async function renderTablesModal");
   assert.match(localLookup,/dineInLifecycleVersion===2/);
   assert.match(localLookup,/\['completed','cancelled','merged','scheduled'\]\.includes\(status\)/);
   assert.match(localLookup,/paymentStatus\|\|'Unpaid'\)\.toLowerCase\(\)==='paid'/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
-  assert.match(tables,/legacyAvailable/);
   assert.match(tables,/const state=isCurrent\?'CURRENT':\(localChecks\.length\?'OPEN · '/);
   assert.match(tables,/AVAILABLE/);
+  assert.match(tables,/Only an open local V2 order keeps a table open/);
+  assert.match(tables,/Take Payment & Close Table completes locally/);
+  assert.doesNotMatch(tables,/legacyAvailable|remoteDineChecksByTable|hydrateRemoteDineInTableIndex/);
+  assert.match(tables,/openModal\('tablesModal'\)/);
   assert.doesNotMatch(tables,/const disabled=!!\(moving&&\(isCurrent\|\|!!order\)\)/);
-  const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
-  assert.match(hydration,/const localMatch=offlineQueue\?\.hasLocalDineInMatch\(localRows,remote\)===true/);
-  assert.match(hydration,/if\(localMatch\)continue/);
-  const identityHelper=sourceBetween(
-    readFileSync("apps/flame-chick-pos/dinein-offline-queue.js","utf8"),
-    "function hasLocalDineInMatch(","function hasEarlierLocalClosePending("
-  );
-  assert.match(identityHelper,/remoteServerId\s*&&\s*localServerId\s*&&\s*remoteServerId\s*===\s*localServerId/);
-  assert.match(identityHelper,/remoteLocalId\s*&&\s*localLocalId\s*&&\s*remoteLocalId\s*===\s*localLocalId/);
-  assert.match(hydration,/if\(tableId\)remoteDineChecksByTable\.set/);
 });
 
 test("printer failure cannot undo a locally committed Dine-in payment or re-occupy its table",()=>{
@@ -596,8 +589,9 @@ test("local-first Dine-in board reopens the table's existing check and starts on
   assert.match(tables,/const state=isCurrent\?'CURRENT':\(localChecks\.length\?'OPEN · '/);
   assert.match(tables,/AVAILABLE/);
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
-  assert.match(tables,/legacyAvailable/);
-  assert.doesNotMatch(tables,/const disabled=/);
+  assert.doesNotMatch(tables,/legacyAvailable|remoteDineChecksByTable|hydrateRemoteDineInTableIndex|const disabled=/);
+  assert.match(tables,/openModal\('tablesModal'\)/);
+  assert.ok(tables.indexOf("openModal('tablesModal')")<tables.indexOf("await all(STORES.orders)"));
   const start=sourceBetween(html,"async function startNewLocalDineInV2Order(table){","async function openDineInTableChoices(table,orders){");
   assert.match(start,/showPage\('new'\)/);
   assert.match(start,/localDineInV2ChecksForTable\(savedRows,table\)/);
@@ -690,7 +684,7 @@ test("Dine-in V2 saves one table-bound local order and prints only its first Cou
   assert.match(board,/OPEN · '\+localChecks\.length\+' LOCAL/);
   const choices=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
   assert.match(choices,/v2Checks\.length===1[\s\S]*return openLocalDineInV2Check/);
-  assert.match(choices,/if\(!v2Checks\.length&&!legacyLocal\.length&&!hasRemoteRecovery\)/);
+  assert.match(choices,/if\(v2Checks\.length===0\)/);
   assert.doesNotMatch(choices,/data-new-v2-check|New independent order/);
 });
 
