@@ -24,7 +24,12 @@ concurrency:
 
 jobs:
   upload-review-version:
-    if: github.event_name == 'workflow_dispatch' && inputs.approve_review_upload == true
+    # workflow_dispatch requires its explicit approval input. A single
+    # marked commit on this dedicated review branch is also an explicit
+    # request to publish the review-only alias; it never changes traffic.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.approve_review_upload == true) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-dinein-review]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
