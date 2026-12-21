@@ -4711,10 +4711,29 @@ async function openLocalDineInV2Check(localOrderId){
 }
 async function startNewLocalDineInV2Order(table){
   if(!table||table.active===false)return false;
+  const savedRows=await all(STORES.orders);
+  const existingLocalChecks=localDineInV2ChecksForTable(savedRows,table);
+  if(existingLocalChecks.length===1){
+    return openLocalDineInV2Check(existingLocalChecks[0].localOrderId);
+  }
+  if(existingLocalChecks.length>1){
+    showToast(table.name+' already has multiple open local Dine-in checks from an earlier session. Reopen and close them before starting another order.');
+    return false;
+  }
+  const legacyLocal=savedRows.filter(order=>
+    order?.fulfillmentType==='Dine-in'&&order.dineInLifecycleVersion!==2&&
+    (String(order.tableId||'')===String(table.id)||String(order.tableNumber||'')===String(table.name))&&
+    !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase())
+  );
+  const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name));
+  if(legacyLocal.length||remote){
+    showToast(table.name+' already has an open Dine-in check. Reopen and close that order before starting another one.');
+    return false;
+  }
   if(activeDineCheckId){
     const active=await get(STORES.orders,activeDineCheckId);
     if(active?.dineInLifecycleVersion===2||active?.fulfillmentType==='Dine-in'){
-      showToast('Save or close the current Dine-in check before starting another independent order.');
+      showToast('Save or close the current Dine-in check before selecting another table.');
       return false;
     }
   }
@@ -4740,13 +4759,21 @@ async function openDineInTableChoices(table,orders){
     !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase())
   );
   const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name))||null;
-  if(!v2Checks.length&&!legacyLocal.length&&!remote){
+  const remoteAlreadyListed=!!(remote&&legacyLocal.some(order=>String(order.serverOrderId||'')===String(remote.serverOrderId||'')));
+  const hasRemoteRecovery=!!remote&&!remoteAlreadyListed;
+
+  // An open local order owns this table on this terminal until the cashier
+  // completes Take Payment & Close Table. Reopening resumes the same order.
+  if(v2Checks.length===1&&!legacyLocal.length&&!hasRemoteRecovery){
+    return openLocalDineInV2Check(v2Checks[0].localOrderId);
+  }
+  if(!v2Checks.length&&!legacyLocal.length&&!hasRemoteRecovery){
     await startNewLocalDineInV2Order(table);return;
   }
-  $('choiceTitle').textContent=table.name+' · Dine-in checks';
+  $('choiceTitle').textContent=table.name+' · Open Dine-in order';
   const v2Html=v2Checks.map(order=>
     '<button type="button" class="size-box" data-open-v2-check="'+esc(order.localOrderId)+'">'+
-      '<strong>Local check · '+esc(order.localOrderId)+'</strong>'+
+      '<strong>Local order · '+esc(order.localOrderId)+'</strong>'+
       '<small>Rs. '+money(order.total||0)+' · '+(order.items||[]).reduce((n,item)=>n+(Number(item.quantity)||1),0)+' items · '+esc(new Date(order.createdAt||Date.now()).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'</small>'+
     '</button>'
   ).join('');
@@ -4756,13 +4783,17 @@ async function openDineInTableChoices(table,orders){
       '<small>'+esc(order.serverOrderNumber||order.serverOrderId||order.localOrderId)+' · '+esc(order.status||'Open')+'</small>'+
     '</button>'
   ).join('');
-  const remoteHtml=remote&&!legacyLocal.some(order=>String(order.serverOrderId||'')===String(remote.serverOrderId||''))
+  const remoteHtml=hasRemoteRecovery
     ?'<button type="button" class="size-box" data-open-legacy-remote><strong>Legacy Production check</strong><small>'+esc(remote.OrderNumber||remote.serverOrderNumber||remote.serverOrderId||'Open check')+' · Open from Production recovery</small></button>'
     :'';
+  const count=v2Checks.length+legacyLocal.length+(hasRemoteRecovery?1:0);
   $('choiceBody').innerHTML=
     (v2Html||'')+(legacyHtml||'')+(remoteHtml||'')+
-    '<div class="modal-actions"><button type="button" class="btn primary" data-new-v2-check>+ New independent order</button></div>'+
-    '<p class="choice-sub">Local checks are separate orders. Production does not reserve this table.</p>';
+    '<p class="choice-sub">'+
+      (count>1
+        ?'This table has more than one open check from an earlier POS session. Reopen and close the existing checks before creating another order.'
+        :'This table already has an open order. Reopen it and use Take Payment & Close Table to release the table locally. Synchronization can happen afterwards.')+
+    '</p>';
   $('choiceBody').querySelectorAll('[data-open-v2-check]').forEach(button=>button.onclick=()=>openLocalDineInV2Check(button.dataset.openV2Check));
   $('choiceBody').querySelectorAll('[data-open-legacy-local]').forEach(button=>button.onclick=async()=>{
     closeModal('choiceModal');await openOrStartTable(table.id);
@@ -4770,7 +4801,6 @@ async function openDineInTableChoices(table,orders){
   $('choiceBody').querySelector('[data-open-legacy-remote]')?.addEventListener('click',async()=>{
     closeModal('choiceModal');await openRemoteDineInCheck(remote,table);
   });
-  $('choiceBody').querySelector('[data-new-v2-check]').onclick=()=>startNewLocalDineInV2Order(table);
   openModal('choiceModal');
 }
 async function renderTablesModal(){
@@ -4783,7 +4813,7 @@ async function renderTablesModal(){
   $('tablesModalTitle').textContent=moving?'Move Legacy Check':'Open Tables';
   $('tablesModalHint').textContent=moving
     ?'Legacy Production checks retain their existing guarded transfer path.'
-    :'Table availability is local to this POS. Each local check is an independent order; Production does not reserve tables.';
+    :'A table stays tied to its open local order until Take Payment & Close Table completes locally. Synchronization can happen afterwards; Production does not reserve tables.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{
@@ -4794,10 +4824,10 @@ async function renderTablesModal(){
       !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase()));
     const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name));
     const legacyAvailable=!!(legacy||remote);
-    const state=isCurrent?'CURRENT':(localChecks.length?'OPEN · '+localChecks.length+' LOCAL':'AVAILABLE');
+    const state=isCurrent?'CURRENT':(localChecks.length?'OPEN · '+localChecks.length+' LOCAL':legacyAvailable?'OPEN · LEGACY':'AVAILABLE');
     const detail=localChecks.length
-      ?localChecks.length+' local open check'+(localChecks.length===1?'':'s')
-      :(legacyAvailable?'Legacy Production check available separately':'Tap to start a new local check');
+      ?(localChecks.length===1?'Open local order · tap to reopen':localChecks.length+' open local orders · close them before starting another')
+      :(legacyAvailable?'Legacy open check · tap to recover':'Available · tap to start a local order');
     return '<button type="button" class="table-tile '+(localChecks.length?'open ':'')+(isCurrent?'current ':'')+
       '" data-open-table="'+esc(table.id)+'">'+
       '<div class="table-name">'+esc(table.name)+'</div><div class="table-state">'+esc(state)+'</div>'+
@@ -4830,6 +4860,11 @@ async function transferActiveDineCheckToTable(tableId){
   const targetOpen=await getOpenDineCheckForTable_(target);
   if(targetOpen){
     showToast(`${target.name} is already occupied — choose an available table`);
+    return;
+  }
+  const targetLocalOpen=localDineInV2ChecksForTable(await all(STORES.orders),target);
+  if(targetLocalOpen.length){
+    showToast(`${target.name} already has an open local Dine-in order. Close it locally before moving another check here.`);
     return;
   }
   let order=await get(STORES.orders,activeDineCheckId);
@@ -5287,6 +5322,24 @@ async function saveLocalOrder(){
     let order=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
     if(order?.dineInLifecycleVersion===2||!order){
       const isNewLocalCheck=!order;
+      if(isNewLocalCheck){
+        const savedRows=await all(STORES.orders);
+        const alreadyOpen=localDineInV2ChecksForTable(savedRows,table);
+        if(alreadyOpen.length){
+          showToast(table.name+' already has an open local Dine-in order. Reopen it and use Take Payment & Close Table before starting another order.');
+          return;
+        }
+        const legacyOpen=savedRows.some(saved=>
+          saved?.fulfillmentType==='Dine-in'&&saved.dineInLifecycleVersion!==2&&
+          (String(saved.tableId||'')===String(table.id)||String(saved.tableNumber||'')===String(table.name))&&
+          !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(saved.status||'').toLowerCase())
+        );
+        const remoteOpen=remoteDineChecksByTable.has(String(table.id))||remoteDineChecksByTable.has(String(table.name));
+        if(legacyOpen||remoteOpen){
+          showToast(table.name+' already has an open Dine-in check. Reopen and close it before starting another order.');
+          return;
+        }
+      }
       const activeBranchId=String(flameChickStaffProfile?.branch_id||'');
       if(!activeBranchId){
         showToast('Sign in once while connected so this offline Dine-in check can be bound to its authorised branch.');

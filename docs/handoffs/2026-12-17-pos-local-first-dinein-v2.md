@@ -7,15 +7,15 @@
 
 ## Decision
 
-Replace the new Dine-in lifecycle with independent local-first orders. Do not rebuild the POS, replace IndexedDB, or change Takeaway/Delivery.
+Keep the Dine-in lifecycle local-first. Do not rebuild the POS, replace IndexedDB, or change Takeaway/Delivery.
 
-A physical table is a local POS selection and a historical reference on each order. It is not a server-owned reservation or an order container. The same table may have multiple independent local Dine-in orders, each with its own `localOrderId` and `syncOrderId`. Separate terminals may create separate order identities for the same table without coordinating or merging them.
+A physical table is a terminal-local identity and a historical reference on each order, not a Production reservation. Each POS terminal may have **one active local V2 Dine-in order per table**. Selecting a table with an open local order reopens that same `localOrderId`; it must not offer a second order or silently create another check. Separate terminals retain their own local state and do not share table locks.
 
-The table is locally OPEN while this browser profile has one or more active local Dine-in orders assigned to it. It becomes AVAILABLE on this terminal when all of those local orders are completed/cancelled. This is a terminal-local display; it is not a cross-terminal occupancy assertion.
+The table is locally OPEN from the first successful local save until **Take Payment & Close Table** completes locally. That local payment/closure releases the table immediately on this terminal, even when the completed order is still waiting to synchronize with Production. Synchronization is a separate later step.
 
 ## New Dine-in lifecycle
 
-1. **Open / create:** select a table and create a new independent local Dine-in order. Persist it to IndexedDB only. Do not create a Production order, queue an outbox operation, read the Production table board for occupancy, or run order synchronization.
+1. **Open / create:** select a table. If it already has an open local Dine-in order, reopen that exact order. Only when the table has no active local or legacy check may the POS create a new local Dine-in order. Persist it to IndexedDB only. Do not create a Production order, queue an outbox operation, read the Production table board for occupancy, or run order synchronization.
 2. **Add / edit:** reopen a specific local order, add items or change its current local items, and persist locally. Do not create append revisions, send server requests, or print on additions.
 3. **Initial counter ticket:** after the first successful local save of a new order, attempt exactly one Counter Receipt print. Kitchen KOT remains disabled. The print attempt must happen after the local transaction commits and must never control whether the order is saved. No automatic reprint on reopen/additions/reload; allow explicit manual reprint.
 4. **Close:** the existing “Take Payment & Close Table” flow collects the full balance locally. Persist the Completed/Paid local projection and the pending payment identity atomically with a single final `create_order` outbox operation. Do not sync a Dine-in order while it remains open.
@@ -35,9 +35,10 @@ The table is locally OPEN while this browser profile has one or more active loca
 ## Table board behavior
 
 - The board reads local IndexedDB orders for local availability; Production does not reserve or release tables.
-- Each table shows the count of locally open checks. Selecting a table opens a list of its independent local checks and a **New Order** action.
-- Reopening must target a selected `localOrderId`, never “the first order for this table”.
-- The same table remains locally OPEN until its last active local check is closed.
+- A table with one active local V2 order reopens that exact `localOrderId` directly. It does not show a **New Order** action while the order is open.
+- If old data contains multiple active checks for a table, show a recovery list of those existing checks but do not allow a new order until they have been closed.
+- Legacy Production-linked checks also block a new local V2 order for that table until the legacy check is closed.
+- The table remains locally OPEN until **Take Payment & Close Table** marks the order completed/paid locally. It becomes AVAILABLE before Production acknowledgement; sync success is not the table-release condition.
 - Legacy Production-linked Dine-in checks are a compatibility path only. Keep their existing exact-order recovery/edit/settlement path available as a separately identified legacy entry; do not overlay them onto or silently convert a V2 local order.
 - Do not restore scheduled Dine-in/preorder functionality. Product/deal availability schedules remain unchanged.
 
@@ -62,11 +63,11 @@ The table is locally OPEN while this browser profile has one or more active loca
 
 1. Add catalog-publication snapshot retention keyed by publication/version so an open/offline order can be finalized and its exact request frozen against the catalog that priced it.
 2. Add the Dine-in final-create preparation path to the existing outbox dispatcher. Preparation is local-only; dispatch remains the current authenticated Order API route.
-3. Add local-only V2 Dine-in create/add/save and independent per-table order selection. Stop Production table-board hydration from determining V2 local availability. Preserve a separately visible legacy Production-check entry.
+3. Add local-only V2 Dine-in create/add/save and one-active-order-per-table selection. Reopening a table resumes its existing local order; a new order is allowed only after local payment/closure. Stop Production table-board hydration from determining V2 local availability. Preserve a separately visible legacy Production-check entry.
 4. Add local full-payment close, atomically queue the final create, and prepare/freeze the exact request before allowing the operator to leave the receipt flow.
 5. Apply print rules: Counter Receipt once on first local save; no print on additions; optional final customer receipt with Skip after closure. Kitchen KOT remains disabled.
 6. Add a forward-only migration dropping the obsolete cross-terminal active-table unique index. Extend the disposable local Supabase SQL test to prove a new fully-paid V2 create can complete while a legacy active order uses the same table; do not apply the migration to hosted Production here.
-7. Add/adjust tests for offline save/reopen/addition, multiple checks per table, last-check release, zero Dine-in sync before closure, initial print only, no addition print, optional receipt Skip, full-payment create acknowledgement, frozen replay after catalog change, concurrent same-table completed order creation, and legacy recovery preservation.
+7. Add/adjust tests for offline save/reopen/addition, exactly one active local check per table, direct reopening of that same check, release at local Take Payment & Close Table before sync, zero Dine-in sync before closure, initial print only, no addition print, optional receipt Skip, full-payment create acknowledgement, frozen replay after catalog change, reuse of a table while its prior closed order awaits acknowledgement, and legacy recovery preservation.
 8. Run the full four required PR workflows and inspect all changed files. Keep PR #61 Draft. No merge, review upload, deployment, hosted migration, Production order/payment/table writes, or live traffic changes.
 
 ## Printing details
@@ -78,8 +79,9 @@ Current System settings keep Kitchen KOT disabled. Use the existing Counter Rece
 - Creating/saving a new Dine-in order while offline succeeds using the cached V3 catalog and creates no Production order or outbox row.
 - Reopening it after reload returns the same local order and its latest additions.
 - Adding to it does not print and does not contact Production.
-- A table can have multiple distinct local open order IDs. It stays locally OPEN until every local order on that terminal is completed/cancelled.
-- A second terminal can independently create another local order for the same table; neither terminal's local table state is overwritten by the other's Production board.
+- Each terminal allows only one active local V2 order per table. Reopening the table returns the same local order.
+- A second terminal has independent local state; there is no Production table lock or cross-terminal shared occupancy.
+- Completing the order locally with Take Payment & Close Table releases the table immediately, even if synchronization remains pending.
 - Closing one order records the full local payment once, releases only that order, creates one frozen final create+payment command, and displays Print Receipt / Skip.
 - Skip closes the optional receipt without affecting payment/order state or the sync queue.
 - Exact retry after a lost response or catalog refresh produces one Production order and one payment ledger entry with matching table metadata.

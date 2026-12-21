@@ -122,7 +122,8 @@ test("Production table and payment verification do not rely on the newest Histor
   const legacyChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
   assert.match(legacyChooser,/data-open-legacy-remote/);
   assert.match(legacyChooser,/openRemoteDineInCheck\(remote,table\)/);
-  assert.match(legacyChooser,/New independent order/);
+  assert.match(legacyChooser,/Take Payment & Close Table/);
+  assert.doesNotMatch(legacyChooser,/New independent order|data-new-v2-check/);
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
 
   const paymentPreflight = sourceBetween(html, "async function takePaymentAndCloseTable(){", "async function saveLocalOrder(){");
@@ -596,7 +597,7 @@ test("local Production-row suppression requires a matching non-empty immutable i
   ],remote),false);
 });
 
-test("local-first Dine-in board never requires Production occupancy before starting an independent check",()=>{
+test("local-first Dine-in board reopens the table's existing check and starts only after local closure",()=>{
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
   assert.match(tables,/const state=isCurrent\?'CURRENT':\(localChecks\.length\?'OPEN · '/);
   assert.match(tables,/AVAILABLE/);
@@ -605,7 +606,9 @@ test("local-first Dine-in board never requires Production occupancy before start
   assert.doesNotMatch(tables,/const disabled=/);
   const start=sourceBetween(html,"async function startNewLocalDineInV2Order(table){","async function openDineInTableChoices(table,orders){");
   assert.match(start,/showPage\('new'\)/);
-  assert.doesNotMatch(start,/fetchServerOpenDineInChecks|remoteDineChecksByTable/);
+  assert.match(start,/localDineInV2ChecksForTable\(savedRows,table\)/);
+  assert.match(start,/legacyLocal\.length\|\|remote/);
+  assert.doesNotMatch(start,/fetchServerOpenDineInChecks/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
@@ -659,7 +662,7 @@ test("outbox retry policy includes fresh pending orders and recovers interrupted
 });
 
 
-test("Dine-in V2 saves independent checks locally and prints only the first Counter Receipt",()=>{
+test("Dine-in V2 saves one table-bound local order and prints only its first Counter Receipt",()=>{
   const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
   const marker=save.indexOf("if(order?.dineInLifecycleVersion===2||!order){");
   const end=save.indexOf("\n    if(order){",marker);
@@ -674,9 +677,14 @@ test("Dine-in V2 saves independent checks locally and prints only the first Coun
   const board=sourceBetween(html,"function isOpenLocalDineInV2Order(","async function transferActiveDineCheckToTable(");
   assert.match(board,/dineInLifecycleVersion!==2/);
   assert.match(board,/localDineInV2ChecksForTable/);
-  assert.match(board,/data-new-v2-check/);
+  assert.doesNotMatch(board,/New independent order|data-new-v2-check/);
+  assert.match(board,/Take Payment & Close Table completes locally/);
   assert.match(board,/Production does not reserve tables/);
   assert.match(board,/OPEN · '\+localChecks\.length\+' LOCAL/);
+  const choices=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
+  assert.match(choices,/v2Checks\.length===1[\s\S]*return openLocalDineInV2Check/);
+  assert.match(choices,/if\(!v2Checks\.length&&!legacyLocal\.length&&!hasRemoteRecovery\)/);
+  assert.doesNotMatch(choices,/data-new-v2-check|New independent order/);
 });
 
 
@@ -692,6 +700,8 @@ test("pinned Dine-in catalog snapshots survive a missing or replaced current-men
   assert.match(resolve,/Number\(snapshot\.publicationNumber\)!==Number\(order\.catalogVersion\)/);
   const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
   assert.match(save,/dineInBranchId:activeBranchId/);
+  assert.match(save,/if\(isNewLocalCheck\)[\s\S]*localDineInV2ChecksForTable\(savedRows,table\)/);
+  assert.match(save,/use Take Payment & Close Table before starting another order/);
   const check=sourceBetween(html,"function localDineInV2ChecksForTable","async function openLocalDineInV2Check");
   assert.match(check,/order\.dineInBranchId/);
 });
