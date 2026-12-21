@@ -54,9 +54,8 @@ DECLARE
 BEGIN
   v_definition:=pg_catalog.pg_get_functiondef(v_oid);
 
-  v_old:=$old$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_revision bigint;
-  v_catalog_lease_issuer_user_id uuid;$old$;
-  v_new:=$new$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_client_request_hash text; v_revision bigint;$new$;
+  v_old:=$old$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_revision bigint;$old$;
+  v_new:=$new$  v_local_order_id text; v_idempotency_key text; v_request_hash text; v_client_request_hash text; v_revision bigint; v_catalog_lease_issuer_user_id uuid;$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_FROZEN_REPLAY_DECLARATION_PATCH_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
