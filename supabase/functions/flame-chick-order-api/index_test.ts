@@ -236,6 +236,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
   const requestedCatalogPublications: string[] = [];
   const leaseIssuerUserId = "aa000000-0000-4000-8000-000000000001";
   const sameBranchCashierUserId = "aa000000-0000-4000-8000-000000000002";
+  const otherBranchCashierUserId = "aa000000-0000-4000-8000-000000000003";
   let authenticatedUserId = leaseIssuerUserId;
   let authenticatedStaffBranchId = branchId;
   let currentCatalog = {
@@ -412,6 +413,10 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
     }
 
     const rpcCountBeforeWrongBranch=posSyncPayloads.length;
+    // resolveStaffContext is intentionally cached per authenticated user.
+    // Use a distinct active cashier to model a user authorized only for the
+    // other branch rather than mutating an already-cached staff context.
+    authenticatedUserId=otherBranchCashierUserId;
     authenticatedStaffBranchId="aa000000-0000-4000-8000-000000000099";
     const wrongBranch=await invokePos(body);
     if(wrongBranch.status!==409||
@@ -419,6 +424,7 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
        posSyncPayloads.length!==rpcCountBeforeWrongBranch){
       throw new Error("A cashier from another branch was able to synchronize this saved Dine-in order.");
     }
+    authenticatedUserId=sameBranchCashierUserId;
     authenticatedStaffBranchId=branchId;
 
     const rpcCountBeforeTamperedLease=posSyncPayloads.length;
