@@ -1653,9 +1653,13 @@ let deliveryTasksByOrder=new Map();
 let dispatchRiders=[];
 let deliveryAssignInProgress=false;
 let flameChickRealtimeClient=null,flameChickRealtimeChannel=null,flameChickRealtimeRefreshTimer=null,flameChickRealtimeRefreshDebounce=null;
-let flameChickRealtimeReconnectTimer=null,flameChickRealtimeReconnectAttempts=0,flameChickRealtimeGeneration=0,flameChickRealtimeStartPromise=null;
-let flameChickRealtimeState="off";
+let flameChickRealtimeReconnectTimer=null,flameChickRealtimeHandshakeTimer=null,flameChickRealtimeReconnectAttempts=0,flameChickRealtimeGeneration=0,flameChickRealtimeStartPromise=null;
+let flameChickRealtimeState="off",flameChickRealtimeLastError="";
 const FLAME_CHICK_REALTIME_EVENTS_PER_SECOND=4;
+const FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS=60000;
+const FLAME_CHICK_API_GET_TIMEOUT_MS=15000;
+const FLAME_CHICK_API_WRITE_TIMEOUT_MS=25000;
+let inboxOrderRefreshError="",inboxDispatchRefreshError="";
 let inboxInitialLoadPromise=null;
 let inboxCursor="";
 let inboxSignalVersion="";
@@ -1928,12 +1932,28 @@ async function flameChickStaffSignIn(event){
 function flameChickStaffSignOut(){stopFlameChickRealtime();saveFlameChickStaffSession(null);flameChickStaffProfile=null;posCatalogLease=null;inboxOrders.clear();setOnlineInboxStatus('signed-out','Sign in','Staff session signed out.');renderKanban();showStaffLoginGate();showToast('Signed out');}
 async function flameChickStaffApiFetch(url,method,body){
   await flameChickEnsureFreshStaffSession();
-  const send=()=>fetch(url,{
-    method,
-    headers:flameChickAuthHeaders(),
-    body:method==='GET'?undefined:JSON.stringify(body||{}),
-    cache:'no-store'
-  });
+  const timeoutMs=method==='GET'?FLAME_CHICK_API_GET_TIMEOUT_MS:FLAME_CHICK_API_WRITE_TIMEOUT_MS;
+  const send=async()=>{
+    const controller=typeof AbortController!=='undefined'?new AbortController():null;
+    const timeout=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
+    try{
+      return await fetch(url,{
+        method,
+        headers:flameChickAuthHeaders(),
+        body:method==='GET'?undefined:JSON.stringify(body||{}),
+        cache:'no-store',
+        ...(controller?{signal:controller.signal}:{})
+      });
+    }catch(error){
+      if(error?.name==='AbortError'){
+        const failure=new Error('Flame Chick '+(method==='GET'?'read':'update')+' request timed out after '+Math.round(timeoutMs/1000)+' seconds. The connection may be slow; retry safely.');
+        failure.code='API_REQUEST_TIMEOUT';
+        failure.status=0;
+        throw failure;
+      }
+      throw error;
+    }finally{if(timeout)clearTimeout(timeout);}
+  };
   const read=async response=>{let data={};try{data=await response.json();}catch(e){}return data;};
   let r=await send();
   let data=await read(r);
@@ -1945,8 +1965,6 @@ async function flameChickStaffApiFetch(url,method,body){
       if(error?.invalidSession)throw new Error('Your staff session has expired. Please sign in again.');
       throw new Error('Your POS login has been kept, but the session could not be renewed. Reconnect and retry.');
     }
-    // Both existing staff APIs authenticate and return STAFF_AUTH_REQUIRED before
-    // reaching any write branch, so this exact request is safe to retry once.
     r=await send();
     data=await read(r);
   }
@@ -1984,12 +2002,16 @@ let flameChickRealtimePendingOrders=false,flameChickRealtimePendingDelivery=fals
 function scheduleFlameChickRealtimeRefresh(scope='all'){
   if(scope==='all'||scope==='orders')flameChickRealtimePendingOrders=true;
   if(scope==='all'||scope==='delivery')flameChickRealtimePendingDelivery=true;
+  if(flameChickRealtimeRefreshRunning){
+    flameChickRealtimeRefreshQueued=true;
+    return;
+  }
   if(flameChickRealtimeRefreshDebounce)clearTimeout(flameChickRealtimeRefreshDebounce);
   flameChickRealtimeRefreshDebounce=setTimeout(async()=>{
     flameChickRealtimeRefreshDebounce=null;
     if(!navigator.onLine||!flameChickStaffSession?.access_token)return;
     if(flameChickRealtimeRefreshRunning){
-      scheduleFlameChickRealtimeRefresh('all');
+      flameChickRealtimeRefreshQueued=true;
       return;
     }
     const refreshOrders=flameChickRealtimePendingOrders;
@@ -1999,12 +2021,26 @@ function scheduleFlameChickRealtimeRefresh(scope='all'){
     if(!refreshOrders&&!refreshDelivery)return;
     flameChickRealtimeRefreshRunning=true;
     try{
-      // loadInitialOnlineInbox already refreshes dispatch once. A delivery-only
-      // event can skip the separate order-board request entirely.
-      if(refreshOrders)await loadInitialOnlineInbox();
-      else if(refreshDelivery)await loadDeliveryDispatch();
-    }catch(error){console.warn('POS live refresh failed; manual refresh remains available.',error);}
-    finally{flameChickRealtimeRefreshRunning=false;}
+      if(refreshOrders)await loadInitialOnlineInbox({refreshDispatch:refreshDelivery});
+      else if(refreshDelivery){
+        try{
+          await loadDeliveryDispatch();
+          inboxDispatchRefreshError='';
+        }catch(error){
+          inboxDispatchRefreshError=String(error?.message||error||'Delivery refresh failed.');
+          setOnlineInboxConnectionStatus();
+          console.warn('POS delivery refresh failed; Realtime remains active.',error);
+        }
+      }
+    }catch(error){
+      console.warn('POS live refresh failed; automatic recovery remains available.',error?.message||error);
+    }finally{
+      flameChickRealtimeRefreshRunning=false;
+      if(flameChickRealtimeRefreshQueued){
+        flameChickRealtimeRefreshQueued=false;
+        scheduleFlameChickRealtimeRefresh('queued');
+      }
+    }
   },350);
 }
 function scheduleFlameChickRealtimeReconnect(generation){
@@ -2020,25 +2056,29 @@ function scheduleFlameChickRealtimeReconnect(generation){
     void startFlameChickRealtime();
   },delay);
 }
-function startFlameChickRealtimeFallback(){
-  const generation=arguments.length?arguments[0]:flameChickRealtimeGeneration;
+function startFlameChickRealtimeFallback(generation=flameChickRealtimeGeneration,reason='Realtime connection is unavailable.'){
   if(generation!==flameChickRealtimeGeneration||!navigator.onLine)return;
+  if(flameChickRealtimeHandshakeTimer){clearTimeout(flameChickRealtimeHandshakeTimer);flameChickRealtimeHandshakeTimer=null;}
   flameChickRealtimeState='polling';
-  setOnlineInboxStatus('fallback','Fallback','Realtime is reconnecting. Automatic refresh remains active.');
+  flameChickRealtimeLastError=String(reason||'Realtime connection is unavailable.').slice(0,220);
+  setOnlineInboxConnectionStatus();
   if(flameChickRealtimeRefreshTimer)clearInterval(flameChickRealtimeRefreshTimer);
   flameChickRealtimeRefreshTimer=setInterval(()=>{
     if(generation===flameChickRealtimeGeneration&&navigator.onLine&&flameChickStaffSession?.access_token)
       scheduleFlameChickRealtimeRefresh();
-  },30000);
+  },FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS);
+  scheduleFlameChickRealtimeRefresh('all');
   scheduleFlameChickRealtimeReconnect(generation);
 }
 async function stopFlameChickRealtime(){
-  // Invalidate callbacks before removing the old channel; CLOSED from an old
-  // socket must never overwrite the state of a newer Live subscription.
   flameChickRealtimeGeneration++;
   if(flameChickRealtimeReconnectTimer){clearTimeout(flameChickRealtimeReconnectTimer);flameChickRealtimeReconnectTimer=null;}
+  if(flameChickRealtimeHandshakeTimer){clearTimeout(flameChickRealtimeHandshakeTimer);flameChickRealtimeHandshakeTimer=null;}
   if(flameChickRealtimeRefreshTimer){clearInterval(flameChickRealtimeRefreshTimer);flameChickRealtimeRefreshTimer=null;}
   if(flameChickRealtimeRefreshDebounce){clearTimeout(flameChickRealtimeRefreshDebounce);flameChickRealtimeRefreshDebounce=null;}
+  flameChickRealtimeRefreshQueued=false;
+  flameChickRealtimePendingOrders=false;
+  flameChickRealtimePendingDelivery=false;
   const client=flameChickRealtimeClient,channel=flameChickRealtimeChannel;
   flameChickRealtimeChannel=null;flameChickRealtimeClient=null;flameChickRealtimeState='off';
   try{if(client&&channel)await client.removeChannel(channel);}catch(error){console.debug('POS Realtime channel cleanup',error?.message||error);}
@@ -2050,13 +2090,19 @@ async function startFlameChickRealtime(){
     await stopFlameChickRealtime();
     const generation=flameChickRealtimeGeneration;
     if(!flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id){
-      flameChickRealtimeState='off';return false;
+      flameChickRealtimeState='off';setOnlineInboxConnectionStatus();return false;
     }
-    if(!navigator.onLine){flameChickRealtimeState='off';return false;}
+    if(!navigator.onLine){flameChickRealtimeState='off';setOnlineInboxConnectionStatus();return false;}
     const branch=String(flameChickStaffProfile.branch_id);
     const baseUrl=FLAME_CHICK_AUTH_URL.replace(/\/auth\/v1\/?$/,'');
     const sdk=window.supabase;
-    if(!sdk?.createClient){startFlameChickRealtimeFallback(generation);return false;}
+    flameChickRealtimeState='connecting';
+    flameChickRealtimeLastError='';
+    setOnlineInboxConnectionStatus();
+    if(!sdk?.createClient){
+      startFlameChickRealtimeFallback(generation,'The Supabase JavaScript client did not load in this browser. Realtime cannot start; check CDN/network access.');
+      return false;
+    }
     try{
       const client=sdk.createClient(baseUrl,FLAME_CHICK_PUBLISHABLE_KEY,{
         auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
@@ -2072,29 +2118,38 @@ async function startFlameChickRealtime(){
       channel.on('broadcast',{event:'orders_changed'},()=>scheduleFlameChickRealtimeRefresh('orders'));
       channel.on('broadcast',{event:'delivery_changed'},()=>scheduleFlameChickRealtimeRefresh('delivery'));
       flameChickRealtimeChannel=channel;
-      channel.subscribe(status=>{
+      flameChickRealtimeHandshakeTimer=setTimeout(()=>{
+        if(generation===flameChickRealtimeGeneration&&flameChickRealtimeChannel===channel&&flameChickRealtimeState!=='connected'){
+          startFlameChickRealtimeFallback(generation,'The private Realtime channel did not confirm its subscription within 15 seconds.');
+        }
+      },15000);
+      channel.subscribe((status,error)=>{
         if(generation!==flameChickRealtimeGeneration||flameChickRealtimeChannel!==channel)return;
         if(status==='SUBSCRIBED'){
+          if(flameChickRealtimeHandshakeTimer){clearTimeout(flameChickRealtimeHandshakeTimer);flameChickRealtimeHandshakeTimer=null;}
           flameChickRealtimeState='connected';
+          flameChickRealtimeLastError='';
           flameChickRealtimeReconnectAttempts=0;
           if(flameChickRealtimeReconnectTimer){clearTimeout(flameChickRealtimeReconnectTimer);flameChickRealtimeReconnectTimer=null;}
-          setOnlineInboxStatus('connected','Live','Realtime connected · event-driven updates, with a 2-minute safety refresh.');
+          setOnlineInboxConnectionStatus();
           if(flameChickRealtimeRefreshTimer)clearInterval(flameChickRealtimeRefreshTimer);
-          // Reconcile immediately on subscription/reconnection, then keep a
-          // slower safety refresh for events missed while the socket reconnects.
-          scheduleFlameChickRealtimeRefresh();
+          scheduleFlameChickRealtimeRefresh('all');
           flameChickRealtimeRefreshTimer=setInterval(()=>{
             if(generation===flameChickRealtimeGeneration&&navigator.onLine&&flameChickStaffSession?.access_token)
               scheduleFlameChickRealtimeRefresh();
           },120000);
         }else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)){
-          startFlameChickRealtimeFallback(generation);
+          const detail=error?.message||error?.reason||String(error||status);
+          startFlameChickRealtimeFallback(generation,'Realtime '+status+': '+detail);
+        }else if(status==='SUBSCRIBING'){
+          flameChickRealtimeState='connecting';
+          setOnlineInboxConnectionStatus();
         }
       });
       return true;
     }catch(error){
-      console.warn('POS private Realtime is unavailable; enabling safe polling fallback.',error?.message||error);
-      startFlameChickRealtimeFallback(generation);return false;
+      startFlameChickRealtimeFallback(generation,'Realtime setup failed: '+String(error?.message||error));
+      return false;
     }
   })();
   flameChickRealtimeStartPromise=pending;
@@ -2453,11 +2508,17 @@ function setOnlineInboxStatus(state,label,title){
   root.setAttribute('aria-label',title||label||'Online Orders connection status');
 }
 function setOnlineInboxConnectionStatus(){
-  if(!navigator.onLine){setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders.');return;}
-  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Sign in to receive online orders.');return;}
-  if(flameChickRealtimeState==='connected'){setOnlineInboxStatus('connected','Live','Realtime connected · event-driven updates, with a 2-minute safety refresh.');return;}
-  if(flameChickRealtimeState==='polling'){setOnlineInboxStatus('fallback','Fallback','Realtime is unavailable. The board is using automatic refresh fallback.');return;}
-  setOnlineInboxStatus('unknown','Connecting','Connecting to the online order feed.');
+  const refreshError=[inboxOrderRefreshError,inboxDispatchRefreshError].filter(Boolean).join(' · ');
+  const detail=refreshError?' Last data refresh issue: '+refreshError.slice(0,220):'';
+  if(!navigator.onLine){setOnlineInboxStatus('offline','Offline','Internet connection is unavailable. The board shows its last loaded orders.'+detail);return;}
+  if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Sign in to receive online orders.'+detail);return;}
+  if(flameChickRealtimeState==='connected'){
+    setOnlineInboxStatus('connected','Live','Supabase Realtime is subscribed and listening for order/delivery events. The refresh button shows separate data-refresh activity.'+detail);return;
+  }
+  if(flameChickRealtimeState==='polling'){
+    setOnlineInboxStatus('fallback','Fallback','Realtime is not connected. Automatic safety polling is active every '+Math.round(FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS/1000)+' seconds. '+(flameChickRealtimeLastError||'')+detail);return;
+  }
+  setOnlineInboxStatus('unknown','Connecting',flameChickRealtimeLastError||'Connecting to the Flame Chick Realtime order feed.'+detail);
 }
 function setInboxRefreshBusy(busy){
   const button=$('refreshInboxBtn');
@@ -2860,17 +2921,17 @@ async function fetchWebsiteOrders(cursor,limit=100){
   return {orders:rows.map(flameChickNormalizeOrder),nextCursor:'',hasMore:false,signalVersion:String(Date.now()),success:true};
 }
 
-async function loadInitialOnlineInbox(){
+async function loadInitialOnlineInbox(options={}){
   if(!FLAME_CHICK_ORDER_API_READY)return;
   if(!flameChickStaffSession?.access_token){setOnlineInboxStatus('signed-out','Sign in','Staff sign-in required to receive orders.');inboxOrders.clear();deliveryTasksByOrder.clear();dispatchRiders=[];renderKanban();return;}
   if(inboxInitialLoadPromise)return inboxInitialLoadPromise;
+  const refreshDispatch=options.refreshDispatch!==false;
   inboxInitialLoadPromise=(async()=>{
     try{
-      setOnlineInboxStatus('refreshing','Refreshing','Refreshing incoming online orders and delivery dispatch.');
       setInboxRefreshBusy(true);
+      setOnlineInboxConnectionStatus();
       const res=await fetchWebsiteOrders('',100);
       const freshOrders=new Map(res.orders.map(order=>[String(order.OrderID),order]));
-      // A Realtime/manual refresh must not erase an in-flight optimistic status.
       for(const [orderId,mutation] of statusMutationByOrder){
         const pendingOrder=freshOrders.get(orderId)||inboxOrders.get(orderId);
         if(!pendingOrder)continue;
@@ -2881,11 +2942,33 @@ async function loadInitialOnlineInbox(){
       consumeNewWebsiteOrderNotifications([...freshOrders.values()]);
       inboxOrders.clear();
       for(const [orderId,order] of freshOrders)inboxOrders.set(orderId,order);
-      try{await loadDeliveryDispatch();}catch(dispatchError){console.warn('Flame Chick dispatch board refresh failed',dispatchError);}
-      inboxLastSyncAt=Date.now();renderKanban();setOnlineInboxConnectionStatus();
-    }catch(e){setOnlineInboxStatus('error','Connection issue','Could not refresh online orders. Use the refresh control to retry.');console.error('Flame Chick order board failed',e);renderKanban();throw e;}
+      inboxOrderRefreshError='';
+      if(refreshDispatch){
+        try{
+          await loadDeliveryDispatch();
+          inboxDispatchRefreshError='';
+        }catch(dispatchError){
+          inboxDispatchRefreshError=String(dispatchError?.message||dispatchError||'Delivery dispatch refresh failed.');
+          console.warn('Flame Chick dispatch board refresh failed',dispatchError);
+        }
+      }
+      inboxLastSyncAt=Date.now();
+      renderKanban();
+    }catch(error){
+      inboxOrderRefreshError=String(error?.message||error||'Online orders refresh failed.');
+      console.error('Flame Chick order board failed',error);
+      renderKanban();
+      throw error;
+    }finally{
+      setOnlineInboxConnectionStatus();
+    }
   })();
-  try{return await inboxInitialLoadPromise;}finally{inboxInitialLoadPromise=null;setInboxRefreshBusy(false);}
+  try{return await inboxInitialLoadPromise;}
+  finally{
+    inboxInitialLoadPromise=null;
+    setInboxRefreshBusy(false);
+    setOnlineInboxConnectionStatus();
+  }
 }
 
 function inboxStatusClass(status){const s=String(status||'').toLowerCase(); if(s==='pending')return'pending'; if(s==='accepted')return'accepted'; if(s==='preparing')return'preparing'; if(s==='ready')return'ready'; if(s==='out for delivery')return'out'; if(['delivered','completed'].includes(s))return'done'; return''}

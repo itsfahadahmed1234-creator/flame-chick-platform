@@ -410,7 +410,7 @@ function startRiderRealtimeFallback(label="Realtime unavailable · automatic ref
   if(!navigator.onLine||!session?.access_token)return;
   riderRealtimeFallbackTimer=setInterval(()=>{
     if(navigator.onLine&&session?.access_token)scheduleRiderJobsRefresh();
-  },30000);
+  },60000);
 }
 async function startRiderRealtime(){
   stopRiderRealtime();

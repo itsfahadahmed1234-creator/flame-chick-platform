@@ -931,3 +931,37 @@ test("paid-order recovery still persists through the shared outbox transaction",
   assert.equal(paidRecovery.includes("del(STORES.queue"), false);
   assert.ok(persistence.includes("posOrderOutboxStore.persistOrderAndQueue(order,queued,{preserveLegacy:true})"));
 });
+
+
+test("Online Orders shows Realtime health separately from refresh activity and bounds disconnected polling",()=>{
+  const globals=sourceBetween(html,"let flameChickRealtimeClient=null","let inboxLastSyncAt=0;");
+  assert.match(globals,/FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS=60000/);
+  assert.match(globals,/FLAME_CHICK_API_GET_TIMEOUT_MS=15000/);
+  assert.match(globals,/inboxOrderRefreshError/);
+  const connection=sourceBetween(html,"function setOnlineInboxConnectionStatus(){","function setInboxRefreshBusy(busy){");
+  assert.match(connection,/flameChickRealtimeState==='connected'[\s\S]*'Live'/);
+  assert.match(connection,/flameChickRealtimeState==='polling'[\s\S]*'Fallback'/);
+  assert.match(connection,/inboxOrderRefreshError/);
+  assert.doesNotMatch(connection,/setOnlineInboxStatus\('refreshing'/);
+  const refresh=sourceBetween(html,"async function loadInitialOnlineInbox(options={}){","function inboxStatusClass(");
+  assert.doesNotMatch(refresh,/setOnlineInboxStatus\('refreshing'/);
+  assert.match(refresh,/setInboxRefreshBusy\(true\)/);
+  assert.match(refresh,/setOnlineInboxConnectionStatus\(\)/);
+  assert.match(refresh,/refreshDispatch=options\.refreshDispatch!==false/);
+  assert.match(refresh,/if\(refreshDispatch\)[\s\S]*loadDeliveryDispatch/);
+  const api=sourceBetween(html,"async function flameChickStaffApiFetch(url,method,body){","async function flameChickOrderRequest(");
+  assert.match(api,/FLAME_CHICK_API_GET_TIMEOUT_MS/);
+  assert.match(api,/AbortController/);
+  assert.match(api,/API_REQUEST_TIMEOUT/);
+  const realtime=sourceBetween(html,"let flameChickRealtimePendingOrders=false","async function loadDeliveryDispatch(){");
+  assert.match(realtime,/flameChickRealtimeRefreshQueued=true/);
+  assert.match(realtime,/scheduleFlameChickRealtimeRefresh\('queued'\)/);
+  assert.match(realtime,/FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS\)/);
+  assert.match(realtime,/did not confirm its subscription within 15 seconds/);
+  assert.match(realtime,/Realtime SUBSCRIBED/);
+  assert.match(realtime,/loadInitialOnlineInbox\(\{refreshDispatch:refreshDelivery\}\)/);
+  assert.doesNotMatch(realtime,/scheduleFlameChickRealtimeRefresh\('all'\);\s*return;\s*\}/);
+  const rider=readFileSync("apps/flame-chick-rider/index.html","utf8");
+  const fallback=sourceBetween(rider,"function startRiderRealtimeFallback(","async function startRiderRealtime(){");
+  assert.match(fallback,/\},60000\)/);
+});
