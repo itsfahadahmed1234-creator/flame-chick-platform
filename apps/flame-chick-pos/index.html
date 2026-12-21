@@ -4846,17 +4846,20 @@ async function renderTablesModal(){
   $('manageTablesBtn').style.display=activeDineCheckId&&$('orderType')?.value==='Dine-in'?'none':'';
   // Display the dialog immediately. The table board is terminal-local, so no
   // Production API request or network response gates opening this modal.
+  $('tablesModal').setAttribute('aria-busy','true');
   openModal('tablesModal');
   let orders=[];
   try{orders=await all(STORES.orders);}
   catch(error){
     if(generation!==tablesModalRenderGeneration)return;
+    $('tablesModal').setAttribute('aria-busy','false');
     $('tablesMeta').textContent='Local table state unavailable';
     $('tablesBody').innerHTML='<div class="empty">Could not read local table state. Your saved orders have not been changed.</div>';
     console.warn('Local Dine-in table list could not be loaded.',error?.message||error);
     return;
   }
   if(generation!==tablesModalRenderGeneration||!$('tablesModal')?.classList.contains('open'))return;
+  $('tablesModal').setAttribute('aria-busy','false');
   const active=activeDineCheckId?orders.find(order=>String(order.localOrderId)===String(activeDineCheckId)):null;
   const moving=!!activeDineCheckId&&$('orderType')?.value==='Dine-in'&&active?.dineInLifecycleVersion!==2;
   $('tablesModalTitle').textContent=moving?'Move Legacy Check':'Open Tables';

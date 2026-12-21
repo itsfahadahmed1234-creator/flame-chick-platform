@@ -116,6 +116,8 @@ test("Production table and payment verification do not rely on the newest Histor
   const tables = sourceBetween(html, "async function renderTablesModal(){", "async function transferActiveDineCheckToTable(");
   assert.match(tables,/openModal\('tablesModal'\)/);
   assert.ok(tables.indexOf("openModal('tablesModal')")<tables.indexOf("await all(STORES.orders)"));
+  assert.match(tables,/setAttribute\('aria-busy','true'\)/);
+  assert.match(tables,/setAttribute\('aria-busy','false'\)/);
   assert.doesNotMatch(tables,/hydrateRemoteDineInTableIndex|fetchServerOpenDineInChecks|remoteDineChecksByTable/);
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
   assert.match(tables,/Only an open local V2 order keeps a table open/);
