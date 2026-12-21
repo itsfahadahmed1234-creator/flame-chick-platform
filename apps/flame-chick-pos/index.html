@@ -4805,15 +4805,15 @@ async function openDineInTableChoices(table,orders){
 }
 async function renderTablesModal(){
   const orders=await all(STORES.orders);
-  // Keep the Production lookup solely as a legacy-check recovery list. It never
-  // marks a V2 table occupied or prevents a new independent local order.
+  // Keep the Production lookup solely as a legacy-check recovery list.
+  // V2 table ownership is determined only by this terminal's open local order.
   await hydrateRemoteDineInTableIndex(orders);
   const active=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
   const moving=!!activeDineCheckId&&$('orderType')?.value==='Dine-in'&&active?.dineInLifecycleVersion!==2;
   $('tablesModalTitle').textContent=moving?'Move Legacy Check':'Open Tables';
   $('tablesModalHint').textContent=moving
     ?'Legacy Production checks retain their existing guarded transfer path.'
-    :'A table stays tied to its open local order until Take Payment & Close Table completes locally. Synchronization can happen afterwards; Production does not reserve tables.';
+    :'Table availability is local to this POS. A table stays tied to its open local order until Take Payment & Close Table completes locally. Synchronization can happen afterwards; Production does not reserve tables.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{
