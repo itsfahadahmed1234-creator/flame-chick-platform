@@ -289,7 +289,6 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       const payload = JSON.parse(String(init?.body || "{}")).p_payload;
       posSyncPayloads.push(payload);
       if (payload.source!=="pos" || payload.actor_user_id!==authenticatedUserId ||
-          payload.catalog_lease_issuer_user_id!==leaseIssuerUserId ||
           payload.branch_id!==branchId || payload.fulfillment_type!=="dine_in" ||
           payload.payment_method_summary!==null || payload.total!==payload.subtotal ||
           !/^[0-9a-f]{64}$/.test(String(payload.request_hash))) {
@@ -437,6 +436,10 @@ Deno.test("authenticated POS sync prices from its exact historical V3 publicatio
       throw new Error("A tampered offline catalog lease was accepted.");
     }
 
+
+    if(posSyncPayloads[0]?.catalog_lease_issuer_user_id!==leaseIssuerUserId){
+      throw new Error("The signed catalog lease issuer was not retained separately from the current sync actor.");
+    }
 
     const countBeforeExactRetry=posSyncPayloads.length;
     const exactRetry = await invokePos(body);
