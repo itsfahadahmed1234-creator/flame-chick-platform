@@ -77,19 +77,19 @@ test('POS coalesces order and delivery events into one inbox/dispatch refresh', 
 });
 
 test('POS Realtime listeners distinguish order changes from delivery changes', () => {
-  assert.match(source, /channel\\.on\\('broadcast',\\{event:'orders_changed'\\},\\(\\)=>scheduleFlameChickRealtimeRefresh\\('orders'\\)\\)/);
-  assert.match(source, /channel\\.on\\('broadcast',\\{event:'delivery_changed'\\},\\(\\)=>scheduleFlameChickRealtimeRefresh\\('delivery'\\)\\)/);
+  assert.match(source, /channel\.on\('broadcast',\{event:'orders_changed'\},\(\)=>scheduleFlameChickRealtimeRefresh\('orders'\)\)/);
+  assert.match(source, /channel\.on\('broadcast',\{event:'delivery_changed'\},\(\)=>scheduleFlameChickRealtimeRefresh\('delivery'\)\)/);
 });
 
 test('POS refresh scheduler scopes delivery reads separately from order reads', () => {
   const scheduler = schedulerSource();
-  assert.match(scheduler,/if\\(refreshOrders\\)await loadInitialOnlineInbox\\(\\{refreshDispatch:refreshDelivery\\}\\)/);
-  assert.match(scheduler,/else if\\(refreshDelivery\\)\\{/);
-  assert.doesNotMatch(scheduler,/await loadInitialOnlineInbox\\(\\);\\s*await loadDeliveryDispatch\\(\\)/);
+  assert.match(scheduler,/if\(refreshOrders\)await loadInitialOnlineInbox\(\{refreshDispatch:refreshDelivery\}\)/);
+  assert.match(scheduler,/else if\(refreshDelivery\)\{/);
+  assert.doesNotMatch(scheduler,/await loadInitialOnlineInbox\(\);\s*await loadDeliveryDispatch\(\)/);
 });
 
 test('POS keeps the 120-second healthy safety refresh and one-minute Realtime fallback', () => {
-  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\\([\\s\\S]{0,260}?\\},120000\\)/);
-  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\\([\\s\\S]{0,260}?\\},FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS\\)/);
+  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\([\s\S]{0,260}?\},120000\)/);
+  assert.match(source, /flameChickRealtimeRefreshTimer=setInterval\([\s\S]{0,260}?\},FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS\)/);
   assert.match(source,/FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS=60000/);
 });
