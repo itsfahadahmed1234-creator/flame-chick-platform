@@ -1656,6 +1656,7 @@ let flameChickRealtimeClient=null,flameChickRealtimeChannel=null,flameChickRealt
 let flameChickRealtimeReconnectTimer=null,flameChickRealtimeHandshakeTimer=null,flameChickRealtimeReconnectAttempts=0,flameChickRealtimeGeneration=0,flameChickRealtimeStartPromise=null;
 let flameChickRealtimeState="off",flameChickRealtimeLastError="";
 const FLAME_CHICK_REALTIME_EVENTS_PER_SECOND=4;
+// One-minute fallback is a safety net only; verified Realtime stays event-driven.
 const FLAME_CHICK_REALTIME_FALLBACK_REFRESH_MS=60000;
 const FLAME_CHICK_API_GET_TIMEOUT_MS=15000;
 const FLAME_CHICK_API_WRITE_TIMEOUT_MS=25000;
