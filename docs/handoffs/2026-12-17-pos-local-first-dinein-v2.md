@@ -34,10 +34,9 @@ The table is locally OPEN from the first successful local save until **Take Paym
 
 ## Table board behavior
 
-- The board reads local IndexedDB orders for local availability; Production does not reserve or release tables.
+- The board reads local IndexedDB orders for local availability. Opening the table chooser never waits for a Production query. Production does not reserve or release tables; legacy Production orders remain historical/recovery records only and cannot block a new local V2 order.
 - A table with one active local V2 order reopens that exact `localOrderId` directly. It does not show a **New Order** action while the order is open.
 - If old data contains multiple active checks for a table, show a recovery list of those existing checks but do not allow a new order until they have been closed.
-- Legacy Production-linked checks also block a new local V2 order for that table until the legacy check is closed.
 - The table remains locally OPEN until **Take Payment & Close Table** marks the order completed/paid locally. It becomes AVAILABLE before Production acknowledgement; sync success is not the table-release condition.
 - Legacy Production-linked Dine-in checks are a compatibility path only. Keep their existing exact-order recovery/edit/settlement path available as a separately identified legacy entry; do not overlay them onto or silently convert a V2 local order.
 - Do not restore scheduled Dine-in/preorder functionality. Product/deal availability schedules remain unchanged.
@@ -47,7 +46,7 @@ The table is locally OPEN from the first successful local save until **Take Paym
 - Production receives only final closed Dine-in orders from the new V2 flow. It stores table ID and table-label snapshot as historical metadata with the order.
 - Production does not manage terminal-local table occupancy.
 - Drop the partial unique index `orders_one_active_dine_in_check_per_table_idx` in a forward-only migration. It is a cross-terminal Production reservation: a legacy unfinished check can reject a new V2 create at INSERT time, before the same transaction applies its full payment and marks the V2 order completed. The database must retain table metadata for history but must not reserve tables or block independent order identities.
-- Keep branch/staff authorization, published V3 catalog validation, item/modifier/deal validation, price snapshots, payment ledger/idempotency, exact acknowledgement and replay protection.
+- Keep branch/staff authorization, published V3 catalog validation, item/modifier/deal validation, price snapshots, payment ledger/idempotency, exact acknowledgement and replay protection. A legacy order sync or staff-session refresh must not invalidate the new-check catalog lease; rehydrate the exact saved lease when valid, refresh the staff session before issuing a replacement, and serialize concurrent lease refreshes by user/branch/publication/version.
 - Final order and full payment must remain one database transaction. The current Order API/RPC path already supports create-plus-payment; reuse it and verify the actual table metadata in its acknowledgement.
 - No new cross-terminal lease, table lock, shared IndexedDB, or server reservation system.
 

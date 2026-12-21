@@ -556,26 +556,20 @@ test("the original POS creation time is carried through sync as placed_at withou
 });
 
 
-test("Dine-in table board keeps legacy Production checks recoverable without letting them reserve V2 tables",()=>{
+test("Open Tables renders immediately from local IndexedDB and never waits for Production table reads",()=>{
   const hydration=sourceBetween(html,"const REMOTE_DINEIN_SNAPSHOT_VERSION=1;","function mergeHistoryRows(");
   assert.match(hydration,/open-dinein-production-v1:/);
   assert.match(hydration,/STORES\.settings/);
-  assert.match(hydration,/state='cached'/);
-  assert.match(hydration,/remote\?\.raw\?\.fulfillment_type/);
   assert.match(hydration,/hasLocalDineInMatch\(localRows,remote\)/);
-  const boardFetch=sourceBetween(html,"async function fetchServerOpenDineInChecks(){","const REMOTE_DINEIN_SNAPSHOT_VERSION=1;");
-  assert.match(boardFetch,/POS_DINE_IN_BOARD_RESPONSE_INVALID/);
-  assert.match(boardFetch,/last verified table snapshot will be retained/);
   const tables=sourceBetween(html,"async function renderTablesModal(){","async function transferActiveDineCheckToTable(");
-  assert.match(tables,/await hydrateRemoteDineInTableIndex\(orders\)/);
+  assert.match(tables,/openModal\('tablesModal'\)/);
+  assert.ok(tables.indexOf("openModal('tablesModal')")<tables.indexOf("await all(STORES.orders)"));
+  assert.doesNotMatch(tables,/hydrateRemoteDineInTableIndex|fetchServerOpenDineInChecks/);
   assert.match(tables,/localDineInV2ChecksForTable\(orders,table\)/);
-  assert.match(tables,/legacyAvailable/);
   assert.match(tables,/AVAILABLE/);
-  assert.match(tables,/Table availability is local to this POS/);
-  assert.doesNotMatch(tables,/remoteDineChecksByTable[^;]*disabled/);
-  const legacyChooser=sourceBetween(html,"async function openDineInTableChoices(table,orders){","async function renderTablesModal(){");
-  assert.match(legacyChooser,/data-open-legacy-remote/);
-  assert.match(legacyChooser,/openRemoteDineInCheck\(remote,table\)/);
+  assert.match(tables,/Only an open local V2 order keeps a table open/);
+  assert.match(tables,/Production does not reserve tables/);
+  assert.doesNotMatch(tables,/remoteDineChecksByTable|legacyAvailable/);
 });
 
 test("local Production-row suppression requires a matching non-empty immutable identity",()=>{
@@ -607,8 +601,8 @@ test("local-first Dine-in board reopens the table's existing check and starts on
   const start=sourceBetween(html,"async function startNewLocalDineInV2Order(table){","async function openDineInTableChoices(table,orders){");
   assert.match(start,/showPage\('new'\)/);
   assert.match(start,/localDineInV2ChecksForTable\(savedRows,table\)/);
-  assert.match(start,/legacyLocal\.length\|\|remote/);
-  assert.doesNotMatch(start,/fetchServerOpenDineInChecks/);
+  assert.doesNotMatch(start,/legacyLocal|remoteDineChecksByTable|fetchServerOpenDineInChecks/);
+  assert.match(start,/localDineInV2ChecksForTable\(savedRows,table\)/);
 });
 
 test("Realtime fallback reconnects with backoff and ignores callbacks from stale channels",()=>{
@@ -662,6 +656,19 @@ test("outbox retry policy includes fresh pending orders and recovers interrupted
 });
 
 
+test("new local Dine-in checks rehydrate exact saved authorization and recover after a legacy order session refresh",()=>{
+  const lease=sourceBetween(html,"function isPosCatalogLeaseUsable(","function adaptFlameChickCatalog(");
+  assert.match(lease,/let posCatalogLeaseRefreshPromise=null/);
+  assert.match(lease,/performPosCatalogLeaseRefresh\(snapshot,branchId,userId\)/);
+  assert.match(lease,/flameChickEnsureFreshStaffSession\(\)/);
+  assert.match(lease,/posCatalogLeaseRefreshKey===key/);
+  assert.match(lease,/if\(isPosCatalogLeaseUsable\(persistedLease,snapshot,activeBranchId\)\)/);
+  assert.match(lease,/await refreshPosCatalogLease\(snapshot,true\)/);
+  assert.match(lease,/catalogSnapshot\?\.publicationId/);
+  assert.match(lease,/saved\.lease=lease/);
+  const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
+  assert.match(save,/ensurePosCatalogLeaseForNewDineIn\(pinnedSnapshot,activeBranchId\)/);
+});
 test("Dine-in V2 saves one table-bound local order and prints only its first Counter Receipt",()=>{
   const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
   const marker=save.indexOf("if(order?.dineInLifecycleVersion===2||!order){");
@@ -701,6 +708,8 @@ test("pinned Dine-in catalog snapshots survive a missing or replaced current-men
   const save=sourceBetween(html,"async function saveLocalOrder(){","async function reconcileLocalOrderOnServer(");
   assert.match(save,/dineInBranchId:activeBranchId/);
   assert.match(save,/if\(isNewLocalCheck\)[\s\S]*localDineInV2ChecksForTable\(savedRows,table\)/);
+  assert.match(save,/ensurePosCatalogLeaseForNewDineIn\(pinnedSnapshot,activeBranchId\)/);
+  assert.doesNotMatch(save,/legacyOpen|remoteOpen|remoteDineChecksByTable/);
   assert.match(save,/use Take Payment & Close Table before starting another order/);
   const check=sourceBetween(html,"function localDineInV2ChecksForTable","async function openLocalDineInV2Check");
   assert.match(check,/order\.dineInBranchId/);

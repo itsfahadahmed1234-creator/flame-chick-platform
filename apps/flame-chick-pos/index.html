@@ -3746,11 +3746,14 @@ function isPosCatalogLeaseUsable(lease,snapshot,branchId){
   const expiry=Date.parse(String(lease.expires_at||''));
   return Number.isFinite(expiry)&&expiry>Date.now()+30_000;
 }
-async function refreshPosCatalogLease(snapshot=catalogSnapshot,force=false){
-  const branchId=String(flameChickStaffProfile?.branch_id||'');
-  if(!snapshot||snapshot.schemaVersion!==3||!branchId||
-     !flameChickStaffSession?.access_token||!navigator.onLine)return false;
-  if(!force&&isPosCatalogLeaseUsable(posCatalogLease,snapshot,branchId))return true;
+let posCatalogLeaseRefreshPromise=null;
+let posCatalogLeaseRefreshKey='';
+async function performPosCatalogLeaseRefresh(snapshot,branchId,userId){
+  await flameChickEnsureFreshStaffSession();
+  if(String(flameChickStaffSession?.user?.id||'')!==userId||
+     String(flameChickStaffProfile?.branch_id||'')!==branchId){
+    throw new Error('The active staff or branch changed while preparing the Dine-in authorization. Retry from the correct branch.');
+  }
   const response=await flameChickOrderRequest('POST',null,{
     action:'issue_pos_catalog_lease',
     publication_id:snapshot.publicationId,
@@ -3762,11 +3765,11 @@ async function refreshPosCatalogLease(snapshot=catalogSnapshot,force=false){
      Number(response.publication_number)!==Number(snapshot.publicationNumber)||
      String(response.version_id||'')!==String(snapshot.versionId)||
      String(response.restaurant_id||'')!==String(snapshot.restaurantId)||
-     String(response.staff_user_id||'')!==String(flameChickStaffSession?.user?.id||'')||
+     String(response.staff_user_id||'')!==userId||
      !response.issued_at||!response.expires_at){
     throw new Error('The Order API did not confirm the exact staff, branch and catalog authorization.');
   }
-  posCatalogLease={
+  const lease={
     catalog_lease_token:response.catalog_lease_token,
     issued_at:response.issued_at,
     expires_at:response.expires_at,
@@ -3780,10 +3783,85 @@ async function refreshPosCatalogLease(snapshot=catalogSnapshot,force=false){
   const saved=await get(STORES.catalog,'snapshot');
   if(saved?.value&&String(saved.value.publicationId)===String(snapshot.publicationId)&&
      String(saved.value.versionId)===String(snapshot.versionId)){
-    saved.lease=posCatalogLease;
+    saved.lease=lease;
     await put(STORES.catalog,saved);
   }
-  return true;
+  if(String(flameChickStaffSession?.user?.id||'')===userId&&
+     String(flameChickStaffProfile?.branch_id||'')===branchId&&
+     String(catalogSnapshot?.publicationId||'')===String(snapshot.publicationId)&&
+     String(catalogSnapshot?.versionId||'')===String(snapshot.versionId)){
+    posCatalogLease=lease;
+  }
+  return lease;
+}
+async function refreshPosCatalogLease(snapshot=catalogSnapshot,force=false){
+  const branchId=String(flameChickStaffProfile?.branch_id||'');
+  const userId=String(flameChickStaffSession?.user?.id||'');
+  if(!snapshot||snapshot.schemaVersion!==3||!branchId||!userId||
+     !flameChickStaffSession?.access_token||!navigator.onLine)return false;
+  if(!force&&isPosCatalogLeaseUsable(posCatalogLease,snapshot,branchId))return true;
+  const key=[userId,branchId,snapshot.publicationId,snapshot.versionId].join(':');
+  if(posCatalogLeaseRefreshPromise&&posCatalogLeaseRefreshKey===key){
+    const lease=await posCatalogLeaseRefreshPromise;
+    return isPosCatalogLeaseUsable(lease,snapshot,branchId);
+  }
+  const pending=performPosCatalogLeaseRefresh(snapshot,branchId,userId);
+  posCatalogLeaseRefreshPromise=pending;
+  posCatalogLeaseRefreshKey=key;
+  try{
+    const lease=await pending;
+    return isPosCatalogLeaseUsable(lease,snapshot,branchId);
+  }finally{
+    if(posCatalogLeaseRefreshPromise===pending){
+      posCatalogLeaseRefreshPromise=null;
+      posCatalogLeaseRefreshKey='';
+    }
+  }
+}
+async function ensurePosCatalogLeaseForNewDineIn(snapshot,branchId){
+  if(!snapshot||snapshot.schemaVersion!==3)throw new Error('A verified published V3 catalog is required before starting a new Dine-in order.');
+  if(!flameChickStaffSession?.access_token||!flameChickStaffProfile?.branch_id){
+    if(!navigator.onLine)throw new Error('Reconnect and verify your Flame Chick staff session before starting a new offline Dine-in order.');
+    const restored=await restoreFlameChickStaffSession();
+    if(!restored)throw new Error('Your Flame Chick staff session could not be restored. Sign in again before starting a Dine-in order.');
+  }
+  await flameChickEnsureFreshStaffSession();
+  const activeBranchId=String(flameChickStaffProfile?.branch_id||'');
+  const userId=String(flameChickStaffSession?.user?.id||'');
+  if(!activeBranchId||activeBranchId!==String(branchId||'')||!userId){
+    throw new Error('The active cashier session is not verified for this branch. Reopen the staff session and retry.');
+  }
+  const saved=await get(STORES.catalog,'snapshot');
+  const savedMatches=!!(saved?.value&&
+    String(saved.value.publicationId)===String(snapshot.publicationId)&&
+    String(saved.value.versionId)===String(snapshot.versionId)&&
+    Number(saved.value.publicationNumber)===Number(snapshot.publicationNumber));
+  const persistedLease=savedMatches?saved.lease:null;
+  if(isPosCatalogLeaseUsable(persistedLease,snapshot,activeBranchId)){
+    posCatalogLease=persistedLease;
+    return true;
+  }
+  if(isPosCatalogLeaseUsable(posCatalogLease,snapshot,activeBranchId)){
+    if(savedMatches){saved.lease=posCatalogLease;await put(STORES.catalog,saved);}
+    return true;
+  }
+  if(!navigator.onLine){
+    throw new Error('This POS is offline and its saved catalog authorization has expired. Reconnect while signed in to refresh it before starting a new Dine-in order.');
+  }
+  let refreshError=null;
+  try{await refreshPosCatalogLease(snapshot,true);}
+  catch(error){refreshError=error;}
+  const latest=await get(STORES.catalog,'snapshot');
+  const latestLease=latest?.value&&
+    String(latest.value.publicationId)===String(snapshot.publicationId)&&
+    String(latest.value.versionId)===String(snapshot.versionId)?latest.lease:null;
+  if(isPosCatalogLeaseUsable(latestLease,snapshot,activeBranchId)){
+    posCatalogLease=latestLease;
+    return true;
+  }
+  if(isPosCatalogLeaseUsable(posCatalogLease,snapshot,activeBranchId))return true;
+  if(refreshError)throw new Error('Could not refresh the Dine-in catalog authorization: '+String(refreshError.message||refreshError));
+  throw new Error('The Order API did not issue a valid authorization for the current cashier, branch and menu. Please retry while connected.');
 }
 function adaptFlameChickCatalog(snapshot){
   const result=window.FlameChickPosCatalogV3?.adapt(snapshot,{
@@ -4713,21 +4791,9 @@ async function startNewLocalDineInV2Order(table){
   if(!table||table.active===false)return false;
   const savedRows=await all(STORES.orders);
   const existingLocalChecks=localDineInV2ChecksForTable(savedRows,table);
-  if(existingLocalChecks.length===1){
-    return openLocalDineInV2Check(existingLocalChecks[0].localOrderId);
-  }
+  if(existingLocalChecks.length===1)return openLocalDineInV2Check(existingLocalChecks[0].localOrderId);
   if(existingLocalChecks.length>1){
-    showToast(table.name+' already has multiple open local Dine-in checks from an earlier session. Reopen and close them before starting another order.');
-    return false;
-  }
-  const legacyLocal=savedRows.filter(order=>
-    order?.fulfillmentType==='Dine-in'&&order.dineInLifecycleVersion!==2&&
-    (String(order.tableId||'')===String(table.id)||String(order.tableNumber||'')===String(table.name))&&
-    !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase())
-  );
-  const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name));
-  if(legacyLocal.length||remote){
-    showToast(table.name+' already has an open Dine-in check. Reopen and close that order before starting another one.');
+    showToast(table.name+' already has multiple open local Dine-in orders from an earlier session. Reopen and close those local orders before starting another.');
     return false;
   }
   if(activeDineCheckId){
@@ -4753,81 +4819,59 @@ async function startNewLocalDineInV2Order(table){
 async function openDineInTableChoices(table,orders){
   if(!table)return;
   const v2Checks=localDineInV2ChecksForTable(orders,table);
-  const legacyLocal=orders.filter(order=>
-    order?.fulfillmentType==='Dine-in'&&order.dineInLifecycleVersion!==2&&
-    (String(order.tableId||'')===String(table.id)||String(order.tableNumber||'')===String(table.name))&&
-    !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase())
-  );
-  const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name))||null;
-  const remoteAlreadyListed=!!(remote&&legacyLocal.some(order=>String(order.serverOrderId||'')===String(remote.serverOrderId||'')));
-  const hasRemoteRecovery=!!remote&&!remoteAlreadyListed;
-
-  // An open local order owns this table on this terminal until the cashier
-  // completes Take Payment & Close Table. Reopening resumes the same order.
-  if(v2Checks.length===1&&!legacyLocal.length&&!hasRemoteRecovery){
-    return openLocalDineInV2Check(v2Checks[0].localOrderId);
-  }
-  if(!v2Checks.length&&!legacyLocal.length&&!hasRemoteRecovery){
-    await startNewLocalDineInV2Order(table);return;
-  }
-  $('choiceTitle').textContent=table.name+' · Open Dine-in order';
-  const v2Html=v2Checks.map(order=>
+  // Production order rows are historical records, not table reservations.
+  // A single local V2 check is the only active owner on this POS terminal.
+  if(v2Checks.length===1)return openLocalDineInV2Check(v2Checks[0].localOrderId);
+  if(v2Checks.length===0){await startNewLocalDineInV2Order(table);return;}
+  $('choiceTitle').textContent=table.name+' · Existing local orders';
+  $('choiceBody').innerHTML=v2Checks.map(order=>
     '<button type="button" class="size-box" data-open-v2-check="'+esc(order.localOrderId)+'">'+
       '<strong>Local order · '+esc(order.localOrderId)+'</strong>'+
       '<small>Rs. '+money(order.total||0)+' · '+(order.items||[]).reduce((n,item)=>n+(Number(item.quantity)||1),0)+' items · '+esc(new Date(order.createdAt||Date.now()).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'</small>'+
     '</button>'
-  ).join('');
-  const legacyHtml=legacyLocal.map(order=>
-    '<button type="button" class="size-box" data-open-legacy-local="'+esc(order.localOrderId)+'">'+
-      '<strong>Legacy Production check</strong>'+
-      '<small>'+esc(order.serverOrderNumber||order.serverOrderId||order.localOrderId)+' · '+esc(order.status||'Open')+'</small>'+
-    '</button>'
-  ).join('');
-  const remoteHtml=hasRemoteRecovery
-    ?'<button type="button" class="size-box" data-open-legacy-remote><strong>Legacy Production check</strong><small>'+esc(remote.OrderNumber||remote.serverOrderNumber||remote.serverOrderId||'Open check')+' · Open from Production recovery</small></button>'
-    :'';
-  const count=v2Checks.length+legacyLocal.length+(hasRemoteRecovery?1:0);
-  $('choiceBody').innerHTML=
-    (v2Html||'')+(legacyHtml||'')+(remoteHtml||'')+
-    '<p class="choice-sub">'+
-      (count>1
-        ?'This table has more than one open check from an earlier POS session. Reopen and close the existing checks before creating another order.'
-        :'This table already has an open order. Reopen it and use Take Payment & Close Table to release the table locally. Synchronization can happen afterwards.')+
-    '</p>';
-  $('choiceBody').querySelectorAll('[data-open-v2-check]').forEach(button=>button.onclick=()=>openLocalDineInV2Check(button.dataset.openV2Check));
-  $('choiceBody').querySelectorAll('[data-open-legacy-local]').forEach(button=>button.onclick=async()=>{
-    closeModal('choiceModal');await openOrStartTable(table.id);
-  });
-  $('choiceBody').querySelector('[data-open-legacy-remote]')?.addEventListener('click',async()=>{
-    closeModal('choiceModal');await openRemoteDineInCheck(remote,table);
-  });
+  ).join('')+
+    '<p class="choice-sub">This table already has more than one open local order from an earlier session. Close the existing local orders before creating another.</p>';
+  $('choiceBody').querySelectorAll('[data-open-v2-check]').forEach(button=>
+    button.onclick=()=>openLocalDineInV2Check(button.dataset.openV2Check)
+  );
   openModal('choiceModal');
 }
+let tablesModalRenderGeneration=0;
 async function renderTablesModal(){
-  const orders=await all(STORES.orders);
-  // Keep the Production lookup solely as a legacy-check recovery list.
-  // V2 table ownership is determined only by this terminal's open local order.
-  await hydrateRemoteDineInTableIndex(orders);
-  const active=activeDineCheckId?await get(STORES.orders,activeDineCheckId):null;
+  const generation=++tablesModalRenderGeneration;
+  $('tablesModalTitle').textContent='Open Tables';
+  $('tablesModalHint').textContent='Table availability is local to this POS. Only an open local V2 order keeps a table open; completed orders release it before Production sync. Production does not reserve tables.';
+  $('tablesMeta').textContent='Loading local table state…';
+  $('tablesBody').innerHTML='<div class="empty">Loading local tables…</div>';
+  $('manageTablesBtn').style.display=activeDineCheckId&&$('orderType')?.value==='Dine-in'?'none':'';
+  // Display the dialog immediately. The table board is terminal-local, so no
+  // Production API request or network response gates opening this modal.
+  openModal('tablesModal');
+  let orders=[];
+  try{orders=await all(STORES.orders);}
+  catch(error){
+    if(generation!==tablesModalRenderGeneration)return;
+    $('tablesMeta').textContent='Local table state unavailable';
+    $('tablesBody').innerHTML='<div class="empty">Could not read local table state. Your saved orders have not been changed.</div>';
+    console.warn('Local Dine-in table list could not be loaded.',error?.message||error);
+    return;
+  }
+  if(generation!==tablesModalRenderGeneration||!$('tablesModal')?.classList.contains('open'))return;
+  const active=activeDineCheckId?orders.find(order=>String(order.localOrderId)===String(activeDineCheckId)):null;
   const moving=!!activeDineCheckId&&$('orderType')?.value==='Dine-in'&&active?.dineInLifecycleVersion!==2;
   $('tablesModalTitle').textContent=moving?'Move Legacy Check':'Open Tables';
   $('tablesModalHint').textContent=moving
-    ?'Legacy Production checks retain their existing guarded transfer path.'
-    :'Table availability is local to this POS. A table stays tied to its open local order until Take Payment & Close Table completes locally. Synchronization can happen afterwards; Production does not reserve tables.';
+    ?'Legacy checks can be moved only before their Production order identity is created.'
+    :'Table availability is local to this POS. Only an open local V2 order keeps a table open; completed orders release it before Production sync. Production does not reserve tables.';
   $('manageTablesBtn').style.display=moving?'none':'';
   const current=findTable(selectedTableId);
   const tiles=activeTables().map(table=>{
     const localChecks=localDineInV2ChecksForTable(orders,table);
     const isCurrent=current&&String(current.id)===String(table.id);
-    const legacy=orders.find(order=>order?.fulfillmentType==='Dine-in'&&order.dineInLifecycleVersion!==2&&
-      (String(order.tableId||'')===String(table.id)||String(order.tableNumber||'')===String(table.name))&&
-      !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(order.status||'').toLowerCase()));
-    const remote=remoteDineChecksByTable.get(String(table.id))||remoteDineChecksByTable.get(String(table.name));
-    const legacyAvailable=!!(legacy||remote);
-    const state=isCurrent?'CURRENT':(localChecks.length?'OPEN · '+localChecks.length+' LOCAL':legacyAvailable?'OPEN · LEGACY':'AVAILABLE');
+    const state=isCurrent?'CURRENT':(localChecks.length?'OPEN · '+localChecks.length+' LOCAL':'AVAILABLE');
     const detail=localChecks.length
       ?(localChecks.length===1?'Open local order · tap to reopen':localChecks.length+' open local orders · close them before starting another')
-      :(legacyAvailable?'Legacy open check · tap to recover':'Available · tap to start a local order');
+      :'Available · tap to start a local order';
     return '<button type="button" class="table-tile '+(localChecks.length?'open ':'')+(isCurrent?'current ':'')+
       '" data-open-table="'+esc(table.id)+'">'+
       '<div class="table-name">'+esc(table.name)+'</div><div class="table-state">'+esc(state)+'</div>'+
@@ -4847,7 +4891,6 @@ async function renderTablesModal(){
     }
     await openDineInTableChoices(target,orders);
   });
-  openModal('tablesModal');
 }
 async function transferActiveDineCheckToTable(tableId){
   const target=findTable(tableId);
@@ -5329,20 +5372,16 @@ async function saveLocalOrder(){
           showToast(table.name+' already has an open local Dine-in order. Reopen it and use Take Payment & Close Table before starting another order.');
           return;
         }
-        const legacyOpen=savedRows.some(saved=>
-          saved?.fulfillmentType==='Dine-in'&&saved.dineInLifecycleVersion!==2&&
-          (String(saved.tableId||'')===String(table.id)||String(saved.tableNumber||'')===String(table.name))&&
-          !['completed','cancelled','merged','scheduled','rejected','returned'].includes(String(saved.status||'').toLowerCase())
-        );
-        const remoteOpen=remoteDineChecksByTable.has(String(table.id))||remoteDineChecksByTable.has(String(table.name));
-        if(legacyOpen||remoteOpen){
-          showToast(table.name+' already has an open Dine-in check. Reopen and close it before starting another order.');
-          return;
-        }
+        // Legacy Production rows are historical orders, never local table locks.
       }
-      const activeBranchId=String(flameChickStaffProfile?.branch_id||'');
+      let activeBranchId=String(flameChickStaffProfile?.branch_id||'');
+      if(!activeBranchId&&navigator.onLine&&flameChickStaffSession?.access_token){
+        try{
+          if(await restoreFlameChickStaffSession())activeBranchId=String(flameChickStaffProfile?.branch_id||'');
+        }catch(error){console.warn('Dine-in staff context restoration will retry.',error?.message||error);}
+      }
       if(!activeBranchId){
-        showToast('Sign in once while connected so this offline Dine-in check can be bound to its authorised branch.');
+        showToast('Verify your Flame Chick staff session while connected before starting a new offline Dine-in check.');
         return;
       }
       if(order&&String(order.dineInBranchId||'')!==activeBranchId){
@@ -5362,12 +5401,9 @@ async function saveLocalOrder(){
         return;
       }
       if(isNewLocalCheck){
-        if(navigator.onLine){
-          try{await refreshPosCatalogLease(pinnedSnapshot,true);}
-          catch(error){console.warn('Could not obtain offline Dine-in catalog authorization.',error?.message||error);}
-        }
-        if(!isPosCatalogLeaseUsable(posCatalogLease,pinnedSnapshot,activeBranchId)){
-          showToast('Connect to Flame Chick and refresh the menu while signed in before starting a new offline Dine-in check. The server must issue a valid catalog authorization first.');
+        try{await ensurePosCatalogLeaseForNewDineIn(pinnedSnapshot,activeBranchId);}
+        catch(error){
+          showToast(error?.message||'The Dine-in catalog authorization could not be verified. Your cart remains unchanged.');
           return;
         }
       }
