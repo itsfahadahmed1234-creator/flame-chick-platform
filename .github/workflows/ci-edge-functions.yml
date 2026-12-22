@@ -23,6 +23,25 @@ on:
       - "tests/order-api-deployment-bundle.test.mjs"
       - "supabase/functions/_shared/website-order-quote-token.mjs"
       - ".github/workflows/ci-edge-functions.yml"
+  pull_request:
+    branches:
+      - release/pos-rider-delivery-optimization-2026-11-28
+    paths:
+      - "supabase/functions/**"
+      - "apps/flame-chick-website/js/catalog-v3.js"
+      - "apps/flame-chick-website/js/catalog-v3-deal-view.js"
+      - "tests/flame-chick-order-pricing.test.mjs"
+      - "apps/flame-chick-pos/index.html"
+      - "apps/flame-chick-pos/tests/online-order-sound-and-live-indicator.test.cjs"
+      - "tests/edge-function-contract-hygiene.test.mjs"
+      - "supabase/functions/flame-chick-order-api/index_test.ts"
+      - "supabase/migrations/20261124050000_flame_chick_unified_pos_order_sync_v1.sql"
+      - "tests/fixtures/flame-chick-published-menu-v3-fixture.cjs"
+      - "ops/catalog-drafts/flame-chick-published-menu-2026-11-23.v3-draft.json"
+      - "tests/website-order-quote-token.test.mjs"
+      - "tests/order-api-deployment-bundle.test.mjs"
+      - "supabase/functions/_shared/website-order-quote-token.mjs"
+      - ".github/workflows/ci-edge-functions.yml"
 
 permissions:
   contents: read
