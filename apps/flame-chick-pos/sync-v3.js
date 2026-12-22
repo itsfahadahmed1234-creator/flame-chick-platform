@@ -239,19 +239,31 @@
       const address = String(identity.address || '').trim();
       if (address.length < 5 || address.length > 1000) throw fail('Enter a complete delivery address.', 'POS_DELIVERY_ADDRESS_INVALID');
       const areaChoice = String(identity.area || '').trim();
-      const configuredFeeSnapshot = identity.deliveryFeeWaived === true
-        ? identity.deliveryFeeBeforeWaiver
-        : identity.deliveryFee;
+      const configuredFeeSnapshot = identity.deliveryAreaFeeSnapshot !== undefined && identity.deliveryAreaFeeSnapshot !== null
+        ? identity.deliveryAreaFeeSnapshot
+        : (identity.deliveryFeeWaived === true ? identity.deliveryFeeBeforeWaiver : identity.deliveryFee);
       const deliveryFeeSnapshot = Number(configuredFeeSnapshot);
       if (!Number.isFinite(deliveryFeeSnapshot) || deliveryFeeSnapshot < 0 ||
           Math.round(deliveryFeeSnapshot * 100) !== deliveryFeeSnapshot * 100) {
-        throw fail('The saved Delivery fee snapshot is missing or invalid. Reopen the receipt and ask a Manager to review it before syncing.', 'POS_DELIVERY_FEE_SNAPSHOT_INVALID');
+        throw fail('The saved Delivery area-fee snapshot is missing or invalid. Reopen the receipt and ask a Manager to review it before syncing.', 'POS_DELIVERY_FEE_SNAPSHOT_INVALID');
+      }
+      const manualRaw=identity.manualDeliveryCharge;
+      const hasManualOverride=manualRaw!==undefined&&manualRaw!==null&&manualRaw!=='';
+      const manualFee=hasManualOverride?Number(manualRaw):null;
+      if(hasManualOverride&&(!Number.isFinite(manualFee)||manualFee<0||manualFee>9999999999.99||
+          Math.round(manualFee*100)!==manualFee*100||identity.deliveryFeeWaived===true||
+          Number(identity.deliveryFee)!==manualFee)){
+        throw fail('The saved manual delivery charge is invalid or conflicts with Free Delivery. Reopen the receipt and confirm the final amount.', 'POS_DELIVERY_MANUAL_OVERRIDE_INVALID');
       }
       const notListed = areaChoice.toLowerCase() === 'not listed' || areaChoice.toLowerCase() === 'not listed / other';
       if (notListed) {
         const locality = String(identity.deliveryLocality || identity.otherLocality || '').trim();
         if (!locality || locality.length > 120) throw fail('Enter the locality for a Not Listed delivery before saving it.', 'POS_DELIVERY_LOCALITY_REQUIRED');
-        delivery = { selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '', free_delivery: identity.deliveryFeeWaived === true, fee_snapshot: deliveryFeeSnapshot };
+        delivery = {
+          selection_type: 'not_listed', area_id: null, other_locality: locality, address, instructions: '',
+          free_delivery: identity.deliveryFeeWaived === true, fee_snapshot: deliveryFeeSnapshot,
+          ...(hasManualOverride?{manual_fee_override:manualFee}:{})
+        };
       } else {
         const areaId = String(identity.deliveryAreaId || identity.areaId || '').trim();
         if (!UUID_RE.test(areaId)) {
@@ -264,7 +276,8 @@
           address,
           instructions: String(identity.deliveryInstructions || '').trim(),
           free_delivery: identity.deliveryFeeWaived === true,
-          fee_snapshot: deliveryFeeSnapshot
+          fee_snapshot: deliveryFeeSnapshot,
+          ...(hasManualOverride?{manual_fee_override:manualFee}:{})
         };
       }
     }
@@ -366,6 +379,9 @@
     const notes=String(raw.notes??serverOrder.notes??"").trim();
     const localFreeDelivery=payload.delivery?.free_delivery===true;
     const remoteFreeDelivery=raw.delivery_fee_waived===true;
+    const localManualFee=payload.delivery?.manual_fee_override??null;
+    const remoteManualFee=raw.delivery_fee_manual_override??null;
+    if(localManualFee===null?remoteManualFee!==null:Number(remoteManualFee)!==Number(localManualFee))return false;
     if(localFreeDelivery!==remoteFreeDelivery||(localFreeDelivery&&Number(raw.delivery_fee_before_waiver)!==Number(order.deliveryFeeBeforeWaiver)))return false;
     if(fulfillment!==payload.fulfillment_type||table!==String(payload.table_reference||"").trim()||
        tableLabel!==String(payload.table_label_snapshot||"").trim()||name!==String(payload.customer?.name||"").trim()||
