@@ -1576,7 +1576,7 @@ html,body{background:var(--bg);overflow:hidden}
   <div class="tables-head"><div><h3 id="paymentCollectionTitle">Collect Order Payment</h3><p id="paymentCollectionSubtitle">Record the amount physically received by staff.</p></div><button class="close-btn" type="button" onclick="closeModal('paymentCollectionModal')" aria-label="Close payment collection">×</button></div>
   <div id="paymentCollectionBalance" class="payment-collection-summary"></div>
   <div class="field"><label for="paymentCollectionMethod">Collection method</label><select id="paymentCollectionMethod"><option value="cash">COD</option><option value="card">Card</option><option value="bank">Online/bank transfer</option></select></div>
-  <p class="payment-collection-note">Confirm the method only after receiving the full outstanding amount. Successful collection completes the order and moves it to Order History.</p>
+  <p id="paymentCollectionNote" class="payment-collection-note">Confirm the method only after receiving the full outstanding amount. Successful collection completes the order and moves it to Order History.</p>
   <div class="modal-actions"><button class="btn" type="button" onclick="closeModal('paymentCollectionModal')">Cancel</button><button id="submitPaymentCollectionBtn" class="btn primary" type="button" onclick="submitOrderPaymentCollection()">Confirm method &amp; collect payment</button></div>
 </div></div>
 <div id="tablesModal" class="modal-wrap"><div class="modal tables-modal">
@@ -2252,19 +2252,32 @@ async function openPaymentCollection(orderId){
 
   const key=String(orderId||'');
   const order=inboxOrders.get(key);
-  if(!order||order.Status!=='Delivered'){showToast('Only a delivered order can be settled from this screen.');return;}
+  const fulfillment=String(order?.FulfillmentType||'').toLowerCase();
+  const isTakeawayHandover=fulfillment==='takeaway'&&
+    String(order?.OrderSource||'').toLowerCase()==='website'&&order?.Status==='Ready';
+  const isDeliveryCollection=fulfillment==='delivery'&&order?.Status==='Delivered';
+  if(!order||(!isTakeawayHandover&&!isDeliveryCollection)){
+    showToast('Only a Ready Website Takeaway or Delivered order can be settled from this screen.');
+    return;
+  }
   const balance=Number(order.BalanceDue);
   if(!Number.isFinite(balance)||balance<=0){showToast('This order has no outstanding balance. Refresh the order board.');return;}
 
   // The selected order is already on the live board. Show the payment window
   // immediately instead of waiting for another full Online Orders network refresh.
-  paymentCollectionState={orderId:key,loading:true};
-  $('paymentCollectionTitle').textContent='Collect Payment · '+(order.OrderNumber||'Flame Chick order');
-  $('paymentCollectionSubtitle').textContent=(order.CustomerName||'Customer')+' · '+(order.Phone||'');
+  paymentCollectionState={orderId:key,fulfillmentType:fulfillment,loading:true};
+  $('paymentCollectionTitle').textContent=(isTakeawayHandover?'Confirm Handover & Collect Payment · ':'Collect Payment · ')+(order.OrderNumber||'Flame Chick order');
+  $('paymentCollectionSubtitle').textContent=isTakeawayHandover
+    ? (order.CustomerName||'Customer')+' · '+(order.Phone||'')+' · Confirm physical handover and payment.'
+    : (order.CustomerName||'Customer')+' · '+(order.Phone||'');
   $('paymentCollectionBalance').textContent='Collect full outstanding balance: Rs. '+money(balance);
+  $('paymentCollectionMethod').options[0].textContent=isTakeawayHandover?'Cash':'COD';
   $('paymentCollectionMethod').value='cash';
+  $('paymentCollectionNote').textContent=isTakeawayHandover
+    ? 'Confirm only after the order has been handed to the customer and the selected payment has been received. Successful collection completes the Takeaway order and moves it to Order History.'
+    : 'Confirm the method only after receiving the full outstanding amount. Successful collection completes the order and moves it to Order History.';
   $('submitPaymentCollectionBtn').disabled=true;
-  $('submitPaymentCollectionBtn').textContent='Checking saved payment…';
+  $('submitPaymentCollectionBtn').textContent=isTakeawayHandover?'Checking saved handover payment…':'Checking saved payment…';
   openModal('paymentCollectionModal');
 
   let local=null;
@@ -2297,6 +2310,7 @@ async function openPaymentCollection(orderId){
 
   paymentCollectionState={
     orderId:key,
+    fulfillmentType:fulfillment,
     localOrderId:local?.localOrderId||'',
     posLocal:Boolean(local),
     requestId:pendingRequestId||crypto.randomUUID(),
@@ -2307,24 +2321,33 @@ async function openPaymentCollection(orderId){
   };
   $('paymentCollectionMethod').value=paymentCollectionState.method;
   $('submitPaymentCollectionBtn').disabled=false;
-  $('submitPaymentCollectionBtn').textContent=pending?'Retry saved payment request':'Confirm method & collect payment';
+  $('submitPaymentCollectionBtn').textContent=pending
+    ? 'Retry saved payment request'
+    : isTakeawayHandover?'Confirm Handover & Collect Payment':'Confirm method & collect payment';
   $('paymentCollectionMethod').focus();
 }
 async function submitOrderPaymentCollection(){
   const state=paymentCollectionState;
   if(!state||state.loading)return;
   const order=inboxOrders.get(state.orderId);
-  if(!order||order.Status!=='Delivered'){showToast('The order is no longer awaiting payment. Refresh the order board.');return;}
+  const fulfillment=String(order?.FulfillmentType||'').toLowerCase();
+  const isTakeawayHandover=fulfillment==='takeaway'&&
+    String(order?.OrderSource||'').toLowerCase()==='website'&&order?.Status==='Ready';
+  const isDeliveryCollection=fulfillment==='delivery'&&order?.Status==='Delivered';
+  if(!order||(!isTakeawayHandover&&!isDeliveryCollection)){
+    showToast('This order is no longer Ready for Handover or Delivered for collection. Refresh the order board.');
+    return;
+  }
   const amount=Number(order.BalanceDue);
   const method=String($('paymentCollectionMethod').value||'').toLowerCase();
-  if(!['cash','card','bank'].includes(method)){showToast('Choose COD, Card or Online/bank transfer.');return;}
+  if(!['cash','card','bank'].includes(method)){showToast('Choose Cash, Card or Online/bank transfer.');return;}
   if(state.sent&&(state.method!==method||Number(state.amount)!==amount)){
     showToast('This payment may already have reached Production. Retry the same saved amount and method; do not create a new payment request.');
     return;
   }
   if(!state.sent){state.method=method;state.amount=amount;state.sent=true;}
   const button=$('submitPaymentCollectionBtn');
-  button.disabled=true;button.textContent='Collecting payment…';
+  button.disabled=true;button.textContent=isTakeawayHandover?'Confirming handover & collecting payment…':'Collecting payment…';
   try{
     if(state.posLocal&&state.localOrderId){
       const local=await get(STORES.orders,state.localOrderId);
@@ -2427,13 +2450,15 @@ async function submitOrderPaymentCollection(){
        String(result.order_status||'').toLowerCase()!=='completed'||
        String(result.payment_status||'').toLowerCase()!=='paid'||
        Number(result.balance_due)!==0){
-      throw new Error('Production did not confirm this exact Delivery payment request. Keep the same request ID and do not collect again.');
+      throw new Error('Production did not confirm this exact payment request. Keep the same request ID and do not collect again.');
     }
     closeModal('paymentCollectionModal');
     paymentCollectionState=null;
     await loadInitialOnlineInbox();
     await refreshHistoryData();
-    showToast('Payment collected. Order completed and moved to Order History.');
+    showToast(isTakeawayHandover
+      ? 'Handover and payment confirmed. Takeaway order completed and moved to Order History.'
+      : 'Payment collected. Order completed and moved to Order History.');
   }catch(error){
     showToast(error?.message||'Payment collection failed. Retry the same method safely.');
     button.disabled=false;button.textContent=state.posLocal?'Retry same payment request':'Retry collection';
@@ -3454,16 +3479,18 @@ function renderKanban(){
   // The 3 shared operational order columns accept website and manual POS delivery orders.
   // Pending orders are temporarily kept in the Accepted column so the
   // cashier can accept them without creating a fourth visible column.
-  const cols=[['Orders','accepted'],['Preparing','preparing'],['Delivery & Awaiting Payment','out']];
+  const cols=[['Orders','accepted'],['Preparing','preparing'],['Out for Delivery / Handover','out']];
   pruneInboxOrders();
   const orders=[...inboxOrders.values()].filter(isRecentOnlineOrder);
 
   $('kanban').innerHTML=cols.map(([label,cls])=>{
     let rows=orders.filter(o=>{
       const st=String(o.Status||'Pending').trim();
-      if(label==='Orders') return st==='Pending'||st==='Accepted';
-      if(label==='Preparing') return st==='Preparing'||st==='Ready';
-      return st==='Out for Delivery'||st==='Delivered'||st==='Served';
+      const isTakeaway=String(o.FulfillmentType||'').toLowerCase()==='takeaway'&&
+        String(o.OrderSource||'').toLowerCase()==='website';
+      if(label==='Orders') return st==='Pending'||(st==='Accepted'&&!isTakeaway);
+      if(label==='Preparing') return st==='Preparing'||(st==='Ready'&&!isTakeaway)||(st==='Accepted'&&isTakeaway);
+      return st==='Out for Delivery'||st==='Delivered'||st==='Served'||(st==='Ready'&&isTakeaway);
     }).sort((a,b)=>orderChangeTime(b)-orderChangeTime(a));
 
     const pages=[];
@@ -3536,9 +3563,14 @@ function renderOrderCard(o){
   let action='';
   if(statusSaving){
     action=`<button class="btn primary status-saving-btn" type="button" disabled aria-busy="true"><span class="status-saving-spinner" aria-hidden="true"></span>Saving…</button>`;
-  }else if(status==='Pending'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Accepted">Accept Order</button><button class="btn reject" data-order-id="${esc(o.OrderID)}" data-order-status="Rejected">Reject Order</button>`;}else if(status==='Accepted'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Preparing">Start Preparing</button>`;}else if(status==='Preparing'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Ready">Mark Ready</button><button class="btn reject" data-order-id="${esc(o.OrderID)}" data-order-status="Cancelled">Cancel</button>`;}else if(status==='Ready'){action=o.FulfillmentType==='Delivery'?renderDeliveryDispatchAction(o):o.FulfillmentType==='Dine-in'? `<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Served">Mark Served</button>`:`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Collected">Collected</button>`;}else if(status==='Out for Delivery'||status==='Delivered'){action=renderDeliveryDispatchAction(o);}
+  }else if(status==='Pending'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Accepted">Accept Order</button><button class="btn reject" data-order-id="${esc(o.OrderID)}" data-order-status="Rejected">Reject Order</button>`;}else if(status==='Accepted'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Preparing">Start Preparing</button>`;}else if(status==='Preparing'){action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Ready">Mark Ready</button><button class="btn reject" data-order-id="${esc(o.OrderID)}" data-order-status="Cancelled">Cancel</button>`;}else if(status==='Ready'){
+    if(o.FulfillmentType==='Delivery')action=renderDeliveryDispatchAction(o);
+    else if(o.FulfillmentType==='Dine-in')action=`<button class="btn primary" data-order-id="${esc(o.OrderID)}" data-order-status="Served">Mark Served</button>`;
+    else action=`<button class="btn primary" data-collect-payment="${esc(o.OrderID)}">Handover</button>`;
+  }else if(status==='Out for Delivery'||status==='Delivered'){action=renderDeliveryDispatchAction(o);}
 
-  const displayStatus=status==='Pending'?'New':status;
+  const isWebsiteTakeaway=String(o.FulfillmentType||'').toLowerCase()==='takeaway'&&String(o.OrderSource||'').toLowerCase()==='website';
+  const displayStatus=status==='Pending'?'New':(isWebsiteTakeaway&&status==='Ready'?'Ready · Awaiting Handover':status);
   const cls=inboxStatusClass(status)==='out'?'out':(inboxStatusClass(status)||'accepted');
   const source=String(o.OrderSource||'website').toLowerCase();
   const sourceLabel=source==='pos'?'POS':source==='website'?'Website':source.toUpperCase();
