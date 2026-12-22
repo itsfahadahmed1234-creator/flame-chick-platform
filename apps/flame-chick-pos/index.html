@@ -7261,11 +7261,10 @@ function buildReceiptHtml(order){
     :(typeIsDelivery?'<div class="receipt-payment"><span>Payment</span><strong>Not collected</strong></div>'+(proposedPaymentMethod?'<div class="receipt-payment"><span>Customer preference</span><strong>'+esc(proposedPaymentMethod.toUpperCase())+'</strong></div>':''):'<div class="receipt-payment"><span>Payment</span><strong>'+esc(paymentMethod||'Not collected')+'</strong></div>');
   const balanceValue=Number(order.balanceDue??order.BalanceDue);
   const balance=Number.isFinite(balanceValue)?balanceValue:Math.max(0,total-paidAmount);
-  const paidHtml=localDineInPaidPendingSync
-    ?'<div class="receipt-paid">* PAID LOCALLY · SYNC PENDING *</div>'
-    :(isPaid?'<div class="receipt-paid">* PAID *</div>':
-      ((paymentStatus==='unpaid'||paymentStatus==='pending'||paidAmount>0)
-        ?'<div class="receipt-payment"><span>Balance Due</span><strong>Rs '+money(balance)+'</strong></div><div class="receipt-paid">* UNPAID *</div>':''));
+  const paidHtml=(localDineInPaidPendingSync||isPaid)
+    ?'<div class="receipt-paid">* PAID *</div>'
+    :((paymentStatus==='unpaid'||paymentStatus==='pending'||paidAmount>0)
+      ?'<div class="receipt-payment"><span>Balance Due</span><strong>Rs '+money(balance)+'</strong></div><div class="receipt-paid">* UNPAID *</div>':'');
   const notes=order.notes||order.Notes;
   return '<div class="receipt-paper">'+
     '<div class="receipt-business">'+
