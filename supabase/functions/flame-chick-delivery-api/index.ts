@@ -221,6 +221,9 @@ const PUBLIC_DELIVERY_ERROR_CODES = new Set([
   "DELIVERY_REJECT_STATE_INVALID",
   "DELIVERY_REASON_TOO_LONG",
   "DELIVERY_FAILURE_STATE_INVALID",
+  "DELIVERY_MANUAL_START_STATE_INVALID",
+  "DELIVERY_MANUAL_DELIVERED_STATE_INVALID",
+  "DELIVERY_MANUAL_TAKEOVER_REQUIRED",
   "DELIVERY_RETURN_REPORT_STATE_INVALID",
   "RETURN_CONFIRMATION_STAFF_REQUIRED",
   "RETURN_CONFIRMATION_STATE_INVALID",
@@ -250,7 +253,8 @@ async function callDeliveryRpc(payload: Record<string, unknown>) {
     const status = code === "P0002" || code.endsWith("_NOT_FOUND") ? 404 :
       code === "23505" || code === "OFFER_EXPIRED" || code.endsWith("_ALREADY_ASSIGNED") ||
       code.endsWith("_ALREADY_RESOLVED") || code.endsWith("_STATE_INVALID") ||
-      code === "RIDER_NOT_AVAILABLE" || code === "DELIVERY_NOT_AWAITING_ASSIGNMENT" ? 409 :
+      code === "RIDER_NOT_AVAILABLE" || code === "DELIVERY_NOT_AWAITING_ASSIGNMENT" ||
+      code === "DELIVERY_MANUAL_TAKEOVER_REQUIRED" ? 409 :
       code === "42501" || code.endsWith("_ROLE_REQUIRED") || code.endsWith("_ACCESS_DENIED") ? 403 :
       code === "22023" || code === "22P02" || code.endsWith("_INVALID") ||
       code.endsWith("_REQUIRED") || code.endsWith("_TOO_LONG") ? 400 : 500;
@@ -550,9 +554,9 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
     } },503);
   }
 
-  const allowed = new Set(["assign", "picked_up", "delivered", "reject", "failed", "return_reported", "confirm_return"]);
+  const allowed = new Set(["assign", "picked_up", "delivered", "reject", "failed", "return_reported", "confirm_return", "manual_start", "manual_delivered"]);
   if (!allowed.has(action)) {
-    return response({ ok: false, error: { code: "DELIVERY_ACTION_INVALID", message: "Supported actions: assign, accept_offer, decline_offer, picked_up, delivered, reject, failed, return_reported, confirm_return." } }, 400);
+    return response({ ok: false, error: { code: "DELIVERY_ACTION_INVALID", message: "Supported actions: assign, accept_offer, decline_offer, picked_up, delivered, reject, failed, return_reported, confirm_return, manual_start, manual_delivered." } }, 400);
   }
   const payload: Record<string, unknown> = {
     action,
@@ -560,7 +564,7 @@ export async function handleDeliveryApiRequest(req: Request): Promise<Response> 
     actor_user_id: user.id,
   };
   if (action === "assign") payload.rider_user_id = body.rider_user_id;
-  if (["reject", "failed"].includes(action)) payload.reason = body.reason ?? null;
+  if (["reject", "failed", "manual_start", "manual_delivered"].includes(action)) payload.reason = body.reason ?? null;
   payload.request_id = typeof body.request_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.request_id)
     ? body.request_id : crypto.randomUUID();
 
