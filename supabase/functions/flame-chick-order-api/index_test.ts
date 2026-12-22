@@ -1359,6 +1359,90 @@ Deno.test("authenticated Website Takeaway payment collection accepts Ready hando
 });
 
 
+Deno.test("authenticated Takeaway payment collection acknowledges Ready pickup and rejects Delivery-only states", async () => {
+  const cashierId="aa310000-0000-4000-8000-000000000001";
+  const orderId="bb310000-0000-4000-8000-000000000001";
+  const requestId="cc310000-0000-4000-8000-000000000001";
+  const paymentId="dd310000-0000-4000-8000-000000000001";
+  const rpcPayloads:Record<string,any>[]=[];
+  let responseMode="full";
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    const pathName=url.pathname;
+    const method=String(init?.method||(input instanceof Request?input.method:"GET")).toUpperCase();
+    if(pathName.endsWith("/auth/v1/user")&&method==="GET"){
+      const authorization=new Headers(init?.headers).get("authorization");
+      return authorization==="Bearer takeaway-payment-cashier-token"
+        ?json({id:cashierId}):json({message:"Unauthorized"},401);
+    }
+    if(pathName.endsWith("/rpc/flame_chick_get_staff_context")&&method==="POST"){
+      return json({
+        restaurant_id:restaurantId,
+        role_rows:[{restaurant_id:restaurantId,role_key:"cashier",branch_id:branchId,is_active:true}],
+        branches:[{id:branchId,branch_code:"main",is_active:true}]
+      });
+    }
+    if(pathName.endsWith("/rpc/flame_chick_collect_order_payment")&&method==="POST"){
+      rpcPayloads.push(JSON.parse(String(init?.body||"{}")).p_payload);
+      const partial=responseMode==="partial";
+      return json({
+        ok:true,already_processed:rpcPayloads.length>1,
+        order_id:orderId,request_id:requestId,payment_id:paymentId,
+        amount:partial?40:100,payment_method:"cash",fulfillment_type:"pickup",
+        order_status:responseMode==="wrong-status"?"delivered":partial?"ready":"completed",
+        payment_status:partial?"partially_paid":"paid",
+        paid_amount:partial?40:100,balance_due:partial?60:0,
+        payment_method_summary:"cash",completed:!partial
+      });
+    }
+    return json({message:"Unexpected Takeaway payment test request: "+method+" "+pathName},500);
+  }) as typeof fetch;
+
+  async function invoke(body:Record<string,unknown>){
+    const request=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+      method:"POST",headers:{...headers,authorization:"Bearer takeaway-payment-cashier-token"},
+      body:JSON.stringify(body)
+    });
+    const response=await handleOrderApiRequest(request);
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  }
+
+  try{
+    const body={action:"collect_payment",order_id:orderId,request_id:requestId,amount:100,payment_method:"cash"};
+    const completed=await invoke(body);
+    if(completed.status!==200||completed.body.ok!==true||
+       completed.body.fulfillment_type!=="pickup"||completed.body.order_status!=="completed"||
+       completed.body.payment_status!=="paid"||completed.body.completed!==true||
+       completed.body.payment_id!==paymentId||rpcPayloads.length!==1||
+       rpcPayloads[0].actor_user_id!==cashierId){
+      throw new Error("Ready Takeaway handover did not receive its exact completed payment acknowledgement: "+JSON.stringify(completed));
+    }
+    const replay=await invoke(body);
+    if(replay.status!==200||replay.body.already_processed!==true||
+       replay.body.fulfillment_type!=="pickup"||replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+      throw new Error("Takeaway payment exact retry did not preserve the original payment identity: "+JSON.stringify(replay));
+    }
+
+    responseMode="partial";
+    const partial=await invoke({...body,amount:40});
+    if(partial.status!==200||partial.body.fulfillment_type!=="pickup"||
+       partial.body.order_status!=="ready"||partial.body.payment_status!=="partially_paid"||
+       Number(partial.body.balance_due)!==60){
+      throw new Error("A partial Takeaway collection did not remain Ready for handover: "+JSON.stringify(partial));
+    }
+
+    responseMode="wrong-status";
+    const mismatch=await invoke({...body,amount:40});
+    if(mismatch.status!==503||mismatch.body.error?.code!=="PAYMENT_COLLECTION_RESPONSE_INVALID"){
+      throw new Error("A pickup payment acknowledgement in the Delivered state was incorrectly accepted.");
+    }
+    console.log("Authenticated Takeaway collection: Ready pickup, completed payment, exact replay, partial balance and wrong-state rejection passed.");
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
+
+
 Deno.test("POS Delivery exact accepted request replays after the configured fee changes; changed request is rejected", async () => {
   const localOrderId="bb500000-0000-4000-8000-000000000001";
   const serverOrderId="99000000-0000-4000-8000-000000000501";
