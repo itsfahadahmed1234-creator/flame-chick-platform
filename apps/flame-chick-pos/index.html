@@ -2422,8 +2422,11 @@ async function submitOrderPaymentCollection(){
 
 let manualDeliveryActionInProgress=false;
 async function performManualDeliveryAction(taskId,action,button){
-  const task=deliveryTasksById.get(String(taskId))||[...deliveryTasksByOrder.values()].find(x=>String(x.id)===String(taskId));
-  if(!task)return;
+  const id=String(taskId||'').trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)){
+    showToast('This delivery reference is invalid. Refresh the order board.');
+    return;
+  }
   const takeover=action==='manual_start';
   const title=takeover?'Switch this delivery to staff-managed delivery?':'Confirm the customer has received this delivery?';
   const detail=takeover
@@ -2436,7 +2439,7 @@ async function performManualDeliveryAction(taskId,action,button){
   try{
     await flameChickDeliveryRequest('POST',null,{
       action,
-      delivery_task_id:String(taskId),
+      delivery_task_id:id,
       reason:takeover?'Staff took over delivery from the POS.':'Staff confirmed customer handover from the POS.'
     });
     scheduleFlameChickRealtimeRefresh('all');
