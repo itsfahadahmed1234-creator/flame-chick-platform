@@ -37,7 +37,7 @@ function adapt(snapshot = createSnapshot(), options = {}) {
 
 test('POS renders the V3 deal projection rather than raw snapshot deal rows', () => {
   const html = readFileSync('apps/flame-chick-pos/index.html', 'utf8');
-  assert.match(html, /let catalogSnapshot=null,posDeals=\[\];/);
+  assert.match(html, /let catalogSnapshot=null,posDeals=\[\],posCatalogLease=null;/);
   assert.match(html, /posDeals=adaptFlameChickCatalog\(saved\)\.deals\|\|\[\]/);
   assert.match(html, /posDeals=adapted\.deals\|\|\[\]/);
   assert.match(html, /\(posDeals\|\|\[\]\)\.filter\(d=>d\.Active===true/);

@@ -5,6 +5,7 @@ on:
     branches:
       - fix/pos-session-dinein-release-2026-12-08
       - fix/pos-dinein-payment-queue-2026-12-08
+      - fix/pos-dinein-table-amendments-2026-12-09
     paths:
       - "apps/flame-chick-pos/**"
       - "tests/pos-session-refresh.test.mjs"
@@ -48,6 +49,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run full POS and release regression suite
         run: npm run test:cloudflare
+      - name: Verify native Chromium IndexedDB transaction, abort and reload behavior
+        run: node --test tests/order-outbox-indexeddb-browser.test.cjs
       - name: Build allowlisted public POS assets
         run: npm run build
       - name: Validate production Worker bundle without deploying

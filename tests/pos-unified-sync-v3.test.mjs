@@ -129,17 +129,20 @@ test('builds Delivery with a published area ID and never collects payment at Rid
   const areaId='bb000000-0000-4000-8000-000000000001';
   const order=baseOrder({
     fulfillmentType:'Delivery',area:'Gulshan',deliveryAreaId:areaId,
-    address:'House 10, Gulshan, Karachi',deliveryInstructions:'Ring bell'
+    address:'House 10, Gulshan, Karachi',deliveryInstructions:'Ring bell',
+    deliveryFee:100,deliveryFeeBeforeWaiver:null,total:650
   });
   const payload=sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView});
   assert.equal(payload.fulfillment_type,'delivery');
   assert.deepEqual(payload.delivery,{
     selection_type:'listed_area',area_id:areaId,other_locality:null,
     address:'House 10, Gulshan, Karachi',instructions:'Ring bell',
-    free_delivery:false
+    free_delivery:false,fee_snapshot:100
   });
   const waivedPayload=sync.buildSyncPayload({...order,deliveryFeeWaived:true,deliveryFeeBeforeWaiver:100,deliveryFee:0,total:550},s,IDS.branch,{contract,dealView});
   assert.equal(waivedPayload.delivery.free_delivery,true);
+  assert.equal(waivedPayload.delivery.fee_snapshot,100);
+  assert.throws(()=>sync.buildSyncPayload({...order,deliveryFee:undefined,deliveryFeeBeforeWaiver:undefined},s,IDS.branch,{contract,dealView}),e=>e.code==='POS_DELIVERY_FEE_SNAPSHOT_INVALID');
   assert.equal(Object.hasOwn(payload,'payment'),false);
   assert.throws(()=>sync.buildSyncPayload({...order,pendingPayment:{requestId:PAYMENT,amount:550,method:'cash'}},s,IDS.branch,{contract,dealView}),e=>e.code==='POS_PAYMENT_FULFILLMENT_INVALID');
 });
@@ -179,6 +182,23 @@ test('POS synchronizes customer-selected Chicken Burgers variants with repeat ca
 });
 
 
+test('new Dine-in requests always use immediate kitchen timing and omit retired schedule fields', () => {
+  const s = snapshot();
+  const order = baseOrder({
+    fulfillmentType: 'Dine-in',
+    phone: '',
+    tableId: 'T3',
+    tableNumber: 'Table 3',
+    kitchenTiming: 'schedule',
+    arrivalTime: '2026-12-16T12:00:00.000Z',
+    prepareAt: '2026-12-16T11:30:00.000Z'
+  });
+  const payload = sync.buildSyncPayload(order, s, IDS.branch, { contract, dealView });
+  assert.equal(payload.kitchen_timing, 'now');
+  assert.equal(Object.hasOwn(payload, 'scheduled_for'), false);
+  assert.equal(Object.hasOwn(payload, 'prepare_at'), false);
+});
+
 test('content signature ignores local revision/payment request but detects content changes',()=>{
   const s=snapshot(),order=baseOrder({fulfillmentType:'Dine-in',phone:'',tableId:'T3',tableNumber:'Table 3'});
   const first=sync.orderContentSignature(order,s,IDS.branch,{contract,dealView});
@@ -186,6 +206,45 @@ test('content signature ignores local revision/payment request but detects conte
   const edited=sync.orderContentSignature({...order,items:[{...order.items[0],quantity:2}]},s,IDS.branch,{contract,dealView});
   assert.equal(paymentRetry,first);
   assert.notEqual(edited,first);
+});
+
+test('local-first Dine-in V2 sends a server-signed catalog lease, not browser timestamps',()=>{
+  const s=snapshot();
+  const order=baseOrder({
+    fulfillmentType:'Dine-in',
+    dineInLifecycleVersion:2,
+    dineInBranchId:IDS.branch,
+    catalogLeaseToken:'server-signed-catalog-lease-token-for-test',
+    createdAt:'2026-11-24T08:01:00.000Z',
+    phone:'',
+    tableId:'T3',
+    tableNumber:'Table 3'
+  });
+  const payload=sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole:'cashier'});
+  assert.equal(payload.fulfillment_type,'dine_in');
+  assert.equal(payload.dine_in_lifecycle_version,2);
+  assert.equal(payload.catalog_lease_token,order.catalogLeaseToken);
+  assert.equal(Object.hasOwn(payload,'catalog_database_now'),false);
+  assert.equal(Object.hasOwn(payload,'pos_created_at'),false);
+  assert.equal(payload.publication_id,s.publicationId);
+  assert.equal(payload.table_reference,'T3');
+});
+
+test('local-first Dine-in V2 fails closed without its signed catalog lease',()=>{
+  const s=snapshot();
+  const order=baseOrder({
+    fulfillmentType:'Dine-in',
+    dineInLifecycleVersion:2,
+    dineInBranchId:IDS.branch,
+    createdAt:'2026-11-24T08:01:00.000Z',
+    phone:'',
+    tableId:'T3',
+    tableNumber:'Table 3'
+  });
+  assert.throws(
+    ()=>sync.buildSyncPayload(order,s,IDS.branch,{contract,dealView,staffRole:'cashier'}),
+    error=>error.code==='POS_DINEIN_CATALOG_LEASE_MISSING'
+  );
 });
 
 test('server Dine-in comparison detects changed product variant, quantity and total',()=>{

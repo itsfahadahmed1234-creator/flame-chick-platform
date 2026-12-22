@@ -17,6 +17,15 @@ function functionSource(name, nextMarker) {
   return source.slice(start, end).trim();
 }
 
+function regularFunctionSource(name, nextMarker) {
+  const asyncStart = source.indexOf('async function ' + name + '(');
+  const start = asyncStart !== -1 ? asyncStart : source.indexOf('function ' + name + '(');
+  assert.notEqual(start, -1, 'function ' + name + ' must exist');
+  const end = source.indexOf(nextMarker, start);
+  assert.notEqual(end, -1, 'end marker for ' + name + ' must exist');
+  return source.slice(start, end).trim();
+}
+
 function makeButton(innerHTML) {
   const attributes = new Map();
   const classes = new Set();
@@ -340,6 +349,62 @@ test('Delivery Place Order saves an editable draft without queueing or synchroni
   assert.match(source, /id="cancelDraftBtn"/);
 });
 
+
+test('persistPosOrderAndQueue commits order and outbox together or commits neither on transaction abort', async () => {
+  const records = new Map();
+  let abortNext = false;
+  let transactionCount = 0;
+  const sandbox = {
+    STORES: { orders: 'orders', queue: 'queue' },
+    queueMicrotask,
+    get: async () => null,
+    posOrderOutboxStore: null,
+    db: {
+      transaction(stores, mode) {
+        transactionCount += 1;
+        assert.deepEqual(Array.from(stores), ['orders', 'queue']);
+        assert.equal(mode, 'readwrite');
+        const staged = [];
+        const tx = {
+          error: new Error('mock IndexedDB transaction aborted'),
+          objectStore(store) {
+            return {
+              put(value) { staged.push(() => records.set(store + ':' + value.localOrderId, value)); },
+              delete(key) { staged.push(() => records.delete(store + ':' + key)); }
+            };
+          }
+        };
+        queueMicrotask(() => {
+          if (abortNext) {
+            abortNext = false;
+            if (tx.onabort) tx.onabort();
+            return;
+          }
+          for (const apply of staged) apply();
+          if (tx.oncomplete) tx.oncomplete();
+        });
+        return tx;
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  const helper = regularFunctionSource('persistPosOrderAndQueue', '\n\nconst ONLINE_ORDER_MAX_AGE_DAYS');
+  vm.runInContext(helper, sandbox);
+
+  const committed = { localOrderId: 'LOCAL-ATOMIC-COMMIT', status: 'Pending' };
+  await sandbox.persistPosOrderAndQueue(committed, true);
+  assert.equal(transactionCount, 1);
+  assert.equal(records.get('orders:LOCAL-ATOMIC-COMMIT'), committed);
+  assert.equal(records.get('queue:LOCAL-ATOMIC-COMMIT'), committed);
+
+  const aborted = { localOrderId: 'LOCAL-ATOMIC-ABORT', status: 'Pending' };
+  abortNext = true;
+  await assert.rejects(sandbox.persistPosOrderAndQueue(aborted, true), /mock IndexedDB transaction aborted/);
+  assert.equal(transactionCount, 2);
+  assert.equal(records.has('orders:LOCAL-ATOMIC-ABORT'), false);
+  assert.equal(records.has('queue:LOCAL-ATOMIC-ABORT'), false);
+});
+
 test('final receipt confirmation commits and syncs a Delivery draft before attempting to print', async () => {
   const events = [];
   const records = new Map([
@@ -360,6 +425,12 @@ test('final receipt confirmation commits and syncs a Delivery draft before attem
     orderActionInProgress: false,
     get: async (store, id) => records.get(store + ':' + id) || null,
     put: async (store, value) => { records.set(store + ':' + value.localOrderId, value); events.push('put:' + store); },
+    persistPosOrderAndQueue: async (value, queued = true) => {
+      events.push('atomic-order-outbox-commit');
+      records.set('orders:' + value.localOrderId, value);
+      if (queued) records.set('queue:' + value.localOrderId, value);
+      else records.delete('queue:' + value.localOrderId);
+    },
     del: async (store, id) => { records.delete(store + ':' + id); events.push('del:' + store); },
     navigator: { onLine: true },
     flameChickStaffSession: { access_token: 'mock-staff-token' },
@@ -385,8 +456,12 @@ test('final receipt confirmation commits and syncs a Delivery draft before attem
   assert.equal(saved.status, 'Pending');
   assert.equal(saved.paymentStatus, 'Unpaid');
   assert.ok(records.has('queue:LOCAL-DRAFT'), 'the committed order is durably queued');
-  assert.ok(events.indexOf('sync') >= 0 && events.indexOf('sync') < events.indexOf('print'),
-    'the order sync attempt must precede printing');
+  assert.ok(events.indexOf('atomic-order-outbox-commit') >= 0 &&
+    events.indexOf('atomic-order-outbox-commit') < events.indexOf('sync') &&
+    events.indexOf('atomic-order-outbox-commit') < events.indexOf('print'),
+    'the atomic order/outbox transaction must complete before sync or printing');
+  assert.equal(events.some(event => event === 'put:orders' || event === 'put:queue'), false,
+    'final receipt confirmation must not use split store writes');
   assert.equal(sandbox.receiptEditContext, null, 'the committed receipt is no longer editable');
   assert.ok(events.includes('receipt:false'), 'the receipt switches to print-only mode');
   assert.ok(!events.includes('close'), 'a failed/cancelled print keeps the receipt open for retry');
@@ -469,3 +544,42 @@ test('existing Dine-in table receipts remain editable and cannot be discarded as
   const back = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
   assert.match(back, /if\(!isDineIn&&\(order\.serverOrderId\|\|order\.checkoutPending!==true\|\|queued\)\)/);
 });
+
+
+test('legacy orphan-outbox recovery accepts only a proven confirmed pending Takeaway or Delivery receipt', () => {
+  const helper = regularFunctionSource('isRecoverableConfirmedLocalReceiptOutboxGap', 'const ONLINE_ORDER_MAX_AGE_DAYS');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(helper, sandbox);
+  const valid = {
+    localOrderId: 'LOCAL-20261213000100-01234567',
+    syncOrderId: 'e1111111-1111-4111-8111-111111111117',
+    orderSource: 'POS',
+    fulfillmentType: 'Delivery',
+    checkoutPending: false,
+    status: 'Pending',
+    syncStatus: 'pending',
+    localRevision: 1,
+    catalogPublicationId: 'pub-test-47',
+    catalogVersion: 47,
+    total: 850,
+    items: [{ productId: 'product-1', quantity: 1 }],
+    lastSyncError: ''
+  };
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap(valid), true);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, fulfillmentType: 'Takeaway' }), true);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, checkoutPending: true }), false, 'draft remains editable and is never requeued');
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, serverOrderId: 'PROD-1' }), false, 'server-linked order is already accepted');
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncStatus: 'synced' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncStatus: 'needs_review' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, status: 'Cancelled' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, fulfillmentType: 'Dine-in' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, orderSource: 'Website' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, syncOrderId: 'not-a-uuid' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, localRevision: 0 }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, items: [] }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, catalogPublicationId: '' }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, catalogVersion: 0 }), false);
+  assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, lastSyncError: 'POS_ORDER_REVISION_CONFLICT' }), false);
+});
+

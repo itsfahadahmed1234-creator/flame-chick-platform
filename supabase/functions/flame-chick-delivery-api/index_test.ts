@@ -1,5 +1,5 @@
 Deno.test("Delivery API preserves Auth and Rider checks while overlapping presence reads", async () => {
-  const envNames = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_PUBLISHABLE_KEYS"];
+  const envNames = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_PUBLISHABLE_KEYS", "FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY", "FLAME_CHICK_PUSH_ENCRYPTION_KEY", "FLAME_CHICK_PUSH_VAPID_SUBJECT"];
   const previous = new Map(envNames.map(name => [name, Deno.env.get(name)]));
   const originalFetch = globalThis.fetch;
   const baseUrl = "https://flame-chick-disposable.supabase.co";
@@ -26,6 +26,7 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     Deno.env.set("SUPABASE_URL", baseUrl);
     Deno.env.set("SUPABASE_PUBLISHABLE_KEYS", JSON.stringify({ default: publishableKey }));
     Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: serviceKey }));
+    for (const name of ["FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY", "FLAME_CHICK_PUSH_ENCRYPTION_KEY", "FLAME_CHICK_PUSH_VAPID_SUBJECT"]) Deno.env.delete(name);
     const { handleDeliveryApiRequest } = await import("./index.ts");
 
     const options = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
@@ -38,14 +39,14 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     }));
     if (options.status !== 200) throw new Error("Browser OPTIONS preflight must remain available without Auth.");
 
-    const disabledPush = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+    const unauthenticatedPushHook = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
       method: "POST",
-      headers: { "x-flame-chick-push-hook": "test-hook-token", "content-type": "application/json" },
+      headers: { "x-flame-chick-push-hook": "untrusted-hook-value", "content-type": "application/json" },
       body: JSON.stringify({ offer_id: "00000000-0000-4000-8000-000000000001" }),
     }));
-    const disabledBody = await disabledPush.json();
-    if (disabledPush.status !== 503 || disabledBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
-      throw new Error("Disabled internal push hook must continue to fail closed.");
+    const unauthenticatedPushHookBody = await unauthenticatedPushHook.json();
+    if (unauthenticatedPushHook.status !== 401 || unauthenticatedPushHookBody?.error?.code !== "API_KEY_INVALID") {
+      throw new Error("A custom header must not bypass publishable-key authentication for Rider push requests.");
     }
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -115,6 +116,24 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
       return new Response(JSON.stringify({ message: "Unexpected mocked request: " + method + " " + url.pathname }), { status: 500 });
     }) as typeof fetch;
 
+    const pushConfig = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api?view=push-config", {
+      method:"GET",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken },
+    }));
+    const pushConfigBody = await pushConfig.json();
+    if (pushConfig.status !== 503 || pushConfigBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
+      throw new Error("Rider push config must fail closed when its server-only VAPID/encryption secrets are absent.");
+    }
+    const pushSubscribe = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({ action:"push_subscribe", subscription:{ endpoint:"https://push.example.invalid", keys:{p256dh:"test",auth:"test"} } }),
+    }));
+    const pushSubscribeBody = await pushSubscribe.json();
+    if (pushSubscribe.status !== 503 || pushSubscribeBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
+      throw new Error("Rider subscription setup must fail closed when push server secrets are absent.");
+    }
+
     const invalid = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
       method: "POST",
       headers: { apikey: publishableKey, authorization: "Bearer invalid-token", "content-type": "application/json" },
@@ -131,7 +150,9 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     if (presence.status !== 200 || body?.ok !== true || body?.availability_status !== "available") {
       throw new Error("Authorized Rider presence update changed behavior: " + JSON.stringify(body));
     }
-    if (authTokens.length !== 2 || authTokens[0] !== "invalid-token" || authTokens[1] !== validToken) {
+    if (authTokens.length !== 4 ||
+        authTokens[0] !== validToken || authTokens[1] !== validToken ||
+        authTokens[2] !== "invalid-token" || authTokens[3] !== validToken) {
       throw new Error("Delivery API must validate each protected request through Auth /user.");
     }
     if (independentReads.length !== 2 || maxIndependentInFlight < 2) {
@@ -186,6 +207,45 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
         unexpectedBody?.error?.message !== "The delivery action could not be completed." ||
         JSON.stringify(unexpectedBody).includes("internal database details")) {
       throw new Error("Unknown database errors must remain sanitized: " + JSON.stringify(unexpectedBody));
+    }
+
+    // Staff-managed delivery actions pass through the same authenticated
+    // delivery API and server-only row-locked RPC as Rider lifecycle actions.
+    assignmentRpcResult = {
+      ok:true, task_status:"out_for_delivery", order_status:"out_for_delivery",
+      delivery_mode:"staff_manual", assignment_ended:true, offer_withdrawn:false,
+    };
+    const manualStart = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({
+        action:"manual_start",
+        delivery_task_id:"dd000000-0000-4000-8000-000000000099",
+        reason:"Staff took over from POS.",
+      }),
+    }));
+    const manualStartBody = await manualStart.json();
+    if (manualStart.status !== 200 || manualStartBody?.delivery_mode !== "staff_manual" ||
+        manualStartBody?.task_status !== "out_for_delivery") {
+      throw new Error("Authorized branch staff must be able to start manual delivery: " + JSON.stringify(manualStartBody));
+    }
+
+    assignmentRpcResult = {
+      ok:true, task_status:"delivered", order_status:"delivered", delivery_mode:"staff_manual",
+    };
+    const manualDelivered = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({
+        action:"manual_delivered",
+        delivery_task_id:"dd000000-0000-4000-8000-000000000099",
+        reason:"Staff confirmed customer handover.",
+      }),
+    }));
+    const manualDeliveredBody = await manualDelivered.json();
+    if (manualDelivered.status !== 200 || manualDeliveredBody?.delivery_mode !== "staff_manual" ||
+        manualDeliveredBody?.order_status !== "delivered") {
+      throw new Error("Authorized branch staff must be able to confirm manual delivery: " + JSON.stringify(manualDeliveredBody));
     }
   } finally {
     globalThis.fetch = originalFetch;

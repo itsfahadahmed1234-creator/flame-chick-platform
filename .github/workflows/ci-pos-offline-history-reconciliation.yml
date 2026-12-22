@@ -5,10 +5,13 @@ on:
     branches:
       - work/pos-history-offline-reconciliation-2026-11-30
       - release/pos-rider-delivery-optimization-2026-11-28
+      - fix/pos-dinein-table-amendments-2026-12-09
     paths:
       - "apps/flame-chick-pos/index.html"
       - "supabase/functions/flame-chick-order-api/index.ts"
       - "supabase/functions/flame-chick-order-api/index_test.ts"
+      - "supabase/functions/flame-chick-delivery-api/index.ts"
+      - "supabase/functions/flame-chick-delivery-api/index_test.ts"
       - "tests/pos-offline-history-reconciliation.test.mjs"
       - ".github/workflows/ci-pos-offline-history-reconciliation.yml"
   pull_request:
@@ -47,3 +50,7 @@ jobs:
         run: deno check supabase/functions/flame-chick-order-api/index.ts
       - name: Order API mocked Auth, POS sync and Website route regression
         run: deno test --allow-env --allow-read supabase/functions/flame-chick-order-api/index_test.ts
+      - name: Delivery API TypeScript check
+        run: deno check supabase/functions/flame-chick-delivery-api/index.ts
+      - name: Delivery API mocked Rider and staff manual delivery regression
+        run: deno test --allow-env --allow-read supabase/functions/flame-chick-delivery-api/index_test.ts
