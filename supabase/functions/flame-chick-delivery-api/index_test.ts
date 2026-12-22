@@ -1,5 +1,5 @@
 Deno.test("Delivery API preserves Auth and Rider checks while overlapping presence reads", async () => {
-  const envNames = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_PUBLISHABLE_KEYS"];
+  const envNames = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_PUBLISHABLE_KEYS", "FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY", "FLAME_CHICK_PUSH_ENCRYPTION_KEY", "FLAME_CHICK_PUSH_VAPID_SUBJECT"];
   const previous = new Map(envNames.map(name => [name, Deno.env.get(name)]));
   const originalFetch = globalThis.fetch;
   const baseUrl = "https://flame-chick-disposable.supabase.co";
@@ -26,6 +26,7 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     Deno.env.set("SUPABASE_URL", baseUrl);
     Deno.env.set("SUPABASE_PUBLISHABLE_KEYS", JSON.stringify({ default: publishableKey }));
     Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: serviceKey }));
+    for (const name of ["FLAME_CHICK_PUSH_VAPID_PRIVATE_KEY", "FLAME_CHICK_PUSH_ENCRYPTION_KEY", "FLAME_CHICK_PUSH_VAPID_SUBJECT"]) Deno.env.delete(name);
     const { handleDeliveryApiRequest } = await import("./index.ts");
 
     const options = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
@@ -38,14 +39,14 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     }));
     if (options.status !== 200) throw new Error("Browser OPTIONS preflight must remain available without Auth.");
 
-    const disabledPush = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+    const unauthenticatedPushHook = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
       method: "POST",
-      headers: { "x-flame-chick-push-hook": "test-hook-token", "content-type": "application/json" },
+      headers: { "x-flame-chick-push-hook": "untrusted-hook-value", "content-type": "application/json" },
       body: JSON.stringify({ offer_id: "00000000-0000-4000-8000-000000000001" }),
     }));
-    const disabledBody = await disabledPush.json();
-    if (disabledPush.status !== 503 || disabledBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
-      throw new Error("Disabled internal push hook must continue to fail closed.");
+    const unauthenticatedPushHookBody = await unauthenticatedPushHook.json();
+    if (unauthenticatedPushHook.status !== 401 || unauthenticatedPushHookBody?.error?.code !== "API_KEY_INVALID") {
+      throw new Error("A custom header must not bypass publishable-key authentication for Rider push requests.");
     }
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -114,6 +115,24 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
 
       return new Response(JSON.stringify({ message: "Unexpected mocked request: " + method + " " + url.pathname }), { status: 500 });
     }) as typeof fetch;
+
+    const pushConfig = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api?view=push-config", {
+      method:"GET",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken },
+    }));
+    const pushConfigBody = await pushConfig.json();
+    if (pushConfig.status !== 503 || pushConfigBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
+      throw new Error("Rider push config must fail closed when its server-only VAPID/encryption secrets are absent.");
+    }
+    const pushSubscribe = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({ action:"push_subscribe", subscription:{ endpoint:"https://push.example.invalid", keys:{p256dh:"test",auth:"test"} } }),
+    }));
+    const pushSubscribeBody = await pushSubscribe.json();
+    if (pushSubscribe.status !== 503 || pushSubscribeBody?.error?.code !== "PUSH_NOT_CONFIGURED") {
+      throw new Error("Rider subscription setup must fail closed when push server secrets are absent.");
+    }
 
     const invalid = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
       method: "POST",
