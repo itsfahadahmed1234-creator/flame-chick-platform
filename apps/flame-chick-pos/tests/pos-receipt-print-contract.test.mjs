@@ -28,7 +28,7 @@ test('customer receipts show a normal Paid marker without local synchronization 
   const renderer = source.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.doesNotMatch(renderer, /PAID LOCALLY|SYNC PENDING/);
-  assert.match(renderer, /const paidHtml=\\(localDineInPaidPendingSync\\|\\|isPaid\\)/);
+  assert.match(renderer, /const paidHtml=\(localDineInPaidPendingSync\|\|isPaid\)/);
   assert.match(renderer, /\\* PAID \\*/);
 });
 
