@@ -8,6 +8,7 @@ on:
     paths:
       - "supabase/migrations/*.sql"
       - "supabase/tests/flame_chick_pos_order_sync_v1.sql"
+      - "supabase/tests/flame_chick_website_order_create_v1.sql"
       - ".github/workflows/ci-pos-dinein-revision-recovery.yml"
   pull_request:
     branches:
@@ -65,6 +66,8 @@ jobs:
           grep -q "POS_DINE_IN_APPEND_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
           grep -q "local_revision,source,fulfillment_type,status" supabase/migrations/20261208110756_flame_chick_pos_order_revision_insert_v1.sql
           grep -q "POS_DINE_IN_SERVED_PAYMENT_REPLAY_FAILED" supabase/tests/flame_chick_pos_order_sync_v1.sql
+          grep -q "WEBSITE_DELIVERY_CONFIGURED_FEE_SNAPSHOT_FAILED" supabase/tests/flame_chick_website_order_create_v1.sql
+          grep -q "WEBSITE_CREATE_ORDER_IDEMPOTENCY_FAILED" supabase/tests/flame_chick_website_order_create_v1.sql
 
       - name: Start disposable local Supabase without log services
         shell: bash
@@ -114,6 +117,9 @@ jobs:
           expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           applied="$(psql "${FLAME_CHICK_QA_DATABASE_URL}" -Atqc "select count(*) from supabase_migrations.schema_migrations")"
           test "${applied}" = "${expected}"
+
+      - name: Exercise Website Delivery/Takeaway creation, configured fee snapshot and exact idempotent replay
+        run: psql "${FLAME_CHICK_QA_DATABASE_URL}" --set ON_ERROR_STOP=1 --file supabase/tests/flame_chick_website_order_create_v1.sql
 
       - name: Exercise POS revisions, served Dine-in payment, idempotent replay and table release
         run: psql "${FLAME_CHICK_QA_DATABASE_URL}" --set ON_ERROR_STOP=1 --file supabase/tests/flame_chick_pos_order_sync_v1.sql

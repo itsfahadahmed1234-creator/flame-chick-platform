@@ -195,6 +195,21 @@ BEGIN
     RAISE EXCEPTION 'WEBSITE_DELIVERY_ORDER_RECORDS_INCOMPLETE';
   END IF;
 
+  -- The newer POS manual-charge constraint requires the server-verified
+  -- configured fee snapshot even for Website Delivery. Website orders must
+  -- never acquire a POS manual override.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.orders
+    WHERE id=v_order_id
+      AND delivery_area_fee_snapshot=50
+      AND delivery_fee_configured_area_snapshot=50
+      AND delivery_fee_manual_override IS NULL
+      AND delivery_fee=50
+      AND total=150
+  ) THEN
+    RAISE EXCEPTION 'WEBSITE_DELIVERY_CONFIGURED_FEE_SNAPSHOT_FAILED';
+  END IF;
+
   -- The dedicated lookup RPC returns an already committed order without
   -- depending on a still-current catalog or delivery fee.
   result:=public.flame_chick_get_website_order_by_idempotency(jsonb_build_object(
