@@ -907,6 +907,7 @@ BEGIN
   ));
   IF result->>'ok'<>'true' OR result->>'delivery_mode'<>'staff_manual'
      OR result->>'offer_withdrawn'<>'true'
+     OR (SELECT picked_up_at IS NULL FROM public.delivery_tasks WHERE id=staff_only_task_id)
      OR (SELECT status FROM public.delivery_task_offers WHERE id=staff_only_offer_id)<>'withdrawn'
      OR (SELECT responded_at IS NULL FROM public.delivery_task_offers WHERE id=staff_only_offer_id)
      OR (SELECT count(*) FROM public.delivery_task_events
