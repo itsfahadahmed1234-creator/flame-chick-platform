@@ -36,8 +36,9 @@ function loadAction(options = {}) {
     inboxOrders,
     confirm(message) { calls.confirms.push(message); return true; },
     async flameChickDeliveryRequest(method, query, body) {
+      if (options.request) return options.request(method, query, body);
       calls.requests.push({ method, query, body });
-      return options.request ? options.request(method, query, body) : { ok: true };
+      return { ok: true };
     },
     scheduleFlameChickRealtimeRefresh(scope) {
       assert.equal(scope, 'all');
