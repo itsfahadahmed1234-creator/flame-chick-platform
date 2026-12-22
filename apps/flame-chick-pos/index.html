@@ -2422,6 +2422,7 @@ async function submitOrderPaymentCollection(){
   }
 }
 
+// Staff takeover is a separate audited delivery mode; payment collection remains the existing Delivered -> Collect Payment flow.
 let manualDeliveryActionInProgress=false;
 async function performManualDeliveryAction(taskId,action,button){
   if(manualDeliveryActionInProgress)return;
