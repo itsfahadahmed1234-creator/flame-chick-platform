@@ -381,11 +381,13 @@
     const remoteFreeDelivery=raw.delivery_fee_waived===true;
     const localManualFee=payload.delivery?.manual_fee_override??null;
     const remoteManualFee=raw.delivery_fee_manual_override??null;
-    const remoteConfiguredFee=raw.delivery_fee_configured_area_snapshot;
     if(localManualFee===null?remoteManualFee!==null:Number(remoteManualFee)!==Number(localManualFee))return false;
-    if(!Number.isFinite(Number(remoteConfiguredFee))||Number(remoteConfiguredFee)!==Number(payload.delivery?.fee_snapshot))return false;
-    if(Number(raw.delivery_fee)!==Number(order.deliveryFee))return false;
-    if(localFreeDelivery!==remoteFreeDelivery||(localFreeDelivery&&Number(raw.delivery_fee_before_waiver)!==Number(order.deliveryFeeBeforeWaiver)))return false;
+    if(payload.fulfillment_type==='delivery'){
+      const remoteConfiguredFee=raw.delivery_fee_configured_area_snapshot;
+      if(!Number.isFinite(Number(remoteConfiguredFee))||Number(remoteConfiguredFee)!==Number(payload.delivery?.fee_snapshot))return false;
+      if(Number(raw.delivery_fee)!==Number(order.deliveryFee))return false;
+      if(localFreeDelivery!==remoteFreeDelivery||(localFreeDelivery&&Number(raw.delivery_fee_before_waiver)!==Number(order.deliveryFeeBeforeWaiver)))return false;
+    }
     if(fulfillment!==payload.fulfillment_type||table!==String(payload.table_reference||"").trim()||
        tableLabel!==String(payload.table_label_snapshot||"").trim()||name!==String(payload.customer?.name||"").trim()||
        phone!==String(payload.customer?.phone||"").trim()||notes!==String(payload.notes||"").trim()||
