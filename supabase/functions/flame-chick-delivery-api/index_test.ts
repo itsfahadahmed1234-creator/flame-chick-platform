@@ -187,6 +187,45 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
         JSON.stringify(unexpectedBody).includes("internal database details")) {
       throw new Error("Unknown database errors must remain sanitized: " + JSON.stringify(unexpectedBody));
     }
+
+    // Staff-managed delivery actions pass through the same authenticated
+    // delivery API and server-only row-locked RPC as Rider lifecycle actions.
+    assignmentRpcResult = {
+      ok:true, task_status:"out_for_delivery", order_status:"out_for_delivery",
+      delivery_mode:"staff_manual", assignment_ended:true, offer_withdrawn:false,
+    };
+    const manualStart = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({
+        action:"manual_start",
+        delivery_task_id:"dd000000-0000-4000-8000-000000000099",
+        reason:"Staff took over from POS.",
+      }),
+    }));
+    const manualStartBody = await manualStart.json();
+    if (manualStart.status !== 200 || manualStartBody?.delivery_mode !== "staff_manual" ||
+        manualStartBody?.task_status !== "out_for_delivery") {
+      throw new Error("Authorized branch staff must be able to start manual delivery: " + JSON.stringify(manualStartBody));
+    }
+
+    assignmentRpcResult = {
+      ok:true, task_status:"delivered", order_status:"delivered", delivery_mode:"staff_manual",
+    };
+    const manualDelivered = await handleDeliveryApiRequest(new Request(baseUrl + "/functions/v1/flame-chick-delivery-api", {
+      method:"POST",
+      headers:{ apikey:publishableKey, authorization:"Bearer "+validToken, "content-type":"application/json" },
+      body:JSON.stringify({
+        action:"manual_delivered",
+        delivery_task_id:"dd000000-0000-4000-8000-000000000099",
+        reason:"Staff confirmed customer handover.",
+      }),
+    }));
+    const manualDeliveredBody = await manualDelivered.json();
+    if (manualDelivered.status !== 200 || manualDeliveredBody?.delivery_mode !== "staff_manual" ||
+        manualDeliveredBody?.order_status !== "delivered") {
+      throw new Error("Authorized branch staff must be able to confirm manual delivery: " + JSON.stringify(manualDeliveredBody));
+    }
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of envNames) {
