@@ -173,3 +173,23 @@ test('connection indicator has distinct states and the refresh control exposes b
   assert.equal(button.classList['is-refreshing'], true);
   assert.equal(button['aria-busy'], 'true');
 });
+
+
+test('Online Orders inbox includes Website Takeaway without duplicating POS Takeaway', () => {
+  const classifier = extractFunction('isWebsiteOrder') + ';' + extractFunction('isOnlineInboxOrder');
+  const result = vm.runInNewContext(classifier + `
+    ({
+      websitePickup: isOnlineInboxOrder({OrderID:'w1',FulfillmentType:'pickup',OrderSource:'website'}),
+      websiteTakeaway: isOnlineInboxOrder({OrderID:'w2',FulfillmentType:'takeaway',OrderSource:'website'}),
+      websiteDelivery: isOnlineInboxOrder({OrderID:'w3',FulfillmentType:'delivery',OrderSource:'website'}),
+      posDelivery: isOnlineInboxOrder({OrderID:'p1',FulfillmentType:'delivery',OrderSource:'pos'}),
+      posPickup: isOnlineInboxOrder({OrderID:'p2',FulfillmentType:'pickup',OrderSource:'pos'})
+    });
+  `);
+  assert.deepEqual({...result}, {
+    websitePickup:true, websiteTakeaway:true, websiteDelivery:true,
+    posDelivery:true, posPickup:false
+  });
+  assert.ok(source.includes("source:'website',fulfillment_type:'pickup'"));
+  assert.ok(source.includes("fulfillment_type:'delivery'"));
+});
