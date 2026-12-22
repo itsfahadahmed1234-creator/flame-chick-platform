@@ -1130,6 +1130,7 @@ async function buildStaffPosSyncPayload(
   let deliveryFee = 0;
   let deliveryFeeBeforeWaiver: number|null = null;
   let deliveryFeeWaived = false;
+  let manualDeliveryFeeOverride:number|null=null;
   let delivery: Record<string,unknown>|null = null;
   if (fulfillmentType === "delivery") {
     const input = isObject(body.delivery) ? body.delivery : {};
@@ -1137,7 +1138,6 @@ async function buildStaffPosSyncPayload(
       return websiteError("POS_DELIVERY_FREE_FLAG_INVALID","Free Delivery must be a true or false setting.",400);
     }
     const hasManualFeeOverride=Object.prototype.hasOwnProperty.call(input,"manual_fee_override");
-    let manualDeliveryFeeOverride:number|null=null;
     if(hasManualFeeOverride){
       if(typeof input.manual_fee_override!=="number"||!Number.isFinite(input.manual_fee_override)||
          input.manual_fee_override<0||input.manual_fee_override>9999999999.99||
