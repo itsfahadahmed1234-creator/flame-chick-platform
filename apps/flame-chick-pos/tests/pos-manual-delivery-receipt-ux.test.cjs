@@ -589,6 +589,7 @@ test('Delivery form removes the area helper copy and manual charge input while k
   assert.doesNotMatch(source, /deliveryAreaHint/);
   assert.doesNotMatch(source, /id="manualDeliveryCharge(?:Field)?"/);
   assert.doesNotMatch(source, /Manual Delivery Charge \(Rs\.\)/);
+  assert.doesNotMatch(source, /Delivery Charges \(Manual\)/);
 
   const areaField = source.match(/<div class="field" id="areaField"[\s\S]*?<\/div>/);
   assert.ok(areaField, 'delivery area selector remains available');
