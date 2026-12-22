@@ -2445,6 +2445,7 @@ async function submitOrderPaymentCollection(){
        result.request_id!==state.requestId||
        Number(result.amount)!==amount||
        String(result.payment_method||'').toLowerCase()!==method||
+       String(result.fulfillment_type||'').toLowerCase()!==fulfillment||
        !paymentIdPattern.test(String(result.payment_id||''))||
        result.completed!==true||
        String(result.order_status||'').toLowerCase()!=='completed'||
