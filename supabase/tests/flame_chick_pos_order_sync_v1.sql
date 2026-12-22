@@ -270,8 +270,8 @@ DECLARE
   duplicate_table_payment_request uuid;
   atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
   atomic_amendment_request uuid:='e3333333-3333-4333-8333-333333333341';
-  takeaway_handover_request uuid:='e3333333-3333-4333-8333-333333333342';
-  takeaway_partial_request uuid:='e3333333-3333-4333-8333-333333333343';
+  takeaway_handover_request uuid:='e3333333-3333-4333-8333-333333333344';
+  takeaway_partial_request uuid:='e3333333-3333-4333-8333-333333333345';
   takeaway_handover_order_id uuid;
   takeaway_partial_order_id uuid;
   atomic_order_id uuid;
