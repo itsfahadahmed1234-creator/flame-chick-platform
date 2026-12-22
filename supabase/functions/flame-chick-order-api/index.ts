@@ -1954,15 +1954,19 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       return response({ ok:false, error:{ code, message:String(err.message ?? "Payment collection could not be completed.") } },status);
     }
     if(!isObject(result.data)||result.data.ok!==true){
-      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not return a verifiable Delivery payment result. Keep the same request ID and do not collect again."}},503);
+      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not return a verifiable payment result. Keep the same request ID and do not collect again."}},503);
     }
     const completed=result.data.completed===true;
     const orderStatus=String(result.data.order_status||"").toLowerCase();
     const paymentStatus=String(result.data.payment_status||"").toLowerCase();
+    const fulfillmentType=String(result.data.fulfillment_type||"").toLowerCase();
     const balanceDue=Number(result.data.balance_due);
-    const exactState=completed
+    const eligibleFulfillment=fulfillmentType==="delivery"||fulfillmentType==="pickup";
+    const partialStatusValid=(fulfillmentType==="delivery"&&orderStatus==="delivered")||
+      (fulfillmentType==="pickup"&&orderStatus==="ready");
+    const exactState=eligibleFulfillment&&(completed
       ?orderStatus==="completed"&&paymentStatus==="paid"&&balanceDue===0
-      :orderStatus==="delivered"&&paymentStatus==="partially_paid"&&Number.isFinite(balanceDue)&&balanceDue>0;
+      :partialStatusValid&&paymentStatus==="partially_paid"&&Number.isFinite(balanceDue)&&balanceDue>0);
     const exactAcknowledgement=result.data.order_id===orderId&&result.data.request_id===requestId&&
       Number(result.data.amount)===Number(body.amount)&&
       String(result.data.payment_method||"").toLowerCase()===paymentMethod&&
@@ -1970,7 +1974,7 @@ export async function handleOrderApiRequest(req: Request): Promise<Response> {
       Number.isFinite(Number(result.data.paid_amount))&&
       Number.isFinite(balanceDue)&&balanceDue>=0&&exactState;
     if(!exactAcknowledgement){
-      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not confirm this exact Delivery payment request. Retain the same request ID and do not collect again until its result is verified."}},503);
+      return response({ok:false,error:{code:"PAYMENT_COLLECTION_RESPONSE_INVALID",message:"The database did not confirm this exact payment request. Retain the same request ID and do not collect again until its result is verified."}},503);
     }
     return response(result.data,200);
   }
