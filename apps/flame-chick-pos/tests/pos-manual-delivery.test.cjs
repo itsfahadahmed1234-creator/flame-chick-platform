@@ -19,6 +19,7 @@ function functionSource(name, nextMarker) {
 function loadAction(overrides = {}) {
   const calls = { requests: [], refreshes: 0, toasts: [], confirms: [] };
   const sandbox = {
+    manualDeliveryActionInProgress: false,
     confirm(message) { calls.confirms.push(message); return true; },
     async flameChickDeliveryRequest(method, query, body) {
       calls.requests.push({ method, query, body });
@@ -33,7 +34,7 @@ function loadAction(overrides = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    functionSource('performManualDeliveryAction', '\\nasync function confirmDeliveryReturn'),
+    functionSource('performManualDeliveryAction', '\nasync function confirmDeliveryReturn'),
     sandbox
   );
   return { sandbox, calls };
