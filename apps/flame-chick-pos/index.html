@@ -3477,9 +3477,9 @@ function resetMenuToStart(){
 }
 
 function renderKanban(){
-  // The 3 shared operational order columns accept website and manual POS delivery orders.
-  // Pending orders are temporarily kept in the Accepted column so the
-  // cashier can accept them without creating a fourth visible column.
+  // Website Takeaway shares the three operational columns without creating a
+  // Rider task: Accepted moves to Preparing, Ready moves to Handover, and
+  // payment confirmation completes the order. Delivery keeps its dispatch path.
   const cols=[['Orders','accepted'],['Preparing','preparing'],['Out for Delivery / Handover','out']];
   pruneInboxOrders();
   const orders=[...inboxOrders.values()].filter(isRecentOnlineOrder);
