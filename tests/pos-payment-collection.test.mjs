@@ -110,7 +110,8 @@ test('Website Takeaway moves to Handover after Ready and collects payment before
   assert.ok(paymentUi.includes("order?.Status==='Ready'"));
   assert.ok(paymentUi.includes('Confirm Handover & Collect Payment'));
   assert.ok(paymentUi.includes('order has been handed to the customer'));
-  assert.ok(paymentUi.includes("String(result.fulfillment_type||'').toLowerCase()!==fulfillment"));
+  assert.ok(paymentUi.includes("const expectedFulfillment=fulfillment==='takeaway'?'pickup':fulfillment;"));
+  assert.ok(paymentUi.includes("String(result.fulfillment_type||'').toLowerCase()!==expectedFulfillment"));
   assert.ok(paymentUi.includes("result.completed!==true"));
   assert.ok(paymentUi.includes("String(result.order_status||'').toLowerCase()!=='completed'"));
 });
