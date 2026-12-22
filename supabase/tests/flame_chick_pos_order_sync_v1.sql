@@ -80,6 +80,13 @@ BEGIN
     WHERE restaurant_id=r AND role_key='cashier' AND branch_id=b AND is_active
   ) THEN RAISE EXCEPTION 'POS_TEST_CASHIER_ROLE_PROJECTION_MISSING'; END IF;
 
+  INSERT INTO public.rider_profiles(
+    restaurant_id,branch_id,user_id,rider_code,display_name,
+    availability_status,accepting_jobs,last_seen_at,is_active
+  ) VALUES(
+    r,b,rider,'QA-RIDER','QA POS Rider','busy',true,now_at,true
+  );
+
   INSERT INTO public.categories(id,restaurant_id,category_kind,name_en,is_active)
   VALUES(category,r,'menu','QA POS Menu',true);
   INSERT INTO public.products(
@@ -243,6 +250,14 @@ DECLARE
   append_audit_count bigint;
   pickup_order_id uuid;
   delivery_order_id uuid;
+  delivery_task_id uuid;
+  delivery_offer_id uuid;
+  delivery_assignment_id uuid;
+  staff_only_task_id uuid;
+  staff_only_order_id uuid;
+  staff_only_local uuid;
+  manual_start_request uuid;
+  manual_done_request uuid;
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
   duplicate_table_payment_request uuid;
@@ -705,13 +720,184 @@ BEGIN
   END IF;
   delivery_order_id:=(result->>'order_id')::uuid;
 
+  -- Staff can take over an accepted Rider delivery and progress it without
+  -- opening the Rider app. The same task/order row locks protect both actors.
+  SELECT id INTO delivery_task_id FROM public.delivery_tasks WHERE order_id=delivery_order_id;
+  status_payload:=jsonb_build_object(
+    'order_id',delivery_order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','accepted'
+  );
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' OR result->>'status'<>'accepted' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_ACCEPTED_FIXTURE_FAILED: %',result;
+  END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'preparing' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_PREPARING_FIXTURE_FAILED: %',result;
+  END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'ready' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_READY_FIXTURE_FAILED: %',result;
+  END IF;
+
+  IF (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'ready' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_ORDER_NOT_READY';
+  END IF;
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_start','delivery_task_id',delivery_task_id,
+    'actor_user_id',rider,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_STAFF_ROLE_REQUIRED' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_RIDER_ROLE_NOT_REJECTED: %',result;
+  END IF;
+
+  -- Create an accepted Rider assignment to verify takeover closes it and frees
+  -- the rider profile before staff can mark the order Delivered.
+  delivery_offer_id:=gen_random_uuid();
+  delivery_assignment_id:=gen_random_uuid();
+  INSERT INTO public.delivery_task_offers(
+    id,restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_round,status,
+    offered_at,expires_at,responded_at,response_reason,created_by,request_id
+  ) VALUES(
+    delivery_offer_id,r,b,delivery_task_id,rider,1,'accepted',
+    clock_timestamp()-interval '10 seconds',clock_timestamp()+interval '50 seconds',
+    clock_timestamp(),'Accepted by QA Rider',cashier,gen_random_uuid()
+  );
+  INSERT INTO public.delivery_assignments(
+    id,restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_id,status,
+    is_current,assigned_at,accepted_at
+  ) VALUES(
+    delivery_assignment_id,r,b,delivery_task_id,rider,delivery_offer_id,'accepted',
+    true,clock_timestamp()-interval '10 seconds',clock_timestamp()
+  );
+  UPDATE public.delivery_tasks SET status='accepted',assigned_at=clock_timestamp()
+  WHERE id=delivery_task_id;
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_MANUAL_DELIVERED_STATE_INVALID' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_CANNOT_SKIP_START: %',result;
+  END IF;
+
+  manual_start_request:=gen_random_uuid();
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_start','delivery_task_id',delivery_task_id,
+    'actor_user_id',cashier,'request_id',manual_start_request,
+    'reason','Cashier took over delivery after rider assignment.'
+  ));
+  IF result->>'ok'<>'true' OR result->>'task_status'<>'out_for_delivery'
+     OR result->>'order_status'<>'out_for_delivery' OR result->>'delivery_mode'<>'staff_manual'
+     OR result->>'assignment_ended'<>'true'
+     OR (SELECT status FROM public.delivery_tasks WHERE id=delivery_task_id)<>'out_for_delivery'
+     OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'out_for_delivery'
+     OR (SELECT status FROM public.delivery_assignments WHERE id=delivery_assignment_id)<>'reassigned'
+     OR (SELECT is_current FROM public.delivery_assignments WHERE id=delivery_assignment_id)
+     OR (SELECT ended_at IS NULL FROM public.delivery_assignments WHERE id=delivery_assignment_id)
+     OR (SELECT availability_status FROM public.rider_profiles WHERE user_id=rider AND branch_id=b)<>'available'
+     OR NOT EXISTS(SELECT 1 FROM public.order_status_history
+       WHERE order_id=delivery_order_id AND action='delivery_manual_started'
+         AND actor_user_id=cashier AND actor_type='staff')
+     OR NOT EXISTS(SELECT 1 FROM public.delivery_task_events
+       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_started'
+         AND actor_user_id=cashier AND actor_type='staff') THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_TAKEOVER_FAILED: %',result;
+  END IF;
+
+  -- A late Rider pickup is rejected after the current assignment is ended.
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','picked_up','delivery_task_id',delivery_task_id,
+    'actor_user_id',rider,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'RIDER_NOT_CURRENTLY_ASSIGNED'
+     OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'out_for_delivery' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_TAKEOVER_DID_NOT_STOP_RIDER: %',result;
+  END IF;
+
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_start','delivery_task_id',delivery_task_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR (SELECT count(*) FROM public.delivery_task_events
+       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_started')<>1 THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_START_REPLAY_FAILED: %',result;
+  END IF;
+
+  manual_done_request:=gen_random_uuid();
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'actor_user_id',cashier,'request_id',manual_done_request,
+    'reason','Cashier verified customer handover.'
+  ));
+  IF result->>'ok'<>'true' OR result->>'task_status'<>'delivered'
+     OR result->>'order_status'<>'delivered'
+     OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'delivered'
+     OR NOT EXISTS(SELECT 1 FROM public.order_status_history
+       WHERE order_id=delivery_order_id AND action='delivery_manual_delivered'
+         AND actor_user_id=cashier AND actor_type='staff')
+     OR NOT EXISTS(SELECT 1 FROM public.delivery_task_events
+       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_delivered'
+         AND actor_user_id=cashier AND actor_type='staff') THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_DELIVERED_FAILED: %',result;
+  END IF;
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR (SELECT count(*) FROM public.delivery_task_events
+       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_delivered')<>1 THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_DELIVERED_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Also cover staff-only dispatch when no Rider has ever been assigned.
+  staff_only_local:='e1111111-1111-4111-8111-111111111117';
+  changed:=jsonb_set(payload,'{local_order_id}',to_jsonb(staff_only_local::text),true);
+  changed:=jsonb_set(changed,'{idempotency_key}',to_jsonb('flame-chick-pos-'||staff_only_local::text),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('6',64)),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true' OR result->>'fulfillment_type'<>'delivery' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_CREATE_FAILED: %',result;
+  END IF;
+  staff_only_order_id:=(result->>'order_id')::uuid;
+  SELECT id INTO staff_only_task_id FROM public.delivery_tasks WHERE order_id=staff_only_order_id;
+  status_payload:=jsonb_build_object(
+    'order_id',staff_only_order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','accepted'
+  );
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_ACCEPT_FAILED: %',result; END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_PREPARING_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_READY_FAILED: %',result; END IF;
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_start','delivery_task_id',staff_only_task_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'true' OR result->>'delivery_mode'<>'staff_manual'
+     OR (SELECT count(*) FROM public.delivery_assignments
+       WHERE delivery_task_id=staff_only_task_id AND is_current)<>0 THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_START_FAILED: %',result;
+  END IF;
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','manual_delivered','delivery_task_id',staff_only_task_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'true' OR result->>'order_status'<>'delivered'
+     OR (SELECT status FROM public.orders WHERE id=staff_only_order_id)<>'delivered' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_DELIVER_FAILED: %',result;
+  END IF;
+
   -- Rider delivery is not payment collection. Once Delivered, Cashier collection
   -- records Bank and only then completes the order and creates its history event.
-  UPDATE public.orders SET status='delivered',delivered_at=clock_timestamp()
-  WHERE id=delivery_order_id;
-  UPDATE public.delivery_tasks SET status='delivered',delivered_at=clock_timestamp()
-  WHERE order_id=delivery_order_id;
-
   result:=public.flame_chick_collect_order_payment(jsonb_build_object(
     'order_id',delivery_order_id,'actor_user_id',cashier,'request_id',req,
     'amount',150,'payment_method','bank'
