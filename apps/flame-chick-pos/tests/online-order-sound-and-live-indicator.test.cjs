@@ -176,7 +176,7 @@ test('connection indicator has distinct states and the refresh control exposes b
 
 
 test('Online Orders inbox includes Website Takeaway without duplicating POS Takeaway', () => {
-  const classifier = extractFunction('isWebsiteOrder') + '\\n' + extractFunction('isOnlineInboxOrder');
+  const classifier = extractFunction('isWebsiteOrder') + ';' + extractFunction('isOnlineInboxOrder');
   const result = vm.runInNewContext(classifier + `
     ({
       websitePickup: isOnlineInboxOrder({OrderID:'w1',FulfillmentType:'pickup',OrderSource:'website'}),
