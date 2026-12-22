@@ -150,7 +150,9 @@ Deno.test("Delivery API preserves Auth and Rider checks while overlapping presen
     if (presence.status !== 200 || body?.ok !== true || body?.availability_status !== "available") {
       throw new Error("Authorized Rider presence update changed behavior: " + JSON.stringify(body));
     }
-    if (authTokens.length !== 2 || authTokens[0] !== "invalid-token" || authTokens[1] !== validToken) {
+    if (authTokens.length !== 4 ||
+        authTokens[0] !== validToken || authTokens[1] !== validToken ||
+        authTokens[2] !== "invalid-token" || authTokens[3] !== validToken) {
       throw new Error("Delivery API must validate each protected request through Auth /user.");
     }
     if (independentReads.length !== 2 || maxIndependentInFlight < 2) {
