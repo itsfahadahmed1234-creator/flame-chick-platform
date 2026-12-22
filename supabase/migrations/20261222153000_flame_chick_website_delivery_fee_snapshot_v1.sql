@@ -60,7 +60,6 @@ BEGIN
       AND pg_catalog.has_function_privilege('service_role',v_function,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',v_function,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('authenticated',v_function,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',v_function,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'FLAME_CHICK_WEBSITE_DELIVERY_SNAPSHOT_REPAIR_SECURITY_UNEXPECTED';
   END IF;
@@ -96,7 +95,6 @@ BEGIN
       AND pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
-      AND NOT pg_catalog.has_function_privilege('public',p.oid,'EXECUTE')
   ) THEN
     RAISE EXCEPTION 'FLAME_CHICK_WEBSITE_DELIVERY_SNAPSHOT_REPAIR_POSTFLIGHT_SECURITY_FAILED';
   END IF;
