@@ -1,5 +1,36 @@
 -- Staff-managed delivery progression. Extends the existing row-locked
 -- delivery command so staff takeover closes Rider assignment state atomically.
+-- Refuse to replace a missing, invoker-security, or structurally different
+-- delivery RPC. This migration extends the existing audited state machine.
+DO $preflight$
+DECLARE
+  v_function_oid oid:=pg_catalog.to_regprocedure('public.flame_chick_manage_delivery(jsonb)');
+  v_definition text;
+  v_security_definer boolean;
+BEGIN
+  IF v_function_oid IS NULL THEN
+    RAISE EXCEPTION 'DELIVERY_MANUAL_PROGRESS_RPC_MISSING';
+  END IF;
+
+  SELECT p.prosecdef INTO v_security_definer
+  FROM pg_catalog.pg_proc p
+  WHERE p.oid=v_function_oid;
+  IF v_security_definer IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'DELIVERY_MANUAL_PROGRESS_SECURITY_CONTEXT_CHANGED';
+  END IF;
+
+  v_definition:=pg_catalog.pg_get_functiondef(v_function_oid);
+  IF pg_catalog.strpos(v_definition,'DELIVERY_PICKUP_STATE_INVALID')=0
+     OR pg_catalog.strpos(v_definition,'DELIVERY_DELIVERED_STATE_INVALID')=0
+     OR pg_catalog.strpos(v_definition,'DELIVERY_RETURN_REPORT_STATE_INVALID')=0
+     OR pg_catalog.strpos(v_definition,'app_private.flame_chick_delivery_staff_role')=0
+     OR pg_catalog.strpos(v_definition,'delivery_task_events')=0
+     OR pg_catalog.strpos(v_definition,'FOR UPDATE')=0 THEN
+    RAISE EXCEPTION 'DELIVERY_MANUAL_PROGRESS_SOURCE_DRIFTED';
+  END IF;
+END;
+$preflight$;
+
 CREATE OR REPLACE FUNCTION public.flame_chick_manage_delivery(p_payload jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
