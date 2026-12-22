@@ -175,7 +175,7 @@ BEGIN
       END IF;
 
       UPDATE public.delivery_tasks
-      SET status='out_for_delivery',out_for_delivery_at=COALESCE(out_for_delivery_at,v_now),updated_at=v_now
+      SET status='out_for_delivery',picked_up_at=COALESCE(picked_up_at,v_now),out_for_delivery_at=COALESCE(out_for_delivery_at,v_now),updated_at=v_now
       WHERE id=v_task.id;
 
       IF v_order.status='ready' THEN
