@@ -167,7 +167,7 @@ BEGIN
           reason_code,reason,metadata,request_id,occurred_at
         ) VALUES(
           v_task.restaurant_id,v_task.branch_id,v_task.id,v_offer.id,'offer_withdrawn',
-          'offering','out_for_delivery',v_actor_id,'staff',v_actor_role,
+          v_task.status,'out_for_delivery',v_actor_id,'staff',v_actor_role,
           'STAFF_MANUAL_DELIVERY_STARTED',v_reason,
           pg_catalog.jsonb_build_object('manual_takeover',true),
           v_request_id,v_now
