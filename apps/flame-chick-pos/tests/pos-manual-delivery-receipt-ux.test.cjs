@@ -585,29 +585,58 @@ test('legacy orphan-outbox recovery accepts only a proven confirmed pending Take
 
 
 
-test('Delivery form removes the area helper copy and manual charge input while keeping the configured area fee as the default', () => {
-  assert.doesNotMatch(source, /deliveryAreaHint/);
-  assert.doesNotMatch(source, /id="manualDeliveryCharge(?:Field)?"/);
-  assert.doesNotMatch(source, /Manual Delivery Charge \(Rs\.\)/);
-  assert.doesNotMatch(source, /Delivery Charges \(Manual\)/);
+test('Delivery form restores manual charge entry while removing only the Area / Mohalla helper copy', () => {
+  assert.doesNotMatch(source, /deliveryAreaHint/, 'the helper copy and its dynamic updater are removed');
+  assert.match(source, /id="manualDeliveryChargeField"/, 'the manual per-order fee field remains available');
+  assert.match(source, /id="manualDeliveryCharge"/, 'the cashier can enter a per-order fee');
+  assert.match(source, /Manual Delivery Charge \\(Rs\\.\\)/);
+  assert.match(source, /Delivery Charges \\(Manual\\)/, 'the receipt identifies an overridden charge');
 
-  const areaField = source.match(/<div class="field" id="areaField"[\s\S]*?<\/div>/);
+  const areaField = source.match(/<div class="field" id="areaField"[\\s\\S]*?<\\/div>/);
   assert.ok(areaField, 'delivery area selector remains available');
-  assert.doesNotMatch(areaField[0], /<small/);
+  assert.doesNotMatch(areaField[0], /<small/, 'no helper text is shown beneath Area / Mohalla');
 
-  const feeFunction = regularFunctionSource('calculatePosDeliveryFee', '\nfunction updateOrderFieldsByType');
-  const sandbox = {};
-  vm.createContext(sandbox);
-  vm.runInContext(feeFunction, sandbox);
-  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(180, false))), {
+  const parser = regularFunctionSource('readManualDeliveryCharge', '\\nfunction updateFreeDeliveryControl');
+  const values = { manualDeliveryCharge: { value: '' } };
+  const parserSandbox = { $: id => values[id] || null };
+  vm.createContext(parserSandbox);
+  vm.runInContext(parser, parserSandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(parserSandbox.readManualDeliveryCharge())), {
+    provided: false, valid: true, value: null
+  });
+  values.manualDeliveryCharge.value = '125.50';
+  assert.deepEqual(JSON.parse(JSON.stringify(parserSandbox.readManualDeliveryCharge())), {
+    provided: true, valid: true, value: 125.5
+  });
+  values.manualDeliveryCharge.value = '0';
+  assert.deepEqual(JSON.parse(JSON.stringify(parserSandbox.readManualDeliveryCharge())), {
+    provided: true, valid: true, value: 0
+  });
+  values.manualDeliveryCharge.value = '12.345';
+  assert.equal(parserSandbox.readManualDeliveryCharge().valid, false, 'precision is limited to two decimal places');
+
+  const feeFunction = regularFunctionSource('calculatePosDeliveryFee', '\\nfunction updateOrderFieldsByType');
+  const feeSandbox = {};
+  vm.createContext(feeSandbox);
+  vm.runInContext(feeFunction, feeSandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(feeSandbox.calculatePosDeliveryFee(180, false))), {
     deliveryFee: 180, deliveryFeeWaived: false, deliveryFeeBeforeWaiver: null
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(180, true))), {
+  assert.deepEqual(JSON.parse(JSON.stringify(feeSandbox.calculatePosDeliveryFee(180, false, 125.5))), {
+    deliveryFee: 125.5, deliveryFeeWaived: false, deliveryFeeBeforeWaiver: null
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(feeSandbox.calculatePosDeliveryFee(180, false, 0))), {
+    deliveryFee: 0, deliveryFeeWaived: false, deliveryFeeBeforeWaiver: null
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(feeSandbox.calculatePosDeliveryFee(180, true))), {
     deliveryFee: 0, deliveryFeeWaived: true, deliveryFeeBeforeWaiver: 180
   });
 
-  const legacyEdit = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
-  assert.match(legacyEdit, /preservedManualDeliveryChargeForEdit/);
-  assert.match(source, /manualDeliveryCharge:\(o\.manualDeliveryCharge/,
-    'older saved manual-fee orders retain their sync projection');
+  const save = functionSource('saveLocalOrder', '\\nasync function reconcileLocalOrderOnServer');
+  assert.match(save, /readManualDeliveryCharge\\(\\)/);
+  assert.match(save, /const manualDeliveryCharge=type==='Delivery'&&manualDeliveryInput\\.provided\\?manualDeliveryInput\\.value:null;/);
+  assert.match(source, /manualDeliveryCharge:\\(o\\.manualDeliveryCharge/,
+    'the manual amount remains in the POS sync projection');
+  assert.match(save, /hasSavedAreaFeeSnapshot/,
+    'editing an existing order retains its original configured-area fee snapshot');
 });
