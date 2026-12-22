@@ -51,7 +51,9 @@ test("offline Dine-in payment is durably recorded and releases the local table b
   assert.match(dineIn,/localDineInClosedPendingSync===true/);
   assert.match(dineIn,/Payment recorded on this POS · table released locally · Production sync pending/);
   assert.match(dineIn,/Neither failure rolls back the payment or re-occupies this POS table/);
-  assert.match(html,/PAID LOCALLY · SYNC PENDING/);
+  const receiptRenderer=sourceBetween(html,"function buildReceiptHtml(order){","function setReceiptPrintError");
+  assert.doesNotMatch(receiptRenderer,/PAID LOCALLY|SYNC PENDING/);
+  assert.match(receiptRenderer,/const paidHtml=\(localDineInPaidPendingSync\|\|isPaid\)/);
   assert.match(html,/Confirm Payment & Close Table/);
 });
 
@@ -325,7 +327,9 @@ test("offline payment confirmation and receipt text remain scoped to Dine-in and
   assert.match(dineInFinalize,/if\(type==='dine-in'\)[\s\S]*?markLocalPaid\(current\)/);
   assert.match(dineInFinalize,/persistPosOrderAndQueue\(current,true\)/);
   assert.match(dineInFinalize,/The customer has paid|Payment recorded on this POS/);
-  assert.match(html,/PAID LOCALLY · SYNC PENDING/);
+  const receiptRenderer=sourceBetween(html,"function buildReceiptHtml(order){","function setReceiptPrintError");
+  assert.doesNotMatch(receiptRenderer,/PAID LOCALLY|SYNC PENDING/);
+  assert.match(receiptRenderer,/const paidHtml=\(localDineInPaidPendingSync\|\|isPaid\)/);
   assert.match(html,/Confirm Payment & Close Table/);
   assert.match(html,/<script src="\.\/dinein-offline-queue\.js"><\/script>/);
   const deliveryBranch=sourceBetween(dineInFinalize,"if(type==='dine-in'){","if(type!=='delivery'&&");
