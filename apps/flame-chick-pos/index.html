@@ -1512,8 +1512,7 @@ html,body{background:var(--bg);overflow:hidden}
       <div class="field"><label>Customer Name (optional for Dine-in)</label><input id="customerName" placeholder="Customer name" autocomplete="off"></div>
       <div class="field"><label>Phone</label><input id="phone" inputmode="tel" placeholder="03XXXXXXXXX" autocomplete="off"></div>
       <div class="field full" id="addressField"><label>Full Delivery Address</label><input id="address" placeholder="House, street, area / mohalla, landmark" autocomplete="off"><small style="font-size:11px;color:var(--muted)">Enter the complete delivery address. Delivery fee is based on the selected area.</small></div>
-      <div class="field" id="areaField" style="display:none"><label for="area">Area / Mohalla</label><select id="area" autocomplete="off"><option value="">Choose a delivery area</option></select><small id="deliveryAreaHint" class="delivery-area-hint">Choose an area to see its saved delivery fee.</small></div>
-      <div class="field" id="manualDeliveryChargeField" style="display:none"><label for="manualDeliveryCharge">Manual Delivery Charge (Rs.)</label><input id="manualDeliveryCharge" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Leave blank to use area fee" autocomplete="off"><small>Optional. Replaces the selected area's fee for this order only. It does not change the area setting.</small></div>
+      <div class="field" id="areaField" style="display:none"><label for="area">Area / Mohalla</label><select id="area" autocomplete="off"><option value="">Choose a delivery area</option></select></div>
       <div class="field" id="deliveryLocalityField" style="display:none"><label>Locality for Not Listed</label><input id="deliveryLocality" placeholder="Enter the locality / mohalla" autocomplete="off"></div>
       <div class="field full free-delivery-field" id="freeDeliveryField" style="display:none"><label class="free-delivery-toggle" for="freeDeliveryCheckbox"><input id="freeDeliveryCheckbox" type="checkbox"><span><strong>Free delivery for this order</strong><small>Waives this order’s delivery fee only. A valid delivery area and locality are still required.</small></span></label></div>
       <div class="field" id="tableField" style="display:none"><label>Table</label><input id="tableNumber" placeholder="Table #" inputmode="numeric"></div>
@@ -2733,6 +2732,7 @@ function consumeNewWebsiteOrderNotifications(orders){
   return result.newIds;
 }
 let receiptEditContext=null;
+let preservedManualDeliveryChargeForEdit=null;
 let printSettings={counterEnabled:true,kitchenEnabled:false,counterLabel:'Counter Receipt',kitchenLabel:'Kitchen KOT',qzPrinterName:'',qzDirectEnabled:true,qzPrimaryPreferenceVersion:1};
 
 function closeModal(id){$(id)?.classList.remove('open');if(id==='choiceModal'){posPizzaChoice=null;posModifierChoice=null;posDealChoice=null}}
@@ -3392,10 +3392,10 @@ function showPage(which){
   if(tablesTab){tablesTab.hidden=isOrders||isHistory;tablesTab.setAttribute('aria-hidden',(isOrders||isHistory)?'true':'false');}
   if(isOrders){ renderKanban(); if(!inboxOrders.size && navigator.onLine) loadInitialOnlineInbox(); }
 }
-function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;cart=[];if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;['customerName','phone','address','area','deliveryLocality','manualDeliveryCharge','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';updateOrderFieldsByType();renderCart();resetMenuToStart()}
+function resetNewOrderMode(){activeDineCheckId='';selectedTableId='';window.editingLocalOrderId='';receiptEditContext=null;preservedManualDeliveryChargeForEdit=null;cart=[];if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});if($('orderType'))$('orderType').value='Delivery';$('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));if($('paymentMethod'))$('paymentMethod').value='COD';$('paymentButtons')?.querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.pay==='COD'));if($('selectedTableBadge'))$('selectedTableBadge').textContent='No table';if($('selectTableBtn'))$('selectTableBtn').textContent='Select table';if($('placeBtn'))$('placeBtn').textContent='PLACE ORDER';if($('payCloseBtn'))$('payCloseBtn').style.display='none';updateOrderFieldsByType();renderCart();resetMenuToStart()}
 
 function clearCurrentOrderEntry(){
-  const hadData=cart.length||['customerName','phone','address','area','deliveryLocality','manualDeliveryCharge','notes'].some(id=>String($(id)?.value||'').trim())||$('freeDeliveryCheckbox')?.checked||selectedTableId||window.editingLocalOrderId;
+  const hadData=cart.length||['customerName','phone','address','area','deliveryLocality','notes'].some(id=>String($(id)?.value||'').trim())||$('freeDeliveryCheckbox')?.checked||selectedTableId||window.editingLocalOrderId;
   if(!hadData)return;
   cart=[];
   if($('freeDeliveryCheckbox'))$('freeDeliveryCheckbox').checked=false;
@@ -3403,7 +3403,8 @@ function clearCurrentOrderEntry(){
   selectedTableId='';
   window.editingLocalOrderId='';
   receiptEditContext=null;
-  ['customerName','phone','address','area','deliveryLocality','manualDeliveryCharge','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});
+  preservedManualDeliveryChargeForEdit=null;
+  ['customerName','phone','address','area','deliveryLocality','notes'].forEach(id=>{const el=$(id);if(el)el.value='';});
   if($('orderType'))$('orderType').value='Delivery';
   $('orderTypeButtons')?.querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Delivery'));
   if($('paymentMethod'))$('paymentMethod').value='COD';
@@ -3631,10 +3632,6 @@ function setupCashierControls(){
     updateOrderFieldsByType();
     renderCart({scrollToAdded:false,highlightAdded:false});
   });
-  $('manualDeliveryCharge')?.addEventListener('input',()=>{
-    updateFreeDeliveryControl();
-    renderCart({scrollToAdded:false,highlightAdded:false});
-  });
   const payments=$('paymentButtons');
   payments?.addEventListener('click',e=>{
     const btn=e.target.closest('.pay-btn'); if(!btn || btn.disabled)return;
@@ -3670,36 +3667,24 @@ function setPOSPaymentMethod(method){
   $('paymentButtons').querySelectorAll('.pay-btn').forEach(b=>b.classList.toggle('active',b===button));
 }
 
-function readManualDeliveryCharge(){
- const raw=String($('manualDeliveryCharge')?.value??'').trim();
- if(!raw)return {provided:false,valid:true,value:null};
- if(!/^(?:\d+)(?:\.\d{1,2})?$/.test(raw))return {provided:true,valid:false,value:null};
- const value=Number(raw);
- if(!Number.isFinite(value)||value<0||value>9999999999.99||Math.round(value*100)!==value*100)
-   return {provided:true,valid:false,value:null};
- return {provided:true,valid:true,value};
-}
 function updateFreeDeliveryControl(){
  const field=$('freeDeliveryField'),checkbox=$('freeDeliveryCheckbox');
  if(!field||!checkbox)return;
  const delivery=$('orderType')?.value==='Delivery';
- const manualField=$('manualDeliveryChargeField'),manualInput=$('manualDeliveryCharge');
- if(manualField)manualField.style.display=delivery?'grid':'none';
- if(!delivery&&manualInput)manualInput.value='';
- const manual=delivery?readManualDeliveryCharge():{provided:false,valid:true,value:null};
+ const legacyManual=delivery&&Boolean(window.editingLocalOrderId)&&preservedManualDeliveryChargeForEdit!==null;
  const fee=delivery?getDeliveryFeeForArea($('area')?.value||''):null;
  const feeKnown=fee!==null&&fee!==undefined&&Number.isFinite(Number(fee))&&Number(fee)>=0;
  field.style.display=delivery?'grid':'none';
- checkbox.disabled=!delivery||!feeKnown||manual.provided;
- if(!delivery||!feeKnown||manual.provided)checkbox.checked=false;
+ checkbox.disabled=!delivery||!feeKnown||legacyManual;
+ if(!delivery||!feeKnown||legacyManual)checkbox.checked=false;
 }
-function calculatePosDeliveryFee(configuredFee,freeDelivery,manualDeliveryCharge=null){
+function calculatePosDeliveryFee(configuredFee,freeDelivery,legacyManualDeliveryCharge=null){
  if(configuredFee===null||configuredFee===undefined||!Number.isFinite(Number(configuredFee))||Number(configuredFee)<0)
    return {deliveryFee:null,deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null};
- const original=Number(configuredFee),hasManual=manualDeliveryCharge!==null&&manualDeliveryCharge!==undefined;
- const waived=!hasManual&&freeDelivery===true;
+ const original=Number(configuredFee),hasLegacyManual=legacyManualDeliveryCharge!==null&&legacyManualDeliveryCharge!==undefined;
+ const waived=!hasLegacyManual&&freeDelivery===true;
  return {
-   deliveryFee:hasManual?Number(manualDeliveryCharge):(waived?0:original),
+   deliveryFee:hasLegacyManual?Number(legacyManualDeliveryCharge):(waived?0:original),
    deliveryFeeWaived:waived,
    deliveryFeeBeforeWaiver:waived?original:null
  };
@@ -4139,12 +4124,6 @@ function renderDeliveryAreaOptions(){
   if(matching)select.value=matching.value;
   else if(availableRows.length===0&&defaultFee!==null)select.value='Not Listed / Other';
   else select.value='';
-  const hint=$('deliveryAreaHint');
-  if(hint){
-    hint.textContent=select.options.length>1
-      ?'Delivery fees are loaded from the Main branch settings. Choose the correct area; Not Listed / Other uses the saved default fee.'
-      :'Delivery areas are not loaded for this branch. Refresh the POS connection before placing a delivery order.';
-  }
   updateOrderFieldsByType();
 }
 async function refreshDeliveryAreas(){
@@ -4899,15 +4878,15 @@ function renderCart(options={}){
   const fee=deliveryMode?getDeliveryFeeForArea($('area').value):0;
   const feeKnown=fee!==null&&fee!==undefined&&Number.isFinite(Number(fee))&&Number(fee)>=0;
   const feeFallback=selectedArea?'Fee unavailable':'Choose area';
-  const manual=deliveryMode?readManualDeliveryCharge():{provided:false,valid:true,value:null};
-  const freeDelivery=deliveryMode&&!manual.provided&&$('freeDeliveryCheckbox')?.checked===true&&feeKnown;
-  const appliedFee=manual.provided&&manual.valid?manual.value:(freeDelivery?0:fee);
+  const legacyManual=deliveryMode&&Boolean(window.editingLocalOrderId)&&preservedManualDeliveryChargeForEdit!==null
+    ?preservedManualDeliveryChargeForEdit:null;
+  const freeDelivery=deliveryMode&&legacyManual===null&&$('freeDeliveryCheckbox')?.checked===true&&feeKnown;
+  const appliedFee=legacyManual!==null?legacyManual:(freeDelivery?0:fee);
   $('subtotal').textContent='Rs. '+money(subtotal);
   $('deliveryFee').textContent=!feeKnown?(deliveryMode?feeFallback:'Rs. 0'):
-    (!manual.valid?'Check manual charge':
-      (manual.provided?'Rs. '+money(manual.value)+' · Manual':
-        (freeDelivery?'FREE'+(Number(fee)>0?' · Rs. '+money(fee)+' waived':''):'Rs. '+money(fee))));
-  $('total').textContent=feeKnown&&manual.valid?'Rs. '+money(subtotal+appliedFee):(deliveryMode?feeFallback:'Rs. '+money(subtotal));
+    (legacyManual!==null?'Rs. '+money(legacyManual)+' · Manual':
+      (freeDelivery?'FREE'+(Number(fee)>0?' · Rs. '+money(fee)+' waived':''):'Rs. '+money(fee)));
+  $('total').textContent=feeKnown?'Rs. '+money(subtotal+appliedFee):(deliveryMode?feeFallback:'Rs. '+money(subtotal));
   updateSyncBox();
 }
 function changeQty(i,op){
@@ -5563,12 +5542,8 @@ async function saveLocalOrder(){
   if(!window.FlameChickPosSyncV3){showToast('The unified POS sync module is unavailable.');return;}
   const subtotal=cart.reduce((a,x)=>a+(Number(x.price)||0)*(Number(x.quantity)||1),0);
   const configuredDeliveryFee=type==='Delivery'?getDeliveryFeeForArea($('area').value):0;
-  const manualDeliveryInput=type==='Delivery'?readManualDeliveryCharge():{provided:false,valid:true,value:null};
-  if(type==='Delivery'&&!manualDeliveryInput.valid){
-    showToast('Enter a valid manual delivery charge with no more than two decimal places, or leave it blank to use the area fee.');
-    $('manualDeliveryCharge')?.focus();return;
-  }
-  const manualDeliveryCharge=type==='Delivery'&&manualDeliveryInput.provided?manualDeliveryInput.value:null;
+  const manualDeliveryCharge=type==='Delivery'&&Boolean(window.editingLocalOrderId)&&preservedManualDeliveryChargeForEdit!==null
+    ?preservedManualDeliveryChargeForEdit:null;
   const feeCalculation=calculatePosDeliveryFee(
     configuredDeliveryFee,
     type==='Delivery'&&manualDeliveryCharge===null&&$('freeDeliveryCheckbox')?.checked===true,
@@ -7365,11 +7340,16 @@ async function returnReceiptToOrder(){
     return false;
   }
   window.editingLocalOrderId=order.localOrderId;
+  const legacyManualRaw=order.manualDeliveryCharge??order.ManualDeliveryCharge??order.delivery_fee_manual_override;
+  const legacyManualValue=Number(legacyManualRaw);
+  preservedManualDeliveryChargeForEdit=String(order.fulfillmentType||'').toLowerCase()==='delivery'&&
+    legacyManualRaw!==undefined&&legacyManualRaw!==null&&legacyManualRaw!==''&&
+    Number.isFinite(legacyManualValue)&&legacyManualValue>=0?legacyManualValue:null;
   if(order.fulfillmentType==='Dine-in'){
     activeDineCheckId=order.localOrderId;selectedTableId=order.tableId||'';$('orderType').value='Dine-in';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type==='Dine-in'));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();
     const t=findTable(order.tableId);$('selectedTableBadge').textContent=t?.name||order.tableNumber||'No table';$('selectTableBtn').textContent=t?.name||order.tableNumber||'Select table';$('placeBtn').textContent='SAVE TABLE';$('payCloseBtn').style.display='block';cart=(order.items||[]).map(x=>({...x}));renderCart();showPage('new');closeModal('receiptModal');showToast('Back to Table — order is editable');return;
   }
-  $('orderType').value=order.fulfillmentType||'Takeaway';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type===($('orderType').value)));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('address').value=order.address||'';$('area').value=order.area||'';$('deliveryLocality').value=order.deliveryLocality||'';$('manualDeliveryCharge').value=order.manualDeliveryCharge===undefined||order.manualDeliveryCharge===null?'':String(order.manualDeliveryCharge);$('freeDeliveryCheckbox').checked=order.deliveryFeeWaived===true;$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();cart=(order.items||[]).map(x=>({...x}));renderCart();$('placeBtn').textContent='UPDATE ORDER';$('payCloseBtn').style.display='none';showPage('new');closeModal('receiptModal');showToast(String(order.fulfillmentType||'').toLowerCase()==='delivery'&&!order.serverOrderId?'Delivery returned to POS for editing · not sent online yet':'Back to Order — edit and update');
+  $('orderType').value=order.fulfillmentType||'Takeaway';$('orderTypeButtons').querySelectorAll('.type-btn').forEach(b=>b.classList.toggle('active',b.dataset.type===($('orderType').value)));$('customerName').value=order.customerName||'';$('phone').value=order.phone||'';$('address').value=order.address||'';$('area').value=order.area||'';$('deliveryLocality').value=order.deliveryLocality||'';$('freeDeliveryCheckbox').checked=order.deliveryFeeWaived===true;$('notes').value=order.notes||'';$('paymentMethod').value=order.paymentMethod||'Cash';updateOrderFieldsByType();cart=(order.items||[]).map(x=>({...x}));renderCart();$('placeBtn').textContent='UPDATE ORDER';$('payCloseBtn').style.display='none';showPage('new');closeModal('receiptModal');showToast(String(order.fulfillmentType||'').toLowerCase()==='delivery'&&!order.serverOrderId?'Delivery returned to POS for editing · not sent online yet':'Back to Order — edit and update');
 }
 function flameChickBuildPosDeliveryOrderPayload(order){
   if(!order||!String(order.localOrderId||'').trim())throw new Error('The local order ID is missing. Save the delivery order again.');
