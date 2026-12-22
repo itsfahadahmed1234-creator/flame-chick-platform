@@ -29,7 +29,7 @@ test('customer receipts show a normal Paid marker without local synchronization 
   assert.ok(start >= 0 && end > start);
   assert.doesNotMatch(renderer, /PAID LOCALLY|SYNC PENDING/);
   assert.match(renderer, /const paidHtml=\(localDineInPaidPendingSync\|\|isPaid\)/);
-  assert.match(renderer, /\\* PAID \\*/);
+  assert.match(renderer, /\* PAID \*/);
 });
 
 test('receipt uses the legible business address and verified phone without guessing unclear print', function () {
