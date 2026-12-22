@@ -1021,7 +1021,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         delivery:{selection_type:"listed_area",area_id:areaIdForTest,address:"House 12, Synthetic QA Road",
           fee_snapshot:50,...invalidDelivery},
         items:[{kind:"deal",deal_id:dealId,deal_variant_id:dealVariantId,quantity:1,component_groups:[
-          {component_group_id:burgerGroupId,components:[{component_option_id:ids.injectorVariant,product_id:ids.injectorProduct,product_variant_id:ids.injectorVariant,modifiers:[]}]},
+          {component_group_id:burgerGroupId,components:requests[0].components},
           {component_group_id:drinkGroupId,components:[{component_option_id:ids.drinkComponentOption,product_id:ids.drinkProduct,product_variant_id:ids.drinkVariant,modifiers:[]}]}
         ]}]
       };
@@ -1033,7 +1033,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
       if(invalidResponse.status!==400||
          !["POS_DELIVERY_MANUAL_OVERRIDE_INVALID","POS_DELIVERY_MANUAL_OVERRIDE_CONFLICT"].includes(String(invalidResult.error?.code))||
          posSyncPayloads.length!==requests.length){
-        throw new Error("Authenticated POS Order API accepted an invalid/conflicting manual delivery amount or forwarded it to the database.");
+        throw new Error("Authenticated POS Order API invalid manual override test failed: "+JSON.stringify({invalidDelivery,status:invalidResponse.status,error:invalidResult.error,posSyncPayloadCount:posSyncPayloads.length,expectedCount:requests.length}));
       }
     }
     console.log("Authenticated POS Delivery sync: fixed-area fee validation, Manual Delivery Charge override, Free Delivery waiver and strict amount validation passed.");
