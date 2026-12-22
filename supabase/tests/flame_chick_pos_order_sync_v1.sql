@@ -236,6 +236,7 @@ DECLARE
   dine_local uuid:='e1111111-1111-4111-8111-111111111111';
   pickup_local uuid:='e1111111-1111-4111-8111-111111111112';
   delivery_local uuid:='e1111111-1111-4111-8111-111111111113';
+  manual_delivery_local uuid:='e1111111-1111-4111-8111-111111111119';
   duplicate_table_local uuid:='e1111111-1111-4111-8111-111111111114';
   atomic_local uuid:='e1111111-1111-4111-8111-111111111116';
   req uuid:='e2222222-2222-4222-8222-222222222221';
@@ -250,6 +251,7 @@ DECLARE
   append_audit_count bigint;
   pickup_order_id uuid;
   delivery_order_id uuid;
+  manual_delivery_order_id uuid;
   v_delivery_task_id uuid;
   delivery_offer_id uuid;
   delivery_assignment_id uuid;
@@ -718,10 +720,47 @@ BEGIN
   result:=public.flame_chick_sync_pos_order(payload);
   IF result->>'ok'<>'true' OR result->>'status'<>'new' OR result->>'payment_status'<>'unpaid'
      OR result->>'fulfillment_type'<>'delivery' OR (result->>'balance_due')::numeric<>150
-     OR (SELECT count(*) FROM public.delivery_tasks WHERE order_id=(result->>'order_id')::uuid AND status='dispatch_pending')<>1 THEN
-    RAISE EXCEPTION 'POS_DELIVERY_CREATE_FAILED: %',result;
+     OR (SELECT count(*) FROM public.delivery_tasks WHERE order_id=(result->>'order_id')::uuid AND status='dispatch_pending')<>1
+     OR (result->>'delivery_fee_manual_override') IS NOT NULL
+     OR (result->>'delivery_fee_configured_area_snapshot')::numeric<>50
+     OR (SELECT delivery_fee_configured_area_snapshot FROM public.orders WHERE id=(result->>'order_id')::uuid)<>50 THEN
+    RAISE EXCEPTION 'POS_DELIVERY_CREATE_FAILED_OR_CONFIGURED_FEE_NOT_SNAPSHOTTED: %',result;
   END IF;
   delivery_order_id:=(result->>'order_id')::uuid;
+
+  -- An explicit manual zero is a real override, not a missing value. It
+  -- replaces the configured Rs. 50 fee while retaining the Rs. 50 audit snapshot.
+  changed:=jsonb_set(payload,'{local_order_id}',to_jsonb(manual_delivery_local::text),true);
+  changed:=jsonb_set(changed,'{idempotency_key}',to_jsonb('flame-chick-pos-'||manual_delivery_local::text),true);
+  changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('6',64)),true);
+  changed:=jsonb_set(changed,'{delivery,manual_fee_override}',to_jsonb(0),true);
+  changed:=jsonb_set(changed,'{delivery,fee_snapshot}',to_jsonb(50),true);
+  changed:=jsonb_set(changed,'{delivery_fee}',to_jsonb(0),true);
+  changed:=jsonb_set(changed,'{total}',to_jsonb(100),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'true'
+     OR (result->>'delivery_fee')::numeric<>0
+     OR (result->>'total')::numeric<>100
+     OR (result->>'delivery_fee_manual_override')::numeric<>0
+     OR (result->>'delivery_fee_configured_area_snapshot')::numeric<>50
+     OR (SELECT delivery_fee FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>0
+     OR (SELECT delivery_area_fee_snapshot FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>0
+     OR (SELECT delivery_fee_manual_override FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>0
+     OR (SELECT delivery_fee_configured_area_snapshot FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>50
+     OR (SELECT total FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>100 THEN
+    RAISE EXCEPTION 'POS_MANUAL_DELIVERY_ZERO_OVERRIDE_FAILED: %',result;
+  END IF;
+  manual_delivery_order_id:=(result->>'order_id')::uuid;
+
+  -- Manual override and Free Delivery are mutually exclusive.
+  changed:=jsonb_set(changed,'{delivery,free_delivery}',to_jsonb(true),true);
+  changed:=jsonb_set(changed,'{delivery_fee_waived}',to_jsonb(true),true);
+  result:=public.flame_chick_sync_pos_order(changed);
+  IF result->>'ok'<>'false'
+     OR result#>>'{error,code}'<>'POS_DELIVERY_MANUAL_OVERRIDE_CONFLICT'
+     OR (SELECT count(*) FROM public.orders WHERE local_order_id=manual_delivery_local::text)<>1 THEN
+    RAISE EXCEPTION 'POS_MANUAL_DELIVERY_FREE_CONFLICT_NOT_REJECTED: %',result;
+  END IF;
 
   -- Staff can take over an accepted Rider delivery and progress it without
   -- opening the Rider app. The same task/order row locks protect both actors.
