@@ -88,3 +88,29 @@ test('Delivery collection UI requires the exact server payment acknowledgement b
     'Number(result.balance_due)!==0'
   ]) assert.ok(handler.includes(marker),'Missing exact Delivery acknowledgement check: '+marker);
 });
+
+
+test('Website Takeaway moves to Handover after Ready and collects payment before History',()=>{
+  const boardStart=posHtml.indexOf('function renderKanban()');
+  const cardStart=posHtml.indexOf('function renderOrderCard(o)',boardStart);
+  const cardEnd=posHtml.indexOf('function openOrderDetails(',cardStart);
+  assert.ok(boardStart>=0&&cardStart>boardStart&&cardEnd>cardStart);
+  const board=posHtml.slice(boardStart,cardStart);
+  const card=posHtml.slice(cardStart,cardEnd);
+  assert.ok(board.includes("['Out for Delivery / Handover','out']"));
+  assert.ok(board.includes("(st==='Accepted'&&isTakeaway)"));
+  assert.ok(board.includes("(st==='Ready'&&isTakeaway)"));
+  assert.ok(card.includes('>Handover</button>'));
+  assert.ok(card.includes("Ready · Awaiting Handover"));
+  const openStart=posHtml.indexOf('async function openPaymentCollection');
+  const submitStart=posHtml.indexOf('async function submitOrderPaymentCollection',openStart);
+  const submitEnd=posHtml.indexOf('\nasync function confirmDeliveryReturn',submitStart);
+  const paymentUi=posHtml.slice(openStart,submitEnd);
+  assert.ok(paymentUi.includes("fulfillment==='takeaway'"));
+  assert.ok(paymentUi.includes("order?.Status==='Ready'"));
+  assert.ok(paymentUi.includes('Confirm Handover & Collect Payment'));
+  assert.ok(paymentUi.includes('order has been handed to the customer'));
+  assert.ok(paymentUi.includes("String(result.fulfillment_type||'').toLowerCase()!==fulfillment"));
+  assert.ok(paymentUi.includes("result.completed!==true"));
+  assert.ok(paymentUi.includes("String(result.order_status||'').toLowerCase()!=='completed'"));
+});
