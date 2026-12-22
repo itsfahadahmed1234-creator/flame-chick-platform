@@ -762,7 +762,7 @@ BEGIN
     id,restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_round,status,
     offered_at,expires_at,responded_at,response_reason,created_by,request_id
   ) VALUES(
-    delivery_offer_id,r,b,delivery_task_id,rider,1,'accepted',
+    delivery_offer_id,r,b,v_delivery_task_id,rider,1,'accepted',
     clock_timestamp()-interval '10 seconds',clock_timestamp()+interval '50 seconds',
     clock_timestamp(),'Accepted by QA Rider',cashier,gen_random_uuid()
   );
@@ -770,7 +770,7 @@ BEGIN
     id,restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_id,status,
     is_current,assigned_at,accepted_at
   ) VALUES(
-    delivery_assignment_id,r,b,delivery_task_id,rider,delivery_offer_id,'accepted',
+    delivery_assignment_id,r,b,v_delivery_task_id,rider,delivery_offer_id,'accepted',
     true,clock_timestamp()-interval '10 seconds',clock_timestamp()
   );
   UPDATE public.delivery_tasks SET status='accepted',assigned_at=clock_timestamp()
