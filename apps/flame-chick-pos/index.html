@@ -1439,10 +1439,10 @@ html,body{background:var(--bg);overflow:hidden}
     <button class="nav-btn" id="navOrders" type="button">Online Orders <span id="onlineNavBadge" class="nav-badge">0</span></button>
     <button class="nav-btn" id="navTables" type="button" hidden>Open Tables</button>
   </nav>
-  <div class="status"><button class="btn staff-auth-btn" id="staffLoginBtn" type="button">Sign in</button><button class="btn" id="systemOpenBtn" type="button">⚙ System</button><div class="status-stack"><div class="network-status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Starting…</span></div><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div></div></div>
+  <div class="status"><button class="btn" id="systemOpenBtn" type="button">⚙ System</button><div class="status-stack"><div class="network-status" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Starting…</span></div><div class="orders-tools"><span class="inbox-live" id="inboxLiveStatus" data-state="unknown" title="Checking the live order connection"><span class="mini-dot" aria-hidden="true"></span><span id="inboxLiveText">Connecting</span></span><button class="btn inbox-refresh-btn" id="refreshInboxBtn" type="button" aria-label="Refresh online orders" title="Refresh online orders"><span class="refresh-glyph" aria-hidden="true">↻</span></button></div></div></div>
 </header>
 <div id="staffAuthModal" class="modal-wrap"><div class="modal" style="max-width:430px"><h3>Flame Chick Staff Sign in</h3><p>Sign in with your cashier or manager Supabase account to load and manage incoming orders.</p><label style="display:block;margin:12px 0 6px">Email<input id="staffEmail" type="email" autocomplete="username" style="width:100%;padding:11px;border:1px solid #ccc;border-radius:8px"></label><label style="display:block;margin:6px 0 12px">Password<input id="staffPassword" type="password" autocomplete="current-password" style="width:100%;padding:11px;border:1px solid #ccc;border-radius:8px"></label><div class="modal-actions"><button class="btn" type="button" onclick="closeModal('staffAuthModal')">Cancel</button><button class="btn primary" id="staffSignInSubmit" type="button">Sign in</button></div><p id="staffAuthError" role="alert" style="color:#b42318"></p></div></div>
-<div id="systemModal" class="modal-wrap system-modal-wrap"><div class="modal system-modal"><div class="system-modal-head"><div><h2>System &amp; Data</h2><div class="system-status"><span id="cloudMiniDot" class="mini-dot"></span><span id="cloudStatusText">Checking cloud connection…</span></div></div><div style="display:flex;gap:8px;align-items:center"><button class="btn" id="historyBtn" type="button">Order History</button><button class="btn" id="queueBtn" type="button">Local POS Orders</button><button class="btn" id="systemSyncBtn">Sync Now</button><button class="btn" id="backupBtn">Backup</button><button class="btn" id="restoreBtn">Restore</button><button class="close-btn" type="button" onclick="closeModal('systemModal')" aria-label="Close system panel">×</button></div></div>
+<div id="systemModal" class="modal-wrap system-modal-wrap"><div class="modal system-modal"><div class="system-modal-head"><div><h2>System &amp; Data</h2><div class="system-status"><span id="cloudMiniDot" class="mini-dot"></span><span id="cloudStatusText">Checking cloud connection…</span></div></div><div style="display:flex;gap:8px;align-items:center"><button class="btn staff-auth-btn" id="staffLoginBtn" type="button">Sign in</button><button class="btn" id="historyBtn" type="button">Order History</button><button class="btn" id="queueBtn" type="button">Local POS Orders</button><button class="btn" id="systemSyncBtn">Sync Now</button><button class="btn" id="backupBtn">Backup</button><button class="btn" id="restoreBtn">Restore</button><button class="close-btn" type="button" onclick="closeModal('systemModal')" aria-label="Close system panel">×</button></div></div>
 <section class="panel system-panel">
   <div class="system-grid">
     <div class="stat"><div class="label">Local POS Cloud Sync</div><div class="value">Not enabled</div><div class="sub" id="syncText">Local POS orders stay on this device. Incoming website orders are managed separately in Online Orders.</div></div>
@@ -1509,7 +1509,7 @@ html,body{background:var(--bg);overflow:hidden}
     </div><select id="orderType" hidden><option selected>Delivery</option><option>Takeaway</option><option>Dine-in</option></select></section>
     <section class="order-section" id="dineTableSection" style="display:none"><div class="section-label">Table</div><div class="dine-table-bar"><button id="selectTableBtn" class="btn table-select-btn" type="button">Select table</button><span id="selectedTableBadge" class="table-badge">No table</span></div></section>
     <section class="order-section"><div class="section-label">Customer</div><div id="customerFields" class="customer-mini">
-      <div class="field"><label>Customer Name</label><input id="customerName" placeholder="Customer name" autocomplete="off"></div>
+      <div class="field"><label>Customer Name (optional for Dine-in)</label><input id="customerName" placeholder="Customer name" autocomplete="off"></div>
       <div class="field"><label>Phone</label><input id="phone" inputmode="tel" placeholder="03XXXXXXXXX" autocomplete="off"></div>
       <div class="field full" id="addressField"><label>Full Delivery Address</label><input id="address" placeholder="House, street, area / mohalla, landmark" autocomplete="off"><small style="font-size:11px;color:var(--muted)">Enter the complete delivery address. Delivery fee is based on the selected area.</small></div>
       <div class="field" id="areaField" style="display:none"><label for="area">Area / Mohalla</label><select id="area" autocomplete="off"><option value="">Choose a delivery area</option></select><small id="deliveryAreaHint" class="delivery-area-hint">Choose an area to see its saved delivery fee.</small></div>
@@ -2180,51 +2180,49 @@ function dispatchStatusLabel(status){
 }
 function renderDeliveryDispatchAction(order){
   const task=deliveryTasksByOrder.get(String(order.OrderID));
+  const role=String(flameChickStaffProfile?.role||'').toLowerCase();
+  const canManage=['owner','admin','manager','cashier'].includes(role);
+  const actionPending=String(manualDeliveryActionOrderId||'')===String(order.OrderID);
+
   if(String(order.Status||'')==='Delivered'){
-    const role=String(flameChickStaffProfile?.role||'').toLowerCase();
     const balance=Number(order.BalanceDue);
-    const canCollect=['owner','admin','manager','cashier'].includes(role);
+    const canCollect=canManage;
     const collection=canCollect&&Number.isFinite(balance)&&balance>0
-      ? `<div class="payment-collection-actions"><span class="payment-collection-balance">Paid Rs. ${money(order.PaidAmount)} · Due Rs. ${money(balance)}</span><button class="btn primary" type="button" data-collect-payment="${esc(order.OrderID)}">Collect Payment</button></div>`
+      ? `<div class="payment-collection-actions"><span class="payment-collection-balance">Paid Rs. ${money(order.PaidAmount)} · Due Rs. ${money(balance)}</span><button class="btn primary" type="button" data-collect-payment="${esc(order.OrderID)}" ${actionPending?'disabled aria-busy="true"':''}>${actionPending?'Updating…':'Collect Payment'}</button></div>`
       : '<span class="dispatch-rider-pill">Delivered · awaiting cashier payment collection</span>';
     return collection;
   }
   if(!task)return '<span class="pill pending">Checking dispatch…</span>';
+
   const assignments=Array.isArray(task.delivery_assignments)?task.delivery_assignments:[];
   const latest=[...assignments].sort((a,b)=>new Date(b.assigned_at||b.created_at||0)-new Date(a.assigned_at||a.created_at||0))[0]||null;
   const activeStatuses=['accepted','out_for_delivery'];
   const current=assignments.find(x=>x.is_current===true&&activeStatuses.includes(String(x.status||'')))||null;
-  const role=String(flameChickStaffProfile?.role||'').toLowerCase();
+
   if(task.status==='failed'){
     const name=riderNameFor((current||latest)?.rider_user_id);
     const reported=Boolean(task.return_reported_at);
     const confirmed=Boolean(task.return_confirmed_at);
-    const manager=['owner','admin','manager','cashier'].includes(role);
+    const manager=canManage;
     const confirmButton=reported&&!confirmed&&manager
       ? `<button class="issue-action" type="button" data-confirm-return="${esc(task.id)}">Confirm return &amp; cancel order</button>`
       : '';
     const wait=confirmed?'Return confirmed and order cancelled.':reported?'Rider says the order has been returned. Please physically check the handover before confirming.':'Waiting for rider to return the order and report handover.';
     return `<div class="delivery-issue-alert"><strong>⚠ Delivery issue reported · ${esc(name)}</strong><span><b>Reason:</b> ${esc(task.failure_reason||'Reason not recorded')}</span><span class="issue-meta"><b>Reported:</b> ${task.failed_at?new Date(task.failed_at).toLocaleString('en-PK',{dateStyle:'medium',timeStyle:'short'}):'Time unavailable'}</span><span class="issue-wait">${esc(wait)}</span>${confirmButton}</div>`;
   }
-  const canManage=['owner','admin','manager','cashier'].includes(role);
+
   if(canManage&&['dispatch_pending','offering','accepted','out_for_delivery'].includes(String(task.status||''))){
     const isManualStarted=task.status==='out_for_delivery'&&!current;
-    const hasRider=Boolean(current);
     const staffAction=isManualStarted
-      ? `<button class="btn primary" type="button" data-manual-delivered="${esc(task.id)}">Mark Delivered</button>`
-      : `<button class="btn primary" type="button" data-manual-start="${esc(task.id)}">${hasRider?'Switch to Manual Delivery':'Start Manual Delivery'}</button>`;
+      ? `<button class="btn primary" type="button" data-delivery-delivered="${esc(task.id)}" ${actionPending?'disabled aria-busy="true"':''}>Delivered</button>`
+      : `<button class="btn primary" type="button" data-delivery-out="${esc(task.id)}" ${actionPending?'disabled aria-busy="true"':''}>Out for Delivery</button>`;
     const riderAction=['dispatch_pending','offering'].includes(task.status)
-      ? `<button class="btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign rider'}</button>`
+      ? `<button class="btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign Rider'}</button>`
       : '';
     const currentLabel=current
-      ? `<small class="dispatch-offer-note">Currently ${esc(riderNameFor(current.rider_user_id))} · ${esc(dispatchStatusLabel(current.status))}</small>`
-      : isManualStarted
-        ? '<small class="dispatch-offer-note">Staff-managed delivery · no active Rider assignment</small>'
-        : '';
-    const declined=latest&&latest.status==='reassigned'&&latest.is_current!==true
-      ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 3 minutes')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined or was replaced'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
+      ? `<small class="dispatch-offer-note">Rider: ${esc(riderNameFor(current.rider_user_id))} · ${esc(dispatchStatusLabel(current.status))}</small>`
       : '';
-    return `<div class="dispatch-pending-wrap">${currentLabel}<div class="dispatch-manual-actions">${staffAction}${riderAction}</div>${declined}</div>`;
+    return `<div class="dispatch-pending-wrap">${currentLabel}<div class="dispatch-manual-actions">${staffAction}${riderAction}</div></div>`;
   }
   if(current){
     const name=riderNameFor(current.rider_user_id);
@@ -2233,6 +2231,7 @@ function renderDeliveryDispatchAction(order){
   return `<span class="pill pending">${esc(dispatchStatusLabel(task.status))}</span>`;
 }
 let paymentCollectionState=null;
+let manualDeliveryActionOrderId='';
 async function findLocalPosDeliveryOrder(serverOrderId){
   const key=String(serverOrderId||'').trim();
   if(!key)return null;
@@ -2249,19 +2248,38 @@ async function findLocalPosDeliveryOrder(serverOrderId){
 async function openPaymentCollection(orderId){
   const role=String(flameChickStaffProfile?.role||'').toLowerCase();
   if(!['owner','admin','manager','cashier'].includes(role)){showToast('An authorized Cashier, Manager, Admin or Owner role is required to collect payment.');return;}
-  try{await loadInitialOnlineInbox();}catch(error){showToast('Could not refresh the order balance. '+(error?.message||''));return;}
+
   const key=String(orderId||'');
   const order=inboxOrders.get(key);
   if(!order||order.Status!=='Delivered'){showToast('Only a delivered order can be settled from this screen.');return;}
   const balance=Number(order.BalanceDue);
   if(!Number.isFinite(balance)||balance<=0){showToast('This order has no outstanding balance. Refresh the order board.');return;}
+
+  // The selected order is already on the live board. Show the payment window
+  // immediately instead of waiting for another full Online Orders network refresh.
+  paymentCollectionState={orderId:key,loading:true};
+  $('paymentCollectionTitle').textContent='Collect Payment · '+(order.OrderNumber||'Flame Chick order');
+  $('paymentCollectionSubtitle').textContent=(order.CustomerName||'Customer')+' · '+(order.Phone||'');
+  $('paymentCollectionBalance').textContent='Collect full outstanding balance: Rs. '+money(balance);
+  $('paymentCollectionMethod').value='cash';
+  $('submitPaymentCollectionBtn').disabled=true;
+  $('submitPaymentCollectionBtn').textContent='Checking saved payment…';
+  openModal('paymentCollectionModal');
+
   let local=null;
   try{local=await findLocalPosDeliveryOrder(key);}
-  catch(error){showToast(error?.message||'The local Delivery identity could not be verified.');return;}
+  catch(error){
+    if(paymentCollectionState?.orderId===key){paymentCollectionState=null;closeModal('paymentCollectionModal');}
+    showToast(error?.message||'The local Delivery identity could not be verified.');
+    return;
+  }
+  if(paymentCollectionState?.orderId!==key)return;
   if(local?.syncStatus==='needs_review'){
+    paymentCollectionState=null;closeModal('paymentCollectionModal');
     showToast('This POS Delivery payment needs Manager review. The saved payment request has not been changed.');
     return;
   }
+
   const pending=local?.pendingPayment||null;
   const pendingMethod=String(pending?.method||pending?.payment_method||'').toLowerCase();
   const pendingAmount=Number(pending?.amount);
@@ -2271,9 +2289,11 @@ async function openPaymentCollection(orderId){
     pendingAmount!==balance||
     !['cash','card','bank','wallet','other'].includes(pendingMethod)
   )){
+    paymentCollectionState=null;closeModal('paymentCollectionModal');
     showToast('A Delivery payment request is already saved locally but no longer matches the current outstanding balance. Do not create another payment; ask a Manager to reconcile it.');
     return;
   }
+
   paymentCollectionState={
     orderId:key,
     localOrderId:local?.localOrderId||'',
@@ -2281,20 +2301,17 @@ async function openPaymentCollection(orderId){
     requestId:pendingRequestId||crypto.randomUUID(),
     method:pendingMethod||'cash',
     amount:pending?pendingAmount:balance,
-    sent:Boolean(pending)
+    sent:Boolean(pending),
+    loading:false
   };
-  $('paymentCollectionTitle').textContent='Collect Payment · '+(order.OrderNumber||'Flame Chick order');
-  $('paymentCollectionSubtitle').textContent=(order.CustomerName||'Customer')+' · '+(order.Phone||'');
-  $('paymentCollectionBalance').textContent='Collect full outstanding balance: Rs. '+money(balance);
   $('paymentCollectionMethod').value=paymentCollectionState.method;
   $('submitPaymentCollectionBtn').disabled=false;
   $('submitPaymentCollectionBtn').textContent=pending?'Retry saved payment request':'Confirm method & collect payment';
-  openModal('paymentCollectionModal');
   $('paymentCollectionMethod').focus();
 }
 async function submitOrderPaymentCollection(){
   const state=paymentCollectionState;
-  if(!state)return;
+  if(!state||state.loading)return;
   const order=inboxOrders.get(state.orderId);
   if(!order||order.Status!=='Delivered'){showToast('The order is no longer awaiting payment. Refresh the order board.');return;}
   const amount=Number(order.BalanceDue);
@@ -2422,7 +2439,7 @@ async function submitOrderPaymentCollection(){
   }
 }
 
-// Staff takeover is a separate audited delivery mode; payment collection remains the existing Delivered -> Collect Payment flow.
+// Staff can update the order status directly from the POS; the API still records the audited takeover.
 let manualDeliveryActionInProgress=false;
 async function performManualDeliveryAction(taskId,action,button){
   if(manualDeliveryActionInProgress)return;
@@ -2431,32 +2448,68 @@ async function performManualDeliveryAction(taskId,action,button){
     showToast('This delivery reference is invalid. Refresh the order board.');
     return;
   }
+  if(!['manual_start','manual_delivered'].includes(action))return;
+
+  const entry=[...deliveryTasksByOrder.entries()].find(([,task])=>String(task?.id||'')===id);
+  const orderId=entry?.[0]||'';
+  const task=entry?.[1]||null;
+  const order=orderId?inboxOrders.get(orderId):null;
+  const previousTask=task?{
+    ...task,
+    delivery_assignments:Array.isArray(task.delivery_assignments)
+      ?task.delivery_assignments.map(assignment=>({...assignment}))
+      :[]
+  }:null;
+  const previousOrderStatus=order?.Status;
   const takeover=action==='manual_start';
-  const title=takeover?'Switch this delivery to staff-managed delivery?':'Confirm the customer has received this delivery?';
-  const detail=takeover
-    ? 'Any pending rider offer will be withdrawn and any current rider assignment will be ended. That rider will no longer be able to update this delivery.'
-    : 'Only confirm after the customer has physically received the order. The order will then move to payment collection.';
-  if(!confirm(title+'\n\n'+detail))return;
-  if(manualDeliveryActionInProgress)return;
+  const now=new Date().toISOString();
+
   manualDeliveryActionInProgress=true;
-  if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
+  manualDeliveryActionOrderId=orderId;
+
+  // Update the board before the network request so the cashier sees the new
+  // status immediately. The single-flight guard prevents advancing twice.
+  if(task&&orderId){
+    const nextTask={...task};
+    if(takeover){
+      nextTask.status='out_for_delivery';
+      nextTask.picked_up_at=nextTask.picked_up_at||now;
+      nextTask.out_for_delivery_at=nextTask.out_for_delivery_at||now;
+      nextTask.delivery_assignments=(Array.isArray(task.delivery_assignments)?task.delivery_assignments:[]).map(assignment=>
+        assignment.is_current===true
+          ?{...assignment,is_current:false,status:'reassigned',ended_at:now,end_reason:'Staff took over manual delivery'}
+          :{...assignment}
+      );
+    }else{
+      nextTask.status='delivered';
+      nextTask.delivered_at=nextTask.delivered_at||now;
+    }
+    deliveryTasksByOrder.set(orderId,nextTask);
+  }
+  if(order)order.Status=takeover?'Out for Delivery':'Delivered';
+  renderKanban();
+
   try{
     await flameChickDeliveryRequest('POST',null,{
       action,
       delivery_task_id:id,
-      reason:takeover?'Staff took over delivery from the POS.':'Staff confirmed customer handover from the POS.'
+      reason:takeover?'Staff moved the order to Out for Delivery from the POS.':'Staff confirmed customer handover from the POS.'
     });
+    manualDeliveryActionOrderId='';
+    renderKanban();
     scheduleFlameChickRealtimeRefresh('all');
-    showToast(takeover?'Delivery is now under staff control. It has moved to Out for Delivery.':'Delivery marked Delivered. Collect the outstanding payment to complete the order.');
+    showToast(takeover?'Order moved to Out for Delivery.':'Order marked Delivered. Collect payment to complete it.');
   }catch(error){
-    showToast(error?.message||'Could not update the delivery. Refresh and try again.');
-    if(button){button.disabled=false;button.removeAttribute('aria-busy');}
+    if(previousTask&&orderId)deliveryTasksByOrder.set(orderId,previousTask);
+    if(order&&previousOrderStatus!==undefined)order.Status=previousOrderStatus;
+    manualDeliveryActionOrderId='';
+    renderKanban();
+    scheduleFlameChickRealtimeRefresh('all');
+    showToast(error?.message||'Could not update the delivery. The order board is being refreshed.');
   }finally{
     manualDeliveryActionInProgress=false;
-    if(button){button.disabled=false;button.removeAttribute('aria-busy');}
   }
 }
-
 async function confirmDeliveryReturn(taskId,button){
   const role=String(flameChickStaffProfile?.role||'').toLowerCase();
   if(!['owner','admin','manager','cashier'].includes(role)){showToast('Only an authorized cashier, manager, admin or owner can confirm a returned delivery.');return;}
@@ -3409,10 +3462,10 @@ function renderKanban(){
   $('kanban').onclick=(e)=>{
     const collectBtn=e.target.closest('[data-collect-payment]');
     if(collectBtn){e.preventDefault();e.stopPropagation();openPaymentCollection(collectBtn.dataset.collectPayment);return;}
-    const manualStartBtn=e.target.closest('[data-manual-start]');
-    if(manualStartBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(manualStartBtn.dataset.manualStart,'manual_start',manualStartBtn);return;}
-    const manualDeliveredBtn=e.target.closest('[data-manual-delivered]');
-    if(manualDeliveredBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(manualDeliveredBtn.dataset.manualDelivered,'manual_delivered',manualDeliveredBtn);return;}
+    const deliveryOutBtn=e.target.closest('[data-delivery-out]');
+    if(deliveryOutBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(deliveryOutBtn.dataset.deliveryOut,'manual_start',deliveryOutBtn);return;}
+    const deliveryDeliveredBtn=e.target.closest('[data-delivery-delivered]');
+    if(deliveryDeliveredBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(deliveryDeliveredBtn.dataset.deliveryDelivered,'manual_delivered',deliveryDeliveredBtn);return;}
     const returnBtn=e.target.closest('[data-confirm-return]');
     if(returnBtn){e.preventDefault();e.stopPropagation();confirmDeliveryReturn(returnBtn.dataset.confirmReturn,returnBtn);return;}
     const assignBtn=e.target.closest('[data-assign-rider]');
@@ -5491,9 +5544,9 @@ async function saveLocalOrder(){
   if(type==='Delivery'&&configuredDeliveryFee===null){showToast('Choose a listed area or Not Listed. The default fee for Not Listed must be configured in Admin.');$('area').focus();return;}
   if(type==='Delivery'&&isNotListedDelivery&&!deliveryLocality){showToast('Enter the locality for this Not Listed delivery.');$('deliveryLocality').focus();return;}
   if(type==='Delivery'&&!isNotListedDelivery&&!deliveryAreaId){showToast('Choose a listed delivery area from the Production branch settings.');$('area').focus();return;}
-  const customerName=$('customerName').value.trim();
+  const customerName=$('customerName').value.trim()||(type==='Dine-in'?String(activeDineInRow?.customerName||'Walk-in Customer').trim():'');
   const phone=$('phone').value.trim();
-  if(!customerName){showToast('Customer name is required');$('customerName').focus();return;}
+  if(type!=='Dine-in'&&!customerName){showToast('Customer name is required');$('customerName').focus();return;}
   if(type==='Delivery'&&(!phone||!$('address').value.trim())){showToast('Delivery requires a customer phone number and complete address.');(!phone?$('phone'):$('address')).focus();return;}
   const paymentMethod=$('paymentMethod').value||'Cash';
   const now=new Date().toISOString();
