@@ -2424,7 +2424,7 @@ let manualDeliveryActionInProgress=false;
 async function performManualDeliveryAction(taskId,action,button){
   if(manualDeliveryActionInProgress)return;
   const id=String(taskId||'').trim();
-  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(id)){
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)){
     showToast('This delivery reference is invalid. Refresh the order board.');
     return;
   }
