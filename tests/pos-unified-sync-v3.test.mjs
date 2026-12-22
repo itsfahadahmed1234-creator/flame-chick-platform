@@ -167,7 +167,8 @@ test('Manual Delivery Charge replaces the configured fee while blank falls back 
   const remote={total:567.5,raw:{
     fulfillment_type:'delivery',table_reference:'',table_label_snapshot:'',
     customer_name:'QA Counter',customer_phone:'03000000000',notes:'',
-    proposed_payment_method:'cod',delivery_fee_manual_override:17.5,
+    proposed_payment_method:'cod',delivery_fee:17.5,
+    delivery_fee_manual_override:17.5,delivery_fee_configured_area_snapshot:100,
     order_items:[{line_kind:'product',product_id:IDS.product,product_variant_id:IDS.variant,
       quantity:1,item_notes:null,order_item_modifiers:[]}]
   }};
