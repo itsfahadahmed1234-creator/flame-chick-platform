@@ -161,8 +161,19 @@ BEGIN
     END IF;$old$;
   v_new:=$new$    v_delivery_fee_configured_area_snapshot:=v_area_fee;
     IF v_delivery ? 'fee_snapshot' THEN
-      IF pg_catalog.jsonb_typeof(v_delivery->'fee_snapshot') IS DISTINCT FROM 'number'
-         OR (v_delivery->>'fee_snapshot')::numeric IS DISTINCT FROM v_area_fee THEN
+      IF pg_catalog.jsonb_typeof(v_delivery->'fee_snapshot') IS DISTINCT FROM 'number' THEN
+        RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
+          'code','POS_DELIVERY_FEE_CHANGED',
+          'message','The configured Delivery fee changed. Refresh the saved order before syncing.'));
+      END IF;
+      BEGIN
+        v_manual_delivery_fee_input:=(v_delivery->>'fee_snapshot')::numeric;
+      EXCEPTION WHEN OTHERS THEN
+        RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
+          'code','POS_DELIVERY_FEE_CHANGED',
+          'message','The configured Delivery fee changed. Refresh the saved order before syncing.'));
+      END;
+      IF v_manual_delivery_fee_input IS DISTINCT FROM v_area_fee THEN
         RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
           'code','POS_DELIVERY_FEE_CHANGED',
           'message','The configured Delivery fee changed. Refresh the saved order before syncing.'));
