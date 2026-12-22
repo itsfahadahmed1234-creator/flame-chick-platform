@@ -175,7 +175,7 @@ BEGIN
       END IF;
 
       UPDATE public.delivery_tasks
-      SET status='out_for_delivery',out_for_delivery_at=COALESCE(out_for_delivery_at,v_now)
+      SET status='out_for_delivery',out_for_delivery_at=COALESCE(out_for_delivery_at,v_now),updated_at=v_now
       WHERE id=v_task.id;
 
       IF v_order.status='ready' THEN
@@ -268,11 +268,19 @@ BEGIN
           'code','DELIVERY_MANUAL_TAKEOVER_REQUIRED',
           'message','A Rider is still assigned. Switch to Manual Delivery before staff marks this order Delivered.'));
       END IF;
+      IF NOT EXISTS(
+        SELECT 1 FROM public.delivery_task_events e
+        WHERE e.delivery_task_id=v_task.id AND e.event_type='manual_delivery_started'
+      ) THEN
+        RETURN pg_catalog.jsonb_build_object('ok',false,'error',pg_catalog.jsonb_build_object(
+          'code','DELIVERY_MANUAL_TAKEOVER_REQUIRED',
+          'message','Start or switch this order to Manual Delivery before marking it Delivered.'));
+      END IF;
 
       v_reason := COALESCE(v_reason,'Staff confirmed that the customer received the delivery.');
 
       UPDATE public.delivery_tasks
-      SET status='delivered',delivered_at=v_now
+      SET status='delivered',delivered_at=v_now,updated_at=v_now
       WHERE id=v_task.id AND status='out_for_delivery';
 
       UPDATE public.orders
