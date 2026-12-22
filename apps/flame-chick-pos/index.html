@@ -2218,7 +2218,9 @@ function renderDeliveryDispatchAction(order){
       : '';
     const currentLabel=current
       ? `<small class="dispatch-offer-note">Currently ${esc(riderNameFor(current.rider_user_id))} · ${esc(dispatchStatusLabel(current.status))}</small>`
-      : '';
+      : isManualStarted
+        ? '<small class="dispatch-offer-note">Staff-managed delivery · no active Rider assignment</small>'
+        : '';
     const declined=latest&&latest.status==='reassigned'&&latest.is_current!==true
       ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 3 minutes')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined or was replaced'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
       : '';
