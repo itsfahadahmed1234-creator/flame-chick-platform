@@ -766,6 +766,7 @@ html,body{background:var(--bg);overflow:hidden}
 
 
 /* Flame Chick v9 — distinguish a declined historical offer from an active rider */
+.dispatch-manual-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.dispatch-manual-actions .btn{min-height:34px}.dispatch-pending-wrap{display:flex;flex-direction:column;gap:5px}
 .dispatch-pending-wrap{display:flex;align-items:flex-start;flex-direction:column;gap:5px;min-width:0}
 .dispatch-last-offer{display:block;padding:3px 2px;color:#875b50;font-size:10px;font-weight:700;line-height:1.35}
 
@@ -2205,14 +2206,23 @@ function renderDeliveryDispatchAction(order){
     const wait=confirmed?'Return confirmed and order cancelled.':reported?'Rider says the order has been returned. Please physically check the handover before confirming.':'Waiting for rider to return the order and report handover.';
     return `<div class="delivery-issue-alert"><strong>⚠ Delivery issue reported · ${esc(name)}</strong><span><b>Reason:</b> ${esc(task.failure_reason||'Reason not recorded')}</span><span class="issue-meta"><b>Reported:</b> ${task.failed_at?new Date(task.failed_at).toLocaleString('en-PK',{dateStyle:'medium',timeStyle:'short'}):'Time unavailable'}</span><span class="issue-wait">${esc(wait)}</span>${confirmButton}</div>`;
   }
-  if(task.status==='dispatch_pending'||task.status==='offering'){
-    if(['owner','admin','manager','cashier'].includes(role)){
-      const declined=latest&&latest.status==='reassigned'&&latest.is_current!==true
-        ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 3 minutes')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined the offer'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
-        : '';
-      return `<div class="dispatch-pending-wrap">${task.status==='offering'?'<small class="dispatch-offer-note">Offer sent to the selected rider · waiting up to 3 minutes</small>':''}<button class="btn primary dispatch-assign-btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign rider'}</button>${declined}</div>`;
-    }
-    return '<span class="pill pending">Ready for rider dispatch</span>';
+  const canManage=['owner','admin','manager','cashier'].includes(role);
+  if(canManage&&['dispatch_pending','offering','accepted','out_for_delivery'].includes(String(task.status||''))){
+    const isManualStarted=task.status==='out_for_delivery'&&!current;
+    const hasRider=Boolean(current);
+    const staffAction=isManualStarted
+      ? `<button class="btn primary" type="button" data-manual-delivered="${esc(task.id)}">Mark Delivered</button>`
+      : `<button class="btn primary" type="button" data-manual-start="${esc(task.id)}">${hasRider?'Switch to Manual Delivery':'Start Manual Delivery'}</button>`;
+    const riderAction=['dispatch_pending','offering'].includes(task.status)
+      ? `<button class="btn" type="button" data-assign-rider="${esc(order.OrderID)}">${task.status==='offering'?'Replace rider offer':'Assign rider'}</button>`
+      : '';
+    const currentLabel=current
+      ? `<small class="dispatch-offer-note">Currently ${esc(riderNameFor(current.rider_user_id))} · ${esc(dispatchStatusLabel(current.status))}</small>`
+      : '';
+    const declined=latest&&latest.status==='reassigned'&&latest.is_current!==true
+      ? `<small class="dispatch-last-offer">${esc(riderNameFor(latest.rider_user_id))} ${String(latest.end_reason||'').startsWith('No response within 3 minutes')?'did not respond · assignment expired':latest.accepted_at?'released the assignment before pickup':'declined or was replaced'}${latest.end_reason?' · '+esc(latest.end_reason):''}</small>`
+      : '';
+    return `<div class="dispatch-pending-wrap">${currentLabel}<div class="dispatch-manual-actions">${staffAction}${riderAction}</div>${declined}</div>`;
   }
   if(current){
     const name=riderNameFor(current.rider_user_id);
@@ -2407,6 +2417,35 @@ async function submitOrderPaymentCollection(){
   }catch(error){
     showToast(error?.message||'Payment collection failed. Retry the same method safely.');
     button.disabled=false;button.textContent=state.posLocal?'Retry same payment request':'Retry collection';
+  }
+}
+
+let manualDeliveryActionInProgress=false;
+async function performManualDeliveryAction(taskId,action,button){
+  const task=deliveryTasksById.get(String(taskId))||[...deliveryTasksByOrder.values()].find(x=>String(x.id)===String(taskId));
+  if(!task)return;
+  const takeover=action==='manual_start';
+  const title=takeover?'Switch this delivery to staff-managed delivery?':'Confirm the customer has received this delivery?';
+  const detail=takeover
+    ? 'Any pending rider offer will be withdrawn and any current rider assignment will be ended. That rider will no longer be able to update this delivery.'
+    : 'Only confirm after the customer has physically received the order. The order will then move to payment collection.';
+  if(!confirm(title+'\n\n'+detail))return;
+  if(manualDeliveryActionInProgress)return;
+  manualDeliveryActionInProgress=true;
+  if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
+  try{
+    await flameChickDeliveryRequest('POST',null,{
+      action,
+      delivery_task_id:String(taskId),
+      reason:takeover?'Staff took over delivery from the POS.':'Staff confirmed customer handover from the POS.'
+    });
+    scheduleFlameChickRealtimeRefresh('all');
+    showToast(takeover?'Delivery is now under staff control. It has moved to Out for Delivery.':'Delivery marked Delivered. Collect the outstanding payment to complete the order.');
+  }catch(error){
+    showToast(error?.message||'Could not update the delivery. Refresh and try again.');
+    if(button){button.disabled=false;button.removeAttribute('aria-busy');}
+  }finally{
+    manualDeliveryActionInProgress=false;
   }
 }
 
@@ -3362,6 +3401,10 @@ function renderKanban(){
   $('kanban').onclick=(e)=>{
     const collectBtn=e.target.closest('[data-collect-payment]');
     if(collectBtn){e.preventDefault();e.stopPropagation();openPaymentCollection(collectBtn.dataset.collectPayment);return;}
+    const manualStartBtn=e.target.closest('[data-manual-start]');
+    if(manualStartBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(manualStartBtn.dataset.manualStart,'manual_start',manualStartBtn);return;}
+    const manualDeliveredBtn=e.target.closest('[data-manual-delivered]');
+    if(manualDeliveredBtn){e.preventDefault();e.stopPropagation();performManualDeliveryAction(manualDeliveredBtn.dataset.manualDelivered,'manual_delivered',manualDeliveredBtn);return;}
     const returnBtn=e.target.closest('[data-confirm-return]');
     if(returnBtn){e.preventDefault();e.stopPropagation();confirmDeliveryReturn(returnBtn.dataset.confirmReturn,returnBtn);return;}
     const assignBtn=e.target.closest('[data-assign-rider]');
