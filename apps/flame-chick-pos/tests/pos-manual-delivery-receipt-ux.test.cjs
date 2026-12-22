@@ -583,3 +583,30 @@ test('legacy orphan-outbox recovery accepts only a proven confirmed pending Take
   assert.equal(sandbox.isRecoverableConfirmedLocalReceiptOutboxGap({ ...valid, lastSyncError: 'POS_ORDER_REVISION_CONFLICT' }), false);
 });
 
+
+
+test('Delivery form removes the area helper copy and manual charge input while keeping the configured area fee as the default', () => {
+  assert.doesNotMatch(source, /deliveryAreaHint/);
+  assert.doesNotMatch(source, /id="manualDeliveryCharge(?:Field)?"/);
+  assert.doesNotMatch(source, /Manual Delivery Charge \(Rs\.\)/);
+
+  const areaField = source.match(/<div class="field" id="areaField"[\s\S]*?<\/div>/);
+  assert.ok(areaField, 'delivery area selector remains available');
+  assert.doesNotMatch(areaField[0], /<small/);
+
+  const feeFunction = regularFunctionSource('calculatePosDeliveryFee', '\nfunction updateOrderFieldsByType');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(feeFunction, sandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(180, false))), {
+    deliveryFee: 180, deliveryFeeWaived: false, deliveryFeeBeforeWaiver: null
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.calculatePosDeliveryFee(180, true))), {
+    deliveryFee: 0, deliveryFeeWaived: true, deliveryFeeBeforeWaiver: 180
+  });
+
+  const legacyEdit = functionSource('returnReceiptToOrder', '\nfunction flameChickBuildPosDeliveryOrderPayload');
+  assert.match(legacyEdit, /preservedManualDeliveryChargeForEdit/);
+  assert.match(source, /manualDeliveryCharge:\(o\.manualDeliveryCharge/,
+    'older saved manual-fee orders retain their sync projection');
+});
