@@ -22,6 +22,16 @@ test('preview and both browser print paths share the same receipt renderer', fun
   assert.ok(source.slice(localStart, localEnd).includes('buildReceiptHtml(receiptOrder)'));
 });
 
+test('customer receipts show a normal Paid marker without local synchronization wording', function () {
+  const start = source.indexOf('function buildReceiptHtml(order)');
+  const end = source.indexOf('function setReceiptPrintError', start);
+  const renderer = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(renderer, /PAID LOCALLY|SYNC PENDING/);
+  assert.match(renderer, /const paidHtml=\\(localDineInPaidPendingSync\\|\\|isPaid\\)/);
+  assert.match(renderer, /\\* PAID \\*/);
+});
+
 test('receipt uses the legible business address and verified phone without guessing unclear print', function () {
   assert.match(source, /Flame Chick, Main Kamra Road Opposite to Zellbury, Attock/);
   assert.match(source, /Phone: \+923358044164/);
