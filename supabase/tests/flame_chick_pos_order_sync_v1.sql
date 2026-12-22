@@ -237,6 +237,8 @@ DECLARE
   pickup_local uuid:='e1111111-1111-4111-8111-111111111112';
   delivery_local uuid:='e1111111-1111-4111-8111-111111111113';
   manual_delivery_local uuid:='e1111111-1111-4111-8111-111111111119';
+  takeaway_handover_local uuid:='e1111111-1111-4111-8111-111111111120';
+  takeaway_partial_local uuid:='e1111111-1111-4111-8111-111111111121';
   duplicate_table_local uuid:='e1111111-1111-4111-8111-111111111114';
   atomic_local uuid:='e1111111-1111-4111-8111-111111111116';
   req uuid:='e2222222-2222-4222-8222-222222222221';
@@ -268,6 +270,10 @@ DECLARE
   duplicate_table_payment_request uuid;
   atomic_payment_request uuid:='e3333333-3333-4333-8333-333333333340';
   atomic_amendment_request uuid:='e3333333-3333-4333-8333-333333333341';
+  takeaway_handover_request uuid:='e3333333-3333-4333-8333-333333333344';
+  takeaway_partial_request uuid:='e3333333-3333-4333-8333-333333333345';
+  takeaway_handover_order_id uuid;
+  takeaway_partial_order_id uuid;
   atomic_order_id uuid;
   request_mismatch_payload jsonb;
   status_request uuid:='e4444444-4444-4444-8444-444444444441';
@@ -994,6 +1000,112 @@ BEGIN
      OR (result->>'paid_amount')::numeric<>150 OR (result->>'balance_due')::numeric<>0
      OR (SELECT count(*) FROM public.payments WHERE order_id=delivery_order_id)<>1 THEN
     RAISE EXCEPTION 'POS_DELIVERY_PAYMENT_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Website Takeaway follows the kitchen progression without a delivery task
+  -- or Rider dependency. A Ready handover collects payment and completes it.
+  payload:=jsonb_build_object(
+    'source','pos','restaurant_id',r,'branch_id',b,'actor_user_id',cashier,
+    'local_order_id',takeaway_handover_local::text,
+    'idempotency_key','flame-chick-pos-'||takeaway_handover_local::text,
+    'request_hash',repeat('a',64),'local_revision',1,
+    'fulfillment_type','pickup','customer_name','QA Takeaway Handover','customer_phone','03000000000',
+    'catalog_publication_id',publication,'catalog_version',1,
+    'subtotal',100,'delivery_fee',0,'total',100,
+    'items',jsonb_build_array(jsonb_build_object(
+      'line_kind','product','product_id',product,'product_variant_id',variant,'deal_id',NULL,
+      'quantity',1,'product_name_snapshot','QA POS Product','variant_label_snapshot','Regular',
+      'deal_title_snapshot',NULL,'unit_price_snapshot',100,'line_total',100,'item_notes',NULL,
+      'item_snapshot',jsonb_build_object('schemaVersion',3,'publicationId',publication),
+      'modifiers','[]'::jsonb,'components','[]'::jsonb
+    ))
+  );
+  result:=public.flame_chick_sync_pos_order(payload);
+  IF result->>'ok'<>'true' OR result->>'fulfillment_type'<>'pickup'
+     OR result->>'status'<>'new' OR result->>'payment_status'<>'unpaid' THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_CREATE_FAILED: %',result;
+  END IF;
+  takeaway_handover_order_id:=(result->>'order_id')::uuid;
+  IF EXISTS(SELECT 1 FROM public.delivery_tasks WHERE order_id=takeaway_handover_order_id) THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_CREATED_DELIVERY_TASK';
+  END IF;
+  status_payload:=jsonb_build_object('order_id',takeaway_handover_order_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','accepted');
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' OR result->>'status'<>'accepted' THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_ACCEPT_FAILED: %',result;
+  END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'preparing' THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_PREPARING_FAILED: %',result;
+  END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' OR result->>'status'<>'ready' THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_READY_FAILED: %',result;
+  END IF;
+  result:=public.flame_chick_collect_order_payment(jsonb_build_object(
+    'order_id',takeaway_handover_order_id,'actor_user_id',cashier,
+    'request_id',takeaway_handover_request,'amount',100,'payment_method','cash'
+  ));
+  IF result->>'ok'<>'true' OR result->>'completed'<>'true'
+     OR result->>'fulfillment_type'<>'pickup' OR result->>'order_status'<>'completed'
+     OR result->>'payment_status'<>'paid' OR (result->>'paid_amount')::numeric<>100
+     OR (result->>'balance_due')::numeric<>0
+     OR (SELECT status FROM public.orders WHERE id=takeaway_handover_order_id)<>'completed'
+     OR (SELECT count(*) FROM public.payments WHERE order_id=takeaway_handover_order_id
+          AND idempotency_key=takeaway_handover_request::text
+          AND payment_method='cash' AND status='succeeded')<>1
+     OR NOT EXISTS(SELECT 1 FROM public.order_status_history
+          WHERE order_id=takeaway_handover_order_id AND from_status='ready'
+            AND to_status='completed' AND action='payment_collection_completed') THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_PAYMENT_FAILED: %',result;
+  END IF;
+  result:=public.flame_chick_collect_order_payment(jsonb_build_object(
+    'order_id',takeaway_handover_order_id,'actor_user_id',cashier,
+    'request_id',takeaway_handover_request,'amount',100,'payment_method','cash'
+  ));
+  IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
+     OR result->>'fulfillment_type'<>'pickup' OR result->>'order_status'<>'completed'
+     OR (SELECT count(*) FROM public.payments WHERE order_id=takeaway_handover_order_id)<>1
+     OR (SELECT count(*) FROM public.order_status_history
+          WHERE order_id=takeaway_handover_order_id AND action='payment_collection_completed')<>1 THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_HANDOVER_PAYMENT_REPLAY_FAILED: %',result;
+  END IF;
+
+  -- Partial payment leaves a Takeaway Ready for the remaining balance.
+  payload:=jsonb_set(payload,'{local_order_id}',to_jsonb(takeaway_partial_local::text),true);
+  payload:=jsonb_set(payload,'{idempotency_key}',to_jsonb('flame-chick-pos-'||takeaway_partial_local::text),true);
+  payload:=jsonb_set(payload,'{request_hash}',to_jsonb(repeat('b',64)),true);
+  result:=public.flame_chick_sync_pos_order(payload);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_TAKEAWAY_PARTIAL_CREATE_FAILED: %',result; END IF;
+  takeaway_partial_order_id:=(result->>'order_id')::uuid;
+  status_payload:=jsonb_build_object('order_id',takeaway_partial_order_id,
+    'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','accepted');
+  result:=public.flame_chick_update_order_status(status_payload);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_TAKEAWAY_PARTIAL_ACCEPT_FAILED: %',result; END IF;
+  changed:=jsonb_set(status_payload,'{to_status}',to_jsonb('preparing'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_TAKEAWAY_PARTIAL_PREPARING_FAILED: %',result; END IF;
+  changed:=jsonb_set(changed,'{to_status}',to_jsonb('ready'::text),true);
+  changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
+  result:=public.flame_chick_update_order_status(changed);
+  IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_TAKEAWAY_PARTIAL_READY_FAILED: %',result; END IF;
+  result:=public.flame_chick_collect_order_payment(jsonb_build_object(
+    'order_id',takeaway_partial_order_id,'actor_user_id',cashier,
+    'request_id',takeaway_partial_request,'amount',40,'payment_method','card'
+  ));
+  IF result->>'ok'<>'true' OR result->>'completed'<>'false'
+     OR result->>'fulfillment_type'<>'pickup' OR result->>'order_status'<>'ready'
+     OR result->>'payment_status'<>'partially_paid'
+     OR (result->>'paid_amount')::numeric<>40 OR (result->>'balance_due')::numeric<>60
+     OR (SELECT status FROM public.orders WHERE id=takeaway_partial_order_id)<>'ready'
+     OR (SELECT count(*) FROM public.payments WHERE order_id=takeaway_partial_order_id)<>1 THEN
+    RAISE EXCEPTION 'POS_TAKEAWAY_PARTIAL_PAYMENT_FAILED: %',result;
   END IF;
 END;
 $behavior$;
