@@ -839,6 +839,15 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         { component_option_id: ids.injectorVariant, product_id: ids.injectorProduct, product_variant_id: ids.injectorVariant, modifiers: [] },
         { component_option_id: ids.nashvilleFireVariant, product_id: ids.nashvilleFireProduct, product_variant_id: ids.nashvilleFireVariant, modifiers: [] }
       ]
+    },
+    {
+      local_order_id: "bb000000-0000-4000-8000-000000000106",
+      manualFee: 0,
+      components: [
+        { component_option_id: ids.ogCrunchVariant, product_id: ids.ogCrunchProduct, product_variant_id: ids.ogCrunchVariant, modifiers: [] },
+        { component_option_id: ids.injectorVariant, product_id: ids.injectorProduct, product_variant_id: ids.injectorVariant, modifiers: [] },
+        { component_option_id: ids.nashvilleFireVariant, product_id: ids.nashvilleFireProduct, modifiers: [] }
+      ]
     }
   ];
 
