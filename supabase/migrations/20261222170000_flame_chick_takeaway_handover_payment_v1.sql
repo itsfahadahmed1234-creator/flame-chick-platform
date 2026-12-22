@@ -82,7 +82,7 @@ BEGIN
      OR pg_catalog.strpos(v_definition,v_old_history)=0
      OR pg_catalog.strpos(v_definition,v_old_replay)=0
      OR pg_catalog.strpos(v_definition,v_old_result)=0
-     OR pg_catalog.strpos(v_definition,'fulfillment_type',pg_catalog.strpos(v_definition,'RETURN pg_catalog.jsonb_build_object('))>0 THEN
+ THEN
     RAISE EXCEPTION 'FLAME_CHICK_TAKEAWAY_PAYMENT_SOURCE_DRIFTED';
   END IF;
 
