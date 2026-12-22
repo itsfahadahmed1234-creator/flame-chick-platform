@@ -589,14 +589,14 @@ test('Delivery form restores manual charge entry while removing only the Area / 
   assert.doesNotMatch(source, /deliveryAreaHint/, 'the helper copy and its dynamic updater are removed');
   assert.match(source, /id="manualDeliveryChargeField"/, 'the manual per-order fee field remains available');
   assert.match(source, /id="manualDeliveryCharge"/, 'the cashier can enter a per-order fee');
-  assert.match(source, /Manual Delivery Charge \\(Rs\\.\\)/);
-  assert.match(source, /Delivery Charges \\(Manual\\)/, 'the receipt identifies an overridden charge');
+  assert.match(source, /Manual Delivery Charge \(Rs\.\)/);
+  assert.match(source, /Delivery Charges \(Manual\)/, 'the receipt identifies an overridden charge');
 
-  const areaField = source.match(/<div class="field" id="areaField"[\\s\\S]*?<\\/div>/);
+  const areaField = source.match(/<div class="field" id="areaField"[\s\S]*?<\/div>/);
   assert.ok(areaField, 'delivery area selector remains available');
   assert.doesNotMatch(areaField[0], /<small/, 'no helper text is shown beneath Area / Mohalla');
 
-  const parser = regularFunctionSource('readManualDeliveryCharge', '\\nfunction updateFreeDeliveryControl');
+  const parser = regularFunctionSource('readManualDeliveryCharge', '\nfunction updateFreeDeliveryControl');
   const values = { manualDeliveryCharge: { value: '' } };
   const parserSandbox = { $: id => values[id] || null };
   vm.createContext(parserSandbox);
@@ -615,7 +615,7 @@ test('Delivery form restores manual charge entry while removing only the Area / 
   values.manualDeliveryCharge.value = '12.345';
   assert.equal(parserSandbox.readManualDeliveryCharge().valid, false, 'precision is limited to two decimal places');
 
-  const feeFunction = regularFunctionSource('calculatePosDeliveryFee', '\\nfunction updateOrderFieldsByType');
+  const feeFunction = regularFunctionSource('calculatePosDeliveryFee', '\nfunction updateOrderFieldsByType');
   const feeSandbox = {};
   vm.createContext(feeSandbox);
   vm.runInContext(feeFunction, feeSandbox);
@@ -632,10 +632,10 @@ test('Delivery form restores manual charge entry while removing only the Area / 
     deliveryFee: 0, deliveryFeeWaived: true, deliveryFeeBeforeWaiver: 180
   });
 
-  const save = functionSource('saveLocalOrder', '\\nasync function reconcileLocalOrderOnServer');
-  assert.match(save, /readManualDeliveryCharge\\(\\)/);
-  assert.match(save, /const manualDeliveryCharge=type==='Delivery'&&manualDeliveryInput\\.provided\\?manualDeliveryInput\\.value:null;/);
-  assert.match(source, /manualDeliveryCharge:\\(o\\.manualDeliveryCharge/,
+  const save = functionSource('saveLocalOrder', '\nasync function reconcileLocalOrderOnServer');
+  assert.match(save, /readManualDeliveryCharge\(\)/);
+  assert.match(save, /const manualDeliveryCharge=type==='Delivery'&&manualDeliveryInput\.provided\?manualDeliveryInput\.value:null;/);
+  assert.match(source, /manualDeliveryCharge:\(o\.manualDeliveryCharge/,
     'the manual amount remains in the POS sync projection');
   assert.match(save, /hasSavedAreaFeeSnapshot/,
     'editing an existing order retains its original configured-area fee snapshot');
