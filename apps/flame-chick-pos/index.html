@@ -2340,6 +2340,7 @@ async function submitOrderPaymentCollection(){
   }
   const amount=Number(order.BalanceDue);
   const method=String($('paymentCollectionMethod').value||'').toLowerCase();
+  const expectedFulfillment=fulfillment==='takeaway'?'pickup':fulfillment;
   if(!['cash','card','bank'].includes(method)){showToast('Choose Cash, Card or Online/bank transfer.');return;}
   if(state.sent&&(state.method!==method||Number(state.amount)!==amount)){
     showToast('This payment may already have reached Production. Retry the same saved amount and method; do not create a new payment request.');
@@ -2445,7 +2446,7 @@ async function submitOrderPaymentCollection(){
        result.request_id!==state.requestId||
        Number(result.amount)!==amount||
        String(result.payment_method||'').toLowerCase()!==method||
-       String(result.fulfillment_type||'').toLowerCase()!==fulfillment||
+       String(result.fulfillment_type||'').toLowerCase()!==expectedFulfillment||
        !paymentIdPattern.test(String(result.payment_id||''))||
        result.completed!==true||
        String(result.order_status||'').toLowerCase()!=='completed'||
