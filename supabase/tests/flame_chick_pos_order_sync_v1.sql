@@ -250,7 +250,7 @@ DECLARE
   append_audit_count bigint;
   pickup_order_id uuid;
   delivery_order_id uuid;
-  delivery_task_id uuid;
+  v_delivery_task_id uuid;
   delivery_offer_id uuid;
   delivery_assignment_id uuid;
   staff_only_task_id uuid;
@@ -722,7 +722,7 @@ BEGIN
 
   -- Staff can take over an accepted Rider delivery and progress it without
   -- opening the Rider app. The same task/order row locks protect both actors.
-  SELECT id INTO delivery_task_id FROM public.delivery_tasks WHERE order_id=delivery_order_id;
+  SELECT id INTO v_delivery_task_id FROM public.delivery_tasks WHERE order_id=delivery_order_id;
   status_payload:=jsonb_build_object(
     'order_id',delivery_order_id,'actor_user_id',cashier,'request_id',gen_random_uuid(),'to_status','accepted'
   );
@@ -747,7 +747,7 @@ BEGIN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_ORDER_NOT_READY';
   END IF;
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_start','delivery_task_id',delivery_task_id,
+    'action','manual_start','delivery_task_id',v_delivery_task_id,
     'actor_user_id',rider,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_STAFF_ROLE_REQUIRED' THEN
@@ -774,9 +774,9 @@ BEGIN
     true,clock_timestamp()-interval '10 seconds',clock_timestamp()
   );
   UPDATE public.delivery_tasks SET status='accepted',assigned_at=clock_timestamp()
-  WHERE id=delivery_task_id;
+  WHERE id=v_delivery_task_id;
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'action','manual_delivered','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_MANUAL_DELIVERED_STATE_INVALID' THEN
@@ -785,14 +785,14 @@ BEGIN
 
   manual_start_request:=gen_random_uuid();
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_start','delivery_task_id',delivery_task_id,
+    'action','manual_start','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',manual_start_request,
     'reason','Cashier took over delivery after rider assignment.'
   ));
   IF result->>'ok'<>'true' OR result->>'task_status'<>'out_for_delivery'
      OR result->>'order_status'<>'out_for_delivery' OR result->>'delivery_mode'<>'staff_manual'
      OR result->>'assignment_ended'<>'true'
-     OR (SELECT status FROM public.delivery_tasks WHERE id=delivery_task_id)<>'out_for_delivery'
+     OR (SELECT status FROM public.delivery_tasks WHERE id=v_delivery_task_id)<>'out_for_delivery'
      OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'out_for_delivery'
      OR (SELECT status FROM public.delivery_assignments WHERE id=delivery_assignment_id)<>'reassigned'
      OR (SELECT is_current FROM public.delivery_assignments WHERE id=delivery_assignment_id)
@@ -802,14 +802,14 @@ BEGIN
        WHERE order_id=delivery_order_id AND action='delivery_manual_started'
          AND actor_user_id=cashier AND actor_type='staff')
      OR NOT EXISTS(SELECT 1 FROM public.delivery_task_events
-       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_started'
+       WHERE delivery_task_id=v_delivery_task_id AND event_type='manual_delivery_started'
          AND actor_user_id=cashier AND actor_type='staff') THEN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_TAKEOVER_FAILED: %',result;
   END IF;
 
   -- A late Rider pickup is rejected after the current assignment is ended.
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','picked_up','delivery_task_id',delivery_task_id,
+    'action','picked_up','delivery_task_id',v_delivery_task_id,
     'actor_user_id',rider,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'RIDER_NOT_CURRENTLY_ASSIGNED'
@@ -818,18 +818,18 @@ BEGIN
   END IF;
 
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_start','delivery_task_id',delivery_task_id,
+    'action','manual_start','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
      OR (SELECT count(*) FROM public.delivery_task_events
-       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_started')<>1 THEN
+       WHERE delivery_task_id=v_delivery_task_id AND event_type='manual_delivery_started')<>1 THEN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_START_REPLAY_FAILED: %',result;
   END IF;
 
   manual_done_request:=gen_random_uuid();
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'action','manual_delivered','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',manual_done_request,
     'reason','Cashier verified customer handover.'
   ));
@@ -840,17 +840,17 @@ BEGIN
        WHERE order_id=delivery_order_id AND action='delivery_manual_delivered'
          AND actor_user_id=cashier AND actor_type='staff')
      OR NOT EXISTS(SELECT 1 FROM public.delivery_task_events
-       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_delivered'
+       WHERE delivery_task_id=v_delivery_task_id AND event_type='manual_delivery_delivered'
          AND actor_user_id=cashier AND actor_type='staff') THEN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_DELIVERED_FAILED: %',result;
   END IF;
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
-    'action','manual_delivered','delivery_task_id',delivery_task_id,
+    'action','manual_delivered','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'true' OR result->>'already_processed'<>'true'
      OR (SELECT count(*) FROM public.delivery_task_events
-       WHERE delivery_task_id=delivery_task_id AND event_type='manual_delivery_delivered')<>1 THEN
+       WHERE delivery_task_id=v_delivery_task_id AND event_type='manual_delivery_delivered')<>1 THEN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_DELIVERED_REPLAY_FAILED: %',result;
   END IF;
 
