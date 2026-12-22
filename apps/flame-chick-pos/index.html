@@ -2957,13 +2957,17 @@ function schedulePosOrderSyncRetry(){
   }).catch(error=>console.debug('POS retry schedule could not be refreshed.',error?.message||error));
 }
 function localDayStart(date){const d=new Date(date);return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
-function isRecentWebsiteOrder(o){if(!isOnlineDeliveryOrder(o))return false;const ms=Date.parse(String(o.DateTime??o.CreatedAt??''));return !Number.isFinite(ms)||((Date.now()-ms)<=30*86400000);}
+function isRecentOnlineOrder(o){if(!isOnlineInboxOrder(o))return false;const ms=Date.parse(String(o.DateTime??o.CreatedAt??''));return !Number.isFinite(ms)||((Date.now()-ms)<=30*86400000);}
 function getOnlineInboxStartCursor(){const d=new Date();d.setDate(d.getDate()-ONLINE_ORDER_MAX_AGE_DAYS);d.setHours(0,0,0,0);return d.toISOString()}
-function pruneInboxOrders(){for(const [key,o] of inboxOrders){if(!isRecentWebsiteOrder(o))inboxOrders.delete(key)}}
-function isWebsiteOrder(o){return !!o&&typeof o==='object'&&!!(o.OrderID||o.orderId);}
-function isOnlineDeliveryOrder(o){
+function pruneInboxOrders(){for(const [key,o] of inboxOrders){if(!isRecentOnlineOrder(o))inboxOrders.delete(key)}}
+function isWebsiteOrder(o){return !!o&&typeof o==='object'&&!!(o.OrderID||o.orderId||o.id);}
+function isOnlineInboxOrder(o){
+  if(!isWebsiteOrder(o))return false;
   const fulfillment=String(o?.FulfillmentType??o?.fulfillmentType??o?.fulfillment_type??'').trim().toLowerCase();
-  return isWebsiteOrder(o)&&fulfillment==='delivery';
+  const source=String(o?.OrderSource??o?.source??o?.orderSource??'').trim().toLowerCase();
+  // Keep the existing shared Delivery board (Website and POS Delivery), and
+  // include Website Takeaway only. POS Takeaway remains a local POS workflow.
+  return fulfillment==='delivery'||((fulfillment==='pickup'||fulfillment==='takeaway')&&source==='website');
 }
 
 function orderChangeTime(o){
@@ -2972,7 +2976,7 @@ function orderChangeTime(o){
   return Number.isFinite(ms)?ms:0;
 }
 function mergeInboxOrder(o){
-  if(!o || !isRecentWebsiteOrder(o)) return;
+  if(!o || !isRecentOnlineOrder(o)) return;
   const key=String(o.OrderID ?? o.orderId ?? '').trim();
   if(!key) return;
   const existing=inboxOrders.get(key);
@@ -3018,8 +3022,27 @@ function normalizeNewOrdersResponse(res){
 
 async function fetchWebsiteOrders(cursor,limit=100){
   if(!flameChickStaffProfile?.branch_id)throw new Error('Your Flame Chick staff account is not assigned to a branch.');
-  const response=await flameChickOrderRequest('GET',{board:'active',fulfillment_type:'delivery',limit:String(Math.max(1,Math.min(limit,100)))});
-  const rows=Array.isArray(response.data)?response.data:[];
+  const pageSize=String(Math.max(1,Math.min(limit,100)));
+  // Delivery remains shared with POS-created Delivery orders. Takeaway is
+  // explicitly Website-only so local POS Takeaway orders are never duplicated.
+  const [deliveryResponse,takeawayResponse]=await Promise.all([
+    flameChickOrderRequest('GET',{board:'active',fulfillment_type:'delivery',limit:pageSize}),
+    flameChickOrderRequest('GET',{board:'active',source:'website',fulfillment_type:'pickup',limit:pageSize})
+  ]);
+  const deliveryRows=Array.isArray(deliveryResponse.data)?deliveryResponse.data:[];
+  const takeawayRows=Array.isArray(takeawayResponse.data)?takeawayResponse.data:[];
+  const uniqueRows=new Map();
+  for(const row of [...deliveryRows,...takeawayRows]){
+    const id=String(row?.id||'').trim();
+    if(id)uniqueRows.set(id,row);
+  }
+  const rows=[...uniqueRows.values()]
+    .sort((a,b)=>{
+      const aTime=Date.parse(String(a?.placed_at||a?.created_at||''))||0;
+      const bTime=Date.parse(String(b?.placed_at||b?.created_at||''))||0;
+      return bTime-aTime;
+    })
+    .slice(0,Number(pageSize));
   return {orders:rows.map(flameChickNormalizeOrder),nextCursor:'',hasMore:false,signalVersion:String(Date.now()),success:true};
 }
 
@@ -3433,7 +3456,7 @@ function renderKanban(){
   // cashier can accept them without creating a fourth visible column.
   const cols=[['Orders','accepted'],['Preparing','preparing'],['Delivery & Awaiting Payment','out']];
   pruneInboxOrders();
-  const orders=[...inboxOrders.values()].filter(isRecentWebsiteOrder);
+  const orders=[...inboxOrders.values()].filter(isRecentOnlineOrder);
 
   $('kanban').innerHTML=cols.map(([label,cls])=>{
     let rows=orders.filter(o=>{
