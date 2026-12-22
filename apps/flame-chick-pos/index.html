@@ -7913,7 +7913,7 @@ function normalizeHistoryOrder(o){
     subtotal:Number(o.subtotal??o.Subtotal)||0,deliveryFee:Number(o.deliveryFee??o.DeliveryFee)||0,
     deliveryFeeWaived:(o.deliveryFeeWaived??o.DeliveryFeeWaived??o.delivery_fee_waived)===true,
     deliveryFeeBeforeWaiver:Number(o.deliveryFeeBeforeWaiver??o.DeliveryFeeBeforeWaiver??o.delivery_fee_before_waiver)||0,
-    deliveryAreaFeeSnapshot:Number(o.deliveryAreaFeeSnapshot??o.DeliveryAreaFeeSnapshot??o.delivery_area_fee_snapshot)||0,
+    deliveryAreaFeeSnapshot:Number(o.deliveryAreaFeeSnapshot??o.DeliveryAreaFeeSnapshot??o.delivery_fee_configured_area_snapshot??o.delivery_area_fee_snapshot)||0,
     manualDeliveryCharge:(o.manualDeliveryCharge??o.ManualDeliveryCharge??o.delivery_fee_manual_override)===undefined||
       (o.manualDeliveryCharge??o.ManualDeliveryCharge??o.delivery_fee_manual_override)===null?null:
       Number(o.manualDeliveryCharge??o.ManualDeliveryCharge??o.delivery_fee_manual_override),
