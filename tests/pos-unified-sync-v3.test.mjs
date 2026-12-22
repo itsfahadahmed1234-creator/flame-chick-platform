@@ -146,6 +146,56 @@ test('builds Delivery with a published area ID and never collects payment at Rid
   assert.equal(Object.hasOwn(payload,'payment'),false);
   assert.throws(()=>sync.buildSyncPayload({...order,pendingPayment:{requestId:PAYMENT,amount:550,method:'cash'}},s,IDS.branch,{contract,dealView}),e=>e.code==='POS_PAYMENT_FULFILLMENT_INVALID');
 });
+test('Manual Delivery Charge replaces the configured fee while blank falls back to the selected area',()=>{
+  const s=snapshot();
+  const areaId='bb000000-0000-4000-8000-000000000001';
+  const base={
+    fulfillmentType:'Delivery',area:'Gulshan',deliveryAreaId:areaId,
+    address:'House 10, Gulshan, Karachi',deliveryInstructions:'Ring bell',
+    deliveryFee:17.5,deliveryAreaFeeSnapshot:100,manualDeliveryCharge:17.5,
+    deliveryFeeWaived:false,deliveryFeeBeforeWaiver:null,total:567.5
+  };
+  const payload=sync.buildSyncPayload(baseOrder(base),s,IDS.branch,{contract,dealView});
+  assert.deepEqual(payload.delivery,{
+    selection_type:'listed_area',area_id:areaId,other_locality:null,
+    address:'House 10, Gulshan, Karachi',instructions:'Ring bell',
+    free_delivery:false,fee_snapshot:100,manual_fee_override:17.5
+  });
+  assert.equal(payload.delivery_fee,undefined);
+  assert.equal(Object.hasOwn(payload,'delivery_fee'),false);
+
+  const remote={total:567.5,raw:{
+    fulfillment_type:'delivery',table_reference:'',table_label_snapshot:'',
+    customer_name:'QA Counter',customer_phone:'03000000000',notes:'',
+    proposed_payment_method:'',delivery_fee_manual_override:17.5,
+    order_items:[{line_kind:'product',product_id:IDS.product,product_variant_id:IDS.variant,
+      quantity:1,item_notes:null,order_item_modifiers:[]}]
+  }};
+  assert.equal(sync.serverOrderMatchesSyncPayload(baseOrder(base),payload,remote),true);
+  assert.equal(sync.serverOrderMatchesSyncPayload(baseOrder(base),payload,{
+    ...remote,raw:{...remote.raw,delivery_fee_manual_override:100}
+  }),false);
+
+  const zero={...base,deliveryFee:0,manualDeliveryCharge:0,total:550};
+  const zeroPayload=sync.buildSyncPayload(baseOrder(zero),s,IDS.branch,{contract,dealView});
+  assert.equal(zeroPayload.delivery.manual_fee_override,0);
+  assert.equal(zeroPayload.delivery.free_delivery,false);
+
+  const noManual={...base,deliveryFee:100,deliveryAreaFeeSnapshot:100,manualDeliveryCharge:null,total:650};
+  const fallback=sync.buildSyncPayload(baseOrder(noManual),s,IDS.branch,{contract,dealView});
+  assert.equal(fallback.delivery.fee_snapshot,100);
+  assert.equal(Object.hasOwn(fallback.delivery,'manual_fee_override'),false);
+
+  assert.throws(
+    ()=>sync.buildSyncPayload(baseOrder({...base,deliveryFee:20}),s,IDS.branch,{contract,dealView}),
+    error=>error.code==='POS_DELIVERY_MANUAL_OVERRIDE_INVALID'
+  );
+  assert.throws(
+    ()=>sync.buildSyncPayload(baseOrder({...base,deliveryFeeWaived:true}),s,IDS.branch,{contract,dealView}),
+    error=>error.code==='POS_DELIVERY_MANUAL_OVERRIDE_INVALID'
+  );
+});
+
 test('lost-response retries are safe and acknowledgement must match identity plus revision',()=>{
   const s=snapshot();
   const payload=sync.buildSyncPayload(baseOrder(),s,IDS.branch,{contract,dealView});
