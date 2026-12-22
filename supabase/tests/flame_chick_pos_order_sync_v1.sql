@@ -811,7 +811,7 @@ BEGIN
      OR (SELECT ended_at IS NULL FROM public.delivery_assignments WHERE id=delivery_assignment_id)
      OR (SELECT availability_status FROM public.rider_profiles WHERE user_id=rider AND branch_id=b)<>'available'
      OR NOT EXISTS(SELECT 1 FROM public.order_status_history
-       WHERE order_id=delivery_order_id AND action='delivery_manual_started'
+       WHERE order_id=delivery_order_id AND action='delivery_manual_takeover'
          AND actor_user_id=cashier AND actor_type='staff')
      OR NOT EXISTS(SELECT 1 FROM public.delivery_task_events
        WHERE delivery_task_id=v_delivery_task_id AND event_type='manual_delivery_started'
