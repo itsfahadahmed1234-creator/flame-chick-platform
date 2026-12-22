@@ -256,6 +256,8 @@ DECLARE
   staff_only_task_id uuid;
   staff_only_order_id uuid;
   staff_only_local uuid;
+  staff_only_offer_id uuid;
+  staff_offer_now timestamptz:=clock_timestamp();
   manual_start_request uuid;
   manual_done_request uuid;
   manual_offer_now timestamptz:=clock_timestamp();
@@ -777,11 +779,20 @@ BEGIN
   UPDATE public.delivery_tasks SET status='accepted',assigned_at=clock_timestamp()
   WHERE id=v_delivery_task_id;
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
+    'action','picked_up','delivery_task_id',v_delivery_task_id,
+    'actor_user_id',rider,'request_id',gen_random_uuid()
+  ));
+  IF result->>'ok'<>'true' OR result->>'task_status'<>'out_for_delivery'
+     OR (SELECT status FROM public.orders WHERE id=delivery_order_id)<>'out_for_delivery' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_RIDER_PICKUP_FIXTURE_FAILED: %',result;
+  END IF;
+
+  result:=public.flame_chick_manage_delivery(jsonb_build_object(
     'action','manual_delivered','delivery_task_id',v_delivery_task_id,
     'actor_user_id',cashier,'request_id',gen_random_uuid()
   ));
-  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_MANUAL_DELIVERED_STATE_INVALID' THEN
-    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_CANNOT_SKIP_START: %',result;
+  IF result->>'ok'<>'false' OR result#>>'{error,code}'<>'DELIVERY_MANUAL_TAKEOVER_REQUIRED' THEN
+    RAISE EXCEPTION 'POS_DELIVERY_MANUAL_RIDER_TAKEOVER_REQUIRED_NOT_ENFORCED: %',result;
   END IF;
 
   manual_start_request:=gen_random_uuid();
@@ -879,11 +890,27 @@ BEGIN
   changed:=jsonb_set(changed,'{request_id}',to_jsonb(gen_random_uuid()),true);
   result:=public.flame_chick_update_order_status(changed);
   IF result->>'ok'<>'true' THEN RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_READY_FAILED: %',result; END IF;
+  staff_only_offer_id:=gen_random_uuid();
+  INSERT INTO public.delivery_task_offers(
+    restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_round,status,
+    offered_at,expires_at,responded_at,response_reason,created_by,request_id
+  ) VALUES(
+    r,b,staff_only_task_id,rider,1,'offered',
+    staff_offer_now,staff_offer_now+interval '1 minute',NULL,NULL,cashier,gen_random_uuid()
+  );
+  UPDATE public.delivery_tasks SET status='offering',assigned_at=NULL
+  WHERE id=staff_only_task_id;
+
   result:=public.flame_chick_manage_delivery(jsonb_build_object(
     'action','manual_start','delivery_task_id',staff_only_task_id,
     'actor_user_id',cashier,'request_id',gen_random_uuid()
   ));
   IF result->>'ok'<>'true' OR result->>'delivery_mode'<>'staff_manual'
+     OR result->>'offer_withdrawn'<>'true'
+     OR (SELECT status FROM public.delivery_task_offers WHERE id=staff_only_offer_id)<>'withdrawn'
+     OR (SELECT responded_at IS NULL FROM public.delivery_task_offers WHERE id=staff_only_offer_id)
+     OR (SELECT count(*) FROM public.delivery_task_events
+       WHERE delivery_task_id=staff_only_task_id AND event_type='offer_withdrawn')<>1
      OR (SELECT count(*) FROM public.delivery_assignments
        WHERE delivery_task_id=staff_only_task_id AND is_current)<>0 THEN
     RAISE EXCEPTION 'POS_DELIVERY_MANUAL_STAFF_ONLY_START_FAILED: %',result;
