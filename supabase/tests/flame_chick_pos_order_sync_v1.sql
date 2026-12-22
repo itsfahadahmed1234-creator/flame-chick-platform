@@ -867,7 +867,7 @@ BEGIN
   END IF;
 
   -- Also cover staff-only dispatch when no Rider has ever been assigned.
-  staff_only_local:='e1111111-1111-4111-8111-111111111117';
+  staff_only_local:='e1111111-1111-4111-8111-111111111119';
   changed:=jsonb_set(payload,'{local_order_id}',to_jsonb(staff_only_local::text),true);
   changed:=jsonb_set(changed,'{idempotency_key}',to_jsonb('flame-chick-pos-'||staff_only_local::text),true);
   changed:=jsonb_set(changed,'{request_hash}',to_jsonb(repeat('6',64)),true);
