@@ -258,6 +258,7 @@ DECLARE
   staff_only_local uuid;
   manual_start_request uuid;
   manual_done_request uuid;
+  manual_offer_now timestamptz:=clock_timestamp();
   payment_request uuid:='e3333333-3333-4333-8333-333333333331';
   dine_payment_request uuid:='e3333333-3333-4333-8333-333333333332';
   duplicate_table_payment_request uuid;
@@ -763,15 +764,15 @@ BEGIN
     offered_at,expires_at,responded_at,response_reason,created_by,request_id
   ) VALUES(
     delivery_offer_id,r,b,v_delivery_task_id,rider,1,'accepted',
-    clock_timestamp()-interval '10 seconds',clock_timestamp()+interval '50 seconds',
-    clock_timestamp(),'Accepted by QA Rider',cashier,gen_random_uuid()
+    manual_offer_now-interval '10 seconds',manual_offer_now+interval '50 seconds',
+    manual_offer_now,'Accepted by QA Rider',cashier,gen_random_uuid()
   );
   INSERT INTO public.delivery_assignments(
     id,restaurant_id,branch_id,delivery_task_id,rider_user_id,offer_id,status,
     is_current,assigned_at,accepted_at
   ) VALUES(
     delivery_assignment_id,r,b,v_delivery_task_id,rider,delivery_offer_id,'accepted',
-    true,clock_timestamp()-interval '10 seconds',clock_timestamp()
+    true,manual_offer_now-interval '10 seconds',manual_offer_now
   );
   UPDATE public.delivery_tasks SET status='accepted',assigned_at=clock_timestamp()
   WHERE id=v_delivery_task_id;
