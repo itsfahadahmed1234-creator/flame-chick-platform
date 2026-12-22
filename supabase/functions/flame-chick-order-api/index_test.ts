@@ -830,6 +830,15 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         { component_option_id: ids.injectorVariant, product_id: ids.injectorProduct, product_variant_id: ids.injectorVariant, modifiers: [] },
         { component_option_id: ids.nashvilleFireVariant, product_id: ids.nashvilleFireProduct, product_variant_id: ids.nashvilleFireVariant, modifiers: [] }
       ]
+    },
+    {
+      local_order_id: "bb000000-0000-4000-8000-000000000104",
+      manualFee: 17.5,
+      components: [
+        { component_option_id: ids.ogCrunchVariant, product_id: ids.ogCrunchProduct, product_variant_id: ids.ogCrunchVariant, modifiers: [] },
+        { component_option_id: ids.injectorVariant, product_id: ids.injectorProduct, product_variant_id: ids.injectorVariant, modifiers: [] },
+        { component_option_id: ids.nashvilleFireVariant, product_id: ids.nashvilleFireProduct, product_variant_id: ids.nashvilleFireVariant, modifiers: [] }
+      ]
     }
   ];
 
@@ -881,6 +890,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         subtotal: payload.subtotal, delivery_fee: payload.delivery_fee,
         delivery_fee_waived: payload.delivery_fee_waived === true,
         delivery_fee_before_waiver: payload.delivery_fee_before_waiver,
+        delivery_fee_manual_override: payload.delivery?.manual_fee_override??null,
         total: payload.total,
         paid_amount: 0, balance_due: payload.total, currency_code: "PKR", created_at: initialNow
       });
@@ -903,7 +913,9 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
           area_id: areaIdForTest,
           address: "House 12, Synthetic QA Road",
           instructions: "Ring bell",
-          free_delivery: item.freeDelivery === true
+          fee_snapshot: 50,
+          free_delivery: item.freeDelivery === true,
+          ...(item.manualFee!==undefined?{manual_fee_override:item.manualFee}:{})
         },
         items: [{
           kind: "deal",
@@ -935,7 +947,7 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         throw new Error("Category-driven POS Delivery sync " + index + " failed: " + JSON.stringify(result));
       }
       const expectedBase = Number(source.dealVariants.find((row: any) => row.dealVariantId === dealVariantId)?.basePrice);
-      const expectedDeliveryFee = item.freeDelivery === true ? 0 : 50;
+      const expectedDeliveryFee = item.freeDelivery === true ? 0 : (item.manualFee!==undefined?item.manualFee:50);
       if (Number(result.subtotal) !== expectedBase || Number(result.delivery_fee) !== expectedDeliveryFee ||
           Number(result.total) !== expectedBase + expectedDeliveryFee) {
         throw new Error("Category-driven Burger selection changed the fixed deal price or delivery fee: " + JSON.stringify(result));
@@ -947,6 +959,15 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
           posSyncPayloads[index]?.delivery_fee !== 0
       )) {
         throw new Error("POS Free Delivery did not preserve the configured fee and apply a zero delivery charge.");
+      }
+      if(item.manualFee!==undefined&&(
+        Number(result.delivery_fee_manual_override)!==item.manualFee||
+        Number(posSyncPayloads[index]?.delivery?.fee_snapshot)!==50||
+        Number(posSyncPayloads[index]?.delivery?.manual_fee_override)!==item.manualFee||
+        Number(posSyncPayloads[index]?.delivery_fee)!==item.manualFee||
+        posSyncPayloads[index]?.delivery?.free_delivery!==false
+      )){
+        throw new Error("Manual Delivery Charge did not replace the fee while preserving the original area-fee snapshot.");
       }
       const canonicalDeal = posSyncPayloads[index]?.items?.[0];
       const scheduleOverride = canonicalDeal?.item_snapshot?.posScheduleOverride;
@@ -977,7 +998,36 @@ Deno.test("authenticated POS Delivery sync accepts category-driven Chicken Burge
         }
       }
     }
-    console.log("Authenticated POS Delivery sync: closed-schedule Flame Hour override audit, Burger pricing, Free Delivery waiver and strict flag validation passed.");
+    const invalidManualCases=[
+      {manual_fee_override:"17.50",free_delivery:false},
+      {manual_fee_override:-1,free_delivery:false},
+      {manual_fee_override:17.555,free_delivery:false},
+      {manual_fee_override:0,free_delivery:true}
+    ];
+    for(const invalidDelivery of invalidManualCases){
+      const invalidBody={
+        action:"sync_pos_order",local_order_id:"bb000000-0000-4000-8000-000000000105",
+        local_revision:1,publication_id:publicationId,version_id:"sha256:"+snapshotSha256,
+        fulfillment_type:"delivery",customer:{name:"Manual Fee Invalid",phone:"03001234567"},
+        delivery:{selection_type:"listed_area",area_id:areaIdForTest,address:"House 12, Synthetic QA Road",
+          fee_snapshot:50,...invalidDelivery},
+        items:[{kind:"deal",deal_id:dealId,deal_variant_id:dealVariantId,quantity:1,component_groups:[
+          {component_group_id:burgerGroupId,components:[{component_option_id:ids.injectorVariant,product_id:ids.injectorProduct,product_variant_id:ids.injectorVariant,modifiers:[]}]},
+          {component_group_id:drinkGroupId,components:[{component_option_id:ids.drinkComponentOption,product_id:ids.drinkProduct,product_variant_id:ids.drinkVariant,modifiers:[]}]}
+        ]}]
+      };
+      const invalidRequest=new Request("https://flame-chick-disposable.supabase.co/functions/v1/flame-chick-order-api",{
+        method:"POST",headers:{...headers,authorization:"Bearer synthetic-staff-token"},body:JSON.stringify(invalidBody)
+      });
+      const invalidResponse=await handleOrderApiRequest(invalidRequest);
+      const invalidResult=await invalidResponse.json() as Record<string,any>;
+      if(invalidResponse.status!==400||
+         !["POS_DELIVERY_MANUAL_OVERRIDE_INVALID","POS_DELIVERY_MANUAL_OVERRIDE_CONFLICT"].includes(String(invalidResult.error?.code))||
+         posSyncPayloads.length!==requests.length){
+        throw new Error("Authenticated POS Order API accepted an invalid/conflicting manual delivery amount or forwarded it to the database.");
+      }
+    }
+    console.log("Authenticated POS Delivery sync: fixed-area fee validation, Manual Delivery Charge override, Free Delivery waiver and strict amount validation passed.");
   } finally {
     globalThis.fetch = originalFetch;
   }
