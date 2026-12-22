@@ -589,6 +589,7 @@ test('Delivery form restores manual charge entry while removing only the Area / 
   assert.doesNotMatch(source, /deliveryAreaHint/, 'the helper copy and its dynamic updater are removed');
   assert.match(source, /id="manualDeliveryChargeField"/, 'the manual per-order fee field remains available');
   assert.match(source, /id="manualDeliveryCharge"/, 'the cashier can enter a per-order fee');
+  assert.doesNotMatch(source, /Optional\\. Replaces the selected area's fee for this order only\\. It does not change the area setting\\./, 'the explanatory copy beneath Manual Delivery Charge is hidden');
   assert.match(source, /Manual Delivery Charge \(Rs\.\)/);
   assert.match(source, /Delivery Charges \(Manual\)/, 'the receipt identifies an overridden charge');
 
