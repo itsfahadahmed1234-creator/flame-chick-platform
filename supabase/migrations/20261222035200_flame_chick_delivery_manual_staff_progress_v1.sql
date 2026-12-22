@@ -199,6 +199,28 @@ BEGIN
           ),
           v_request_id,v_now
         );
+      ELSE
+        -- A Rider may already have moved the order to Out for Delivery. The
+        -- state remains unchanged, but the staff takeover still gets a
+        -- first-class order-history audit record.
+        UPDATE public.orders
+        SET last_status_changed_by=v_actor_id,last_status_actor_type='staff',
+            last_status_change_reason=v_reason,updated_at=v_now
+        WHERE id=v_order.id AND status='out_for_delivery';
+
+        INSERT INTO public.order_status_history(
+          restaurant_id,branch_id,order_id,from_status,to_status,action,
+          actor_user_id,actor_type,actor_role,reason_code,reason,
+          metadata,request_id,changed_at
+        ) VALUES(
+          v_task.restaurant_id,v_task.branch_id,v_order.id,'out_for_delivery','out_for_delivery','delivery_manual_takeover',
+          v_actor_id,'staff',v_actor_role,'STAFF_MANUAL_DELIVERY_TAKEOVER',v_reason,
+          pg_catalog.jsonb_build_object(
+            'delivery_task_id',v_task.id,
+            'assignment_id',v_assignment_id
+          ),
+          v_request_id,v_now
+        );
       END IF;
 
       INSERT INTO public.delivery_task_events(
