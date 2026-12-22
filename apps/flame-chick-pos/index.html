@@ -5783,7 +5783,10 @@ async function saveLocalOrder(){
     order.updatedAt=now;order.customerName=customerName;order.phone=phone;
     order.address=$('address').value.trim();order.area=$('area').value.trim();order.deliveryFee=deliveryFee;
     order.deliveryFeeWaived=deliveryFeeWaived;order.deliveryFeeBeforeWaiver=deliveryFeeBeforeWaiver;
-    order.deliveryAreaFeeSnapshot=type==='Delivery'?Number(configuredDeliveryFee):0;
+    const savedAreaFeeSnapshot=order.deliveryAreaFeeSnapshot??order.DeliveryAreaFeeSnapshot??order.delivery_fee_configured_area_snapshot??order.delivery_area_fee_snapshot;
+    const savedAreaFeeSnapshotNumber=Number(savedAreaFeeSnapshot);
+    const hasSavedAreaFeeSnapshot=savedAreaFeeSnapshot!==undefined&&savedAreaFeeSnapshot!==null&&savedAreaFeeSnapshot!==''&&Number.isFinite(savedAreaFeeSnapshotNumber)&&savedAreaFeeSnapshotNumber>=0;
+    order.deliveryAreaFeeSnapshot=type==='Delivery'&&hasSavedAreaFeeSnapshot?savedAreaFeeSnapshotNumber:(type==='Delivery'?Number(configuredDeliveryFee):0);
     order.manualDeliveryCharge=type==='Delivery'?manualDeliveryCharge:null;
     order.subtotal=subtotal;order.discount=Number(order.discount)||0;order.total=Math.max(0,subtotal-order.discount+deliveryFee);
     order.paymentMethod=paymentMethod;
@@ -7151,8 +7154,6 @@ function buildReceiptHtml(order){
   const deliveryFee=isDeliveryOrder?Math.max(0,Number(order.deliveryFee??order.DeliveryFee)||0):0;
   const deliveryFeeWaived=isDeliveryOrder&&(order.deliveryFeeWaived===true||order.DeliveryFeeWaived===true||order.delivery_fee_waived===true);
   const deliveryFeeBeforeWaiver=deliveryFeeWaived?Math.max(0,Number(order.deliveryFeeBeforeWaiver??order.DeliveryFeeBeforeWaiver??order.delivery_fee_before_waiver)||0):deliveryFee;
-  const manualRaw=order.manualDeliveryCharge??order.ManualDeliveryCharge??order.delivery_fee_manual_override;
-  const hasManualDeliveryCharge=isDeliveryOrder&&manualRaw!==undefined&&manualRaw!==null&&manualRaw!=='';
   const discount=Math.max(0,Number(order.discount??order.Discount)||0);
   const rawTotal=order.total??order.Total;
   const suppliedTotal=Number(rawTotal);
@@ -7160,7 +7161,7 @@ function buildReceiptHtml(order){
   const total=hasSuppliedTotal&&Number.isFinite(suppliedTotal)&&suppliedTotal>=0?suppliedTotal:Math.max(0,priceTotal+deliveryFee-discount);
   const summary=[['Price',priceTotal]];
   if(isDeliveryOrder){
-    summary.push([hasManualDeliveryCharge?'Delivery Charges (Manual)':'Delivery Charges',deliveryFeeWaived?deliveryFeeBeforeWaiver:deliveryFee]);
+    summary.push(['Delivery Charges',deliveryFeeWaived?deliveryFeeBeforeWaiver:deliveryFee]);
     if(deliveryFeeWaived)summary.push(['Free Delivery',-deliveryFeeBeforeWaiver]);
   }
   if(discount>0)summary.push(['Discount',discount]);
