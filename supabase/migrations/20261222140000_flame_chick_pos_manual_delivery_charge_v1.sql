@@ -190,7 +190,7 @@ BEGIN
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_MANUAL_DELIVERY_PATCH_FEE_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
-  v_old:=$old$    IF (v_delivery IS NOT NULL AND v_delivery<>'null'::jsonb) OR v_delivery_fee<>0 OR v_delivery_fee_waived THEN$new$;
+  v_old:=$old$    IF (v_delivery IS NOT NULL AND v_delivery<>'null'::jsonb) OR v_delivery_fee<>0 OR v_delivery_fee_waived THEN$old$;
   v_new:=$new$    IF (v_delivery IS NOT NULL AND v_delivery<>'null'::jsonb) OR v_delivery_fee<>0
        OR v_delivery_fee_waived OR v_delivery_fee_manual_override IS NOT NULL THEN$new$;
   v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
