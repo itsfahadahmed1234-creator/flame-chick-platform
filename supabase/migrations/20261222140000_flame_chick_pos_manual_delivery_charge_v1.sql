@@ -259,6 +259,16 @@ BEGIN
   IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_MANUAL_DELIVERY_PATCH_AUDIT_MISMATCH'; END IF;
   v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
 
+  v_old:=$old$        'delivery_fee',v_existing.delivery_fee,'delivery_fee_waived',v_existing.delivery_fee_waived,
+        'delivery_fee_before_waiver',v_existing.delivery_fee_before_waiver);$old$;
+  v_new:=$new$        'delivery_fee',v_existing.delivery_fee,'delivery_fee_waived',v_existing.delivery_fee_waived,
+        'delivery_fee_before_waiver',v_existing.delivery_fee_before_waiver,
+        'delivery_fee_manual_override',v_existing.delivery_fee_manual_override,
+        'delivery_fee_configured_area_snapshot',v_existing.delivery_fee_configured_area_snapshot);$new$;
+  v_count:=(pg_catalog.length(v_definition)-pg_catalog.length(pg_catalog.replace(v_definition,v_old,''))) / pg_catalog.length(v_old);
+  IF v_count<>1 THEN RAISE EXCEPTION 'FLAME_CHICK_POS_MANUAL_DELIVERY_PATCH_STALE_ACK_MISMATCH'; END IF;
+  v_definition:=pg_catalog.replace(v_definition,v_old,v_new);
+
   v_old:=$old$    'delivery_fee_waived',v_order.delivery_fee_waived,'delivery_fee_before_waiver',v_order.delivery_fee_before_waiver,
     'total',v_order.total,$old$;
   v_new:=$new$    'delivery_fee_waived',v_order.delivery_fee_waived,'delivery_fee_before_waiver',v_order.delivery_fee_before_waiver,
