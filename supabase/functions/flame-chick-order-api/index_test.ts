@@ -1287,6 +1287,7 @@ Deno.test("authenticated Website Takeaway payment collection accepts Ready hando
   const requestId="cc310000-0000-4000-8000-000000000001";
   const paymentId="dd310000-0000-4000-8000-000000000001";
   const rpcPayloads:Record<string,any>[]=[];
+  const rpcPayloadCount=()=>rpcPayloads.length;
   let responseMode="full";
   globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
     const url=new URL(input instanceof Request?input.url:String(input));
@@ -1335,13 +1336,13 @@ Deno.test("authenticated Website Takeaway payment collection accepts Ready hando
     if(completed.status!==200||completed.body.ok!==true||
        completed.body.fulfillment_type!=="pickup"||completed.body.order_status!=="completed"||
        completed.body.payment_status!=="paid"||completed.body.completed!==true||
-       completed.body.payment_id!==paymentId||rpcPayloads.length!==1||
+       completed.body.payment_id!==paymentId||rpcPayloadCount()!==1||
        rpcPayloads[0].actor_user_id!==cashierId){
       throw new Error("Ready Takeaway handover did not receive its exact completed payment acknowledgement: "+JSON.stringify(completed));
     }
     const replay=await invoke(body);
     if(replay.status!==200||replay.body.already_processed!==true||
-       replay.body.fulfillment_type!=="pickup"||replay.body.payment_id!==paymentId||rpcPayloads.length!==2){
+       replay.body.fulfillment_type!=="pickup"||replay.body.payment_id!==paymentId||rpcPayloadCount()!==2){
       throw new Error("Takeaway payment retry did not preserve the original payment identity: "+JSON.stringify(replay));
     }
 
